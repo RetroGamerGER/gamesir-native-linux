@@ -190,6 +190,7 @@ test-runtime:
 	$(PYTHON) -B tests/check_kernel_mapping.py
 	$(PYTHON) -B tests/check_native_motor_output.py
 	$(PYTHON) -B tests/check_kernel_battery.py
+	$(PYTHON) -B tests/check_kernel_hid_battery.py
 
 test-fixtures:
 	$(PYTHON) -B tests/check_protocol_fixtures.py

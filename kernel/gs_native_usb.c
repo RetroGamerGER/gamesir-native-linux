@@ -25,6 +25,7 @@
 #include "../src/gs_runtime.h"
 #include "../src/gs_sensor.h"
 #include "../src/gs_startup.h"
+#include "gs_hid.h"
 
 #define GSN_DRIVER "gs_native"
 #define GSN_USB_TIMEOUT_MS 250
@@ -2846,6 +2847,8 @@ static struct usb_driver gsn_driver = {
 
 static int __init gsn_init(void)
 {
+	int ret;
+
 	if (defer_input && !persistent_mode)
 		return -EINVAL;
 	if (gsn_sensor_options())
@@ -2867,11 +2870,18 @@ static int __init gsn_init(void)
 	    accel_counts_per_g_num > 1000000 || !accel_counts_per_g_den ||
 	    accel_counts_per_g_den > 1000000)
 		return -EINVAL;
-	return usb_register(&gsn_driver);
+	ret = usb_register(&gsn_driver);
+	if (ret)
+		return ret;
+	ret = gs_hid_register();
+	if (ret)
+		usb_deregister(&gsn_driver);
+	return ret;
 }
 
 static void __exit gsn_exit(void)
 {
+	gs_hid_unregister();
 	usb_deregister(&gsn_driver);
 }
 module_init(gsn_init);
