@@ -94,6 +94,9 @@ static int mod_delayed_work(void *queue, struct delayed_work *w, unsigned int de
 static void cancel_delayed_work_sync(struct delayed_work *w) { w->queued = false; }
 static void usb_kill_urb(struct urb *u) { if (u) u->active = false; }
 static void misc_deregister(struct miscdevice *m) { m->registered = false; }
+struct power_supply;
+/* Battery registration/reports have their own extracted-code harness. */
+static void power_supply_unregister(struct power_supply *p) { (void)p; assert(!"No battery registered in this harness"); }
 static void iio_device_unregister(struct iio_dev *i) { assert(i->registered); i->registered = false; }
 static void iio_device_free(struct iio_dev *i) { free(i); }
 static void iio_kfifo_free(struct iio_buffer *b) { free(b); }

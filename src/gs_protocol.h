@@ -38,6 +38,10 @@ struct gs_frame {
 	gs_u16 triggers[2];
 	gs_s16 gyro[3], accel[3];
 	gs_u8 extras[2], sequence, guide, ack;
+	/* E0 bytes 33/32: observed charge percentage and charger flag (1 on the
+	 * charger). Hardware observation on 105e; no separate "full" value known.
+	 */
+	gs_u8 battery, charging;
 };
 struct gs_haptics {
 	gs_u8 value[GS_MOTORS];

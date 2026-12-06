@@ -124,6 +124,9 @@ static void input_free_device(struct input_dev *i) { free(i); }
 static void input_report_key(struct input_dev *i, unsigned k, int value) { assert(i); i->keys[k] = value; }
 static void input_sync(struct input_dev *i) { i->syncs++; }
 static void misc_deregister(struct miscdevice *m) { assert(m->registered); m->registered = false; }
+struct power_supply;
+/* Battery registration/reports have their own extracted-code harness. */
+static void power_supply_unregister(struct power_supply *p) { (void)p; assert(!"No battery registered in this harness"); }
 static void *usb_get_intfdata(struct usb_interface *i) { return i->data; }
 static void usb_set_intfdata(struct usb_interface *i, void *g) { i->data = g; }
 static void usb_free_urb(struct urb *u) { free(u); }
