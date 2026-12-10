@@ -174,12 +174,19 @@ static int gsh_probe(struct hid_device *hdev, const struct hid_device_id *id)
 		return ret;
 	if (!gsh_has_battery(hdev))
 		return 0;
+	/* The battery is optional: hid-generic input works without it. Keep
+	 * reports flowing even while no input node is open; h->battery is set
+	 * only while this open is held, which gsh_remove() relies on.
+	 */
+	ret = hid_hw_open(hdev);
+	if (ret)
+		goto fail;
 	/* After hid_hw_start(): UPower classifies by the sibling input devices. */
 	h->desc.name = devm_kasprintf(&hdev->dev, GFP_KERNEL, "gsnative-hid-battery-%s",
 				      dev_name(&hdev->dev));
 	if (!h->desc.name) {
 		ret = -ENOMEM;
-		goto stop;
+		goto close;
 	}
 	h->desc.type = POWER_SUPPLY_TYPE_BATTERY;
 	h->desc.properties = gsh_battery_props;
@@ -189,20 +196,17 @@ static int gsh_probe(struct hid_device *hdev, const struct hid_device_id *id)
 	battery = devm_power_supply_register(&hdev->dev, &h->desc, &config);
 	if (IS_ERR(battery)) {
 		ret = PTR_ERR(battery);
-		goto stop;
+		goto close;
 	}
 	spin_lock_irqsave(&h->lock, flags);
 	h->battery = battery;
 	spin_unlock_irqrestore(&h->lock, flags);
-	/* Keep reports flowing even while no input node is open. */
-	ret = hid_hw_open(hdev);
-	if (ret)
-		goto stop;
 	return 0;
-stop:
-	hid_hw_stop(hdev);
-	cancel_delayed_work_sync(&h->stale);
-	return ret;
+close:
+	hid_hw_close(hdev);
+fail:
+	hid_warn(hdev, "battery setup failed: %d; continuing without\n", ret);
+	return 0;
 }
 
 static void gsh_remove(struct hid_device *hdev)

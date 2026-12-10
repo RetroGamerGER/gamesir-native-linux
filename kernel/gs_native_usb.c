@@ -2734,9 +2734,11 @@ static int gsn_probe(struct usb_interface *intf, const struct usb_device_id *id)
 		if (ret)
 			goto cleanup;
 		g->iio_registered = true;
+		/* Optional: input and motion work without it; g->battery stays NULL. */
 		ret = gsn_battery_register(g);
 		if (ret)
-			goto cleanup;
+			dev_warn(&intf->dev, "battery registration failed: %d; continuing without\n",
+				 ret);
 	}
 	g->misc_name = kasprintf(GFP_KERNEL, "gsnative-%s", dev_name(&intf->dev));
 	if (!g->misc_name) {
