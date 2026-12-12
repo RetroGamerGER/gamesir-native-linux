@@ -84,7 +84,9 @@ Support currently focuses on the **2.4 GHz USB receiver**.
 
 Other controllers, connection modes and distributions have not been validated.
 
-**Current release:** [PRE-ALPHA.4](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4),
+**Battery driver update (manual DKMS):** [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5).
+
+**Control Center release:** [PRE-ALPHA.4](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4),
 with driver `0.1.0.alpha3-20` and Control Center `0.1.0.alpha2`.
 
 <a id="installation-verification-and-complete-removal"></a>
