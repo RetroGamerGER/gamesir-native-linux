@@ -195,6 +195,10 @@ static void reject_partial_input(void)
 	memset(data, 0, sizeof(data)); data[0] = 0x10; data[3] = 0x3c; data[4] = 0xe0;
 	for (size_t n = 0; n <= sizeof(data); n++)
 		assert(gs_decode(data, n, &frame) == (n == 64 ? GS_IMU : -1));
+	assert(!frame.battery && !frame.charging);
+	data[32] = 1; data[33] = 98;
+	assert(gs_decode(data, 64, &frame) == GS_IMU && frame.battery == 98 &&
+	       frame.charging == 1 && !frame.extras[0] && !frame.gyro[0] && !frame.accel[2]);
 	data[4] = 5;
 	assert(gs_decode(data, 64, &frame) == GS_VENDOR);
 	data[0] = 0xff;

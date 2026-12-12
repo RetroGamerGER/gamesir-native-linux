@@ -61,6 +61,8 @@ int gs_decode(const gs_u8 *d, size_t n, struct gs_frame *f)
 		}
 		f->extras[0] = d[57];
 		f->extras[1] = d[58];
+		f->charging = d[32];
+		f->battery = d[33];
 		return f->kind = GS_IMU;
 	}
 	/* Source-backed GIP guide packet; not observed in the current capture. */

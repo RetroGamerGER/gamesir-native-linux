@@ -141,7 +141,7 @@ def source_files(root=ROOT):
              'tools/haptics/gamesir_haptics.py', 'tools/sdl/gamesir_mapping.py']
     patterns = {
         'kernel': ('gs_native_usb.c', 'gs_protocol.c', 'gs_sensor.c',
-                   'gs_runtime.c', 'gs_startup.c', 'Kbuild'),
+                   'gs_runtime.c', 'gs_startup.c', 'gs_hid.c', 'gs_hid.h', 'Kbuild'),
         'src': ('gs_protocol.c', 'gs_protocol.h', 'gs_sensor.c', 'gs_sensor.h',
                 'gs_runtime.c', 'gs_runtime.h', 'gs_startup.c', 'gs_startup.h', 'gs_tmr.h'),
         'include/uapi': ('gs_native.h',),

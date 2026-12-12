@@ -15,6 +15,7 @@
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/power_supply.h>
 #include <linux/sched/signal.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
@@ -24,6 +25,7 @@
 #include "../src/gs_runtime.h"
 #include "../src/gs_sensor.h"
 #include "../src/gs_startup.h"
+#include "gs_hid.h"
 
 #define GSN_DRIVER "gs_native"
 #define GSN_USB_TIMEOUT_MS 250
@@ -163,6 +165,12 @@ struct gsn_device {
 	bool direct_native; /* Exact acquire_109c grant, never an unrestricted probe. */
 	struct gsn_sample sample;
 	struct gs_tmr tmr; /* lock: RX, continuity and exclusive maintenance state */
+	struct power_supply *battery; /* Native PIDs only; set before RX starts. */
+	struct power_supply_desc *battery_desc;
+	char *battery_name;
+	u64 battery_ms, battery_notify_ms; /* lock: last report and last uevent */
+	u8 battery_level, battery_charging, battery_notified;
+	bool battery_seen, battery_announced; /* lock: last uevent described a live battery */
 	u64 input_packets, imu_packets, rejected_packets, iio_push_errors;
 	struct gs_accel_experimental_scale accel_scale;
 	unsigned long next_heartbeat;
@@ -215,6 +223,8 @@ static void gsn_delete(struct kref *ref)
 	kfree(g->rx_buf);
 	kfree(g->tx_buf);
 	kfree(g->misc_name);
+	kfree(g->battery_desc);
+	kfree(g->battery_name);
 	usb_put_intf(g->intf);
 	usb_put_dev(g->udev);
 	kfree(g);
@@ -379,6 +389,8 @@ static int gsn_check_idle(struct gsn_device *g)
 	if (stale)
 		gsn_neutral_locked(g);
 	spin_unlock_irqrestore(&g->report_lock, flags);
+	if (stale && g->battery)
+		power_supply_changed(g->battery); /* Level is no longer current. */
 	return stale ? gsn_stop(g, false) : 0;
 }
 
@@ -583,6 +595,116 @@ static void gsn_imu(struct gsn_device *g, const struct gs_frame *f)
 	gsn_extras(g, f->extras);
 }
 
+/* lock held. Values are current only while the native runtime receives data. */
+static bool gsn_battery_live(struct gsn_device *g)
+{
+	return g->battery_seen && !g->stopping && g->rt.state == GS_RUNNING &&
+		g->rt.session_active && !g->rt.data_stale;
+}
+
+/* report_lock held. Passive: both bytes arrive in the E0 report already used
+ * for motion. Reports can precede the active session: announce only a live
+ * battery, at once when it comes online, resumes or changes charger state;
+ * a level-only change is announced at most every five seconds.
+ */
+static void gsn_battery(struct gsn_device *g, const struct gs_frame *f)
+{
+	unsigned long flags;
+	u64 now = gsn_now_ms();
+	bool live, notify;
+
+	if (!g->battery || f->battery > 100)
+		return;
+	spin_lock_irqsave(&g->lock, flags);
+	g->battery_seen = true;
+	live = gsn_battery_live(g);
+	notify = live && (!g->battery_announced || now - g->battery_ms > 2000 ||
+			  f->charging != g->battery_charging ||
+			  (f->battery != g->battery_notified &&
+			   now - g->battery_notify_ms >= 5000));
+	g->battery_announced = live;
+	g->battery_ms = now;
+	g->battery_level = f->battery;
+	g->battery_charging = f->charging;
+	if (notify) {
+		g->battery_notified = f->battery;
+		g->battery_notify_ms = now;
+	}
+	spin_unlock_irqrestore(&g->lock, flags);
+	if (notify)
+		power_supply_changed(g->battery);
+}
+
+static const enum power_supply_property gsn_battery_props[] = {
+	POWER_SUPPLY_PROP_PRESENT, POWER_SUPPLY_PROP_ONLINE, POWER_SUPPLY_PROP_STATUS,
+	POWER_SUPPLY_PROP_CAPACITY, POWER_SUPPLY_PROP_SCOPE, POWER_SUPPLY_PROP_MODEL_NAME,
+};
+
+/* A silent or halted controller is offline/absent with unknown status.
+ * Capacity must stay readable (last report, 0 before the first): UPower with
+ * libgudev takes a device-scope supply whose capacity cannot be read at its
+ * add event for a charger and ignores it for good. "online" is what UPower
+ * uses to hide and re-show a wireless battery.
+ * Charger flag 1 stays "charging" at 100: no distinct "full" value is known.
+ */
+static int gsn_battery_get(struct power_supply *psy, enum power_supply_property psp,
+			   union power_supply_propval *val)
+{
+	struct gsn_device *g = power_supply_get_drvdata(psy);
+	unsigned long flags;
+	u8 level, charging;
+	bool live;
+
+	spin_lock_irqsave(&g->lock, flags);
+	live = gsn_battery_live(g);
+	level = g->battery_level;
+	charging = g->battery_charging;
+	spin_unlock_irqrestore(&g->lock, flags);
+	switch (psp) {
+	case POWER_SUPPLY_PROP_PRESENT:
+	case POWER_SUPPLY_PROP_ONLINE:
+		val->intval = live;
+		return 0;
+	case POWER_SUPPLY_PROP_STATUS:
+		val->intval = !live || charging > 1 ? POWER_SUPPLY_STATUS_UNKNOWN :
+			charging ? POWER_SUPPLY_STATUS_CHARGING : POWER_SUPPLY_STATUS_DISCHARGING;
+		return 0;
+	case POWER_SUPPLY_PROP_CAPACITY:
+		val->intval = level;
+		return 0;
+	case POWER_SUPPLY_PROP_SCOPE:
+		val->intval = POWER_SUPPLY_SCOPE_DEVICE;
+		return 0;
+	case POWER_SUPPLY_PROP_MODEL_NAME:
+		val->strval = "GameSir G7 Pro";
+		return 0;
+	default:
+		return -EINVAL;
+	}
+}
+
+static int gsn_battery_register(struct gsn_device *g)
+{
+	struct power_supply_config config = { .drv_data = g };
+	struct power_supply *battery;
+
+	g->battery_name = kasprintf(GFP_KERNEL, "gsnative-battery-%s",
+				    dev_name(&g->intf->dev));
+	g->battery_desc = kzalloc_obj(*g->battery_desc, GFP_KERNEL);
+	if (!g->battery_name || !g->battery_desc)
+		return -ENOMEM;
+	g->battery_desc->name = g->battery_name;
+	g->battery_desc->type = POWER_SUPPLY_TYPE_BATTERY;
+	g->battery_desc->properties = gsn_battery_props;
+	g->battery_desc->num_properties = ARRAY_SIZE(gsn_battery_props);
+	g->battery_desc->get_property = gsn_battery_get;
+	battery = power_supply_register(&g->intf->dev, g->battery_desc, &config);
+	if (IS_ERR(battery))
+		return PTR_ERR(battery);
+	g->battery = battery;
+	return 0;
+}
+
 static void gsn_rx(struct urb *urb)
 {
 	struct gsn_device *g = urb->context;
@@ -627,6 +749,7 @@ static void gsn_rx(struct urb *urb)
 				gsn_pad(g, &frame);
 		} else if (kind == GS_IMU) {
 			gsn_imu(g, &frame);
+			gsn_battery(g, &frame);
 		} else if (kind == GS_GUIDE) {
 			g->last_guide = frame.guide;
 			if (g->input_registered) {
@@ -2476,6 +2599,10 @@ static void gsn_disconnect(struct usb_interface *intf)
 	gsn_boot_detach(g);
 	if (g->misc_registered)
 		misc_deregister(&g->misc);
+	/* RX and the service are stopped: no further power_supply_changed(). */
+	if (g->battery)
+		power_supply_unregister(g->battery);
+	g->battery = NULL;
 	if (g->gyro_registered) {
 		g->gyro_registered = false;
 		input_unregister_device(g->gyro_input);
@@ -2607,6 +2734,11 @@ static int gsn_probe(struct usb_interface *intf, const struct usb_device_id *id)
 		if (ret)
 			goto cleanup;
 		g->iio_registered = true;
+		/* Optional: input and motion work without it; g->battery stays NULL. */
+		ret = gsn_battery_register(g);
+		if (ret)
+			dev_warn(&intf->dev, "battery registration failed: %d; continuing without\n",
+				 ret);
 	}
 	g->misc_name = kasprintf(GFP_KERNEL, "gsnative-%s", dev_name(&intf->dev));
 	if (!g->misc_name) {
@@ -2717,6 +2849,8 @@ static struct usb_driver gsn_driver = {
 
 static int __init gsn_init(void)
 {
+	int ret;
+
 	if (defer_input && !persistent_mode)
 		return -EINVAL;
 	if (gsn_sensor_options())
@@ -2738,11 +2872,18 @@ static int __init gsn_init(void)
 	    accel_counts_per_g_num > 1000000 || !accel_counts_per_g_den ||
 	    accel_counts_per_g_den > 1000000)
 		return -EINVAL;
-	return usb_register(&gsn_driver);
+	ret = usb_register(&gsn_driver);
+	if (ret)
+		return ret;
+	ret = gs_hid_register();
+	if (ret)
+		usb_deregister(&gsn_driver);
+	return ret;
 }
 
 static void __exit gsn_exit(void)
 {
+	gs_hid_unregister();
 	usb_deregister(&gsn_driver);
 }
 module_init(gsn_init);
