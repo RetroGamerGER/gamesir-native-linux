@@ -4,17 +4,18 @@
 procedure before enabling this experimental out-of-tree driver. This guide describes commands; it
 does not execute or authorize installation.
 
-The current source recipe is `gamesir-native-dkms 0.1.0.alpha3-16` for Arch-family
-`x86_64`, published with PRE-ALPHA source tag `v0.1.0-pre-alpha.3`. It includes
-standalone acquisition, the guarded xpad-compatible startup query, persistent
-receiver waiting, gyro/input publication and manager recovery fixes. The
-receiver-wait lifecycle passed one scoped CachyOS insertion/late-power-on test
-with revision15; revision16 packages that same kernel behavior and the vendor
-configuration. No new revision16 hardware/boot acceptance is claimed.
-See [release notes](RELEASE_PRE_ALPHA_3.md) and [functional audit](FUNCTIONAL_INTEGRATION_AUDIT.md).
-The release includes source archives and separately reviewed installable packages.
-The manual source-build path below remains available. For the graphical Garuda
-installer and its requirements, see [Control Center](CONTROL_CENTER_DISTRIBUTION.md).
+This guide covers manual installation of `gamesir-native-dkms` on Arch-family `x86_64`.
+Open the [release you intend to install](https://github.com/RetroGamerGER/gamesir-native-linux/releases)
+and read its upgrade notes and hardware scope. Under **Assets**, download the exact
+`gamesir-native-dkms` package named in the release notes (a `.pkg.tar.zst` file) and
+the `SHA256SUMS` from the same release. After [checking the target system](#1-check-the-target-system),
+go to [package verification and installation](#3-review-and-install-the-package-with-the-service-inactive).
+[Section 2](#2-build-without-installing) is for building your own package from source.
+For the graphical Garuda installer and its requirements, see [Control Center](CONTROL_CENTER_DISTRIBUTION.md).
+
+The receiver-wait lifecycle passed one scoped CachyOS insertion and late-power-on test.
+See the [functional audit](FUNCTIONAL_INTEGRATION_AUDIT.md) and the selected release's notes
+for the tested versions and remaining limitations.
 Garuda KDE and CachyOS Gamescope have limited real-hardware evidence; this is not a promise for
 every kernel, distribution, or SteamOS image. The standard G7 Pro uses `3537:100a` → `3537:109c`;
 ZZZ `3537:105e` has a separate direct-start path and more limited hardware coverage. USB ports are
@@ -69,11 +70,31 @@ computed hash checks recorded bytes; it does not authenticate an untrusted downl
 
 ## 3. Review and install the package, with the service inactive
 
+In a shell such as Bash, enter the directory containing the package. Replace both example
+values below. Use the exact filename, including its revision and architecture, and keep the
+`./` prefix. For a download, copy the 64-character hash from the line in the release's
+`SHA256SUMS` that names that exact file. For a local build, use the exact archive reported
+by `makepkg --packagelist` and the hash recorded for that build in section 2.
+
 ```sh
-GS_PACKAGE=./GameSir-Native-Linux-PRE-ALPHA-0.1.0.alpha3-16-x86_64.pkg.tar.zst
-sha256sum "$GS_PACKAGE"
-pacman -Qip "$GS_PACKAGE"
-pacman -Qlp "$GS_PACKAGE"
+GS_PACKAGE='./REPLACE-WITH-EXACT-PACKAGE.pkg.tar.zst'
+GS_SHA256='REPLACE-WITH-THE-64-CHARACTER-SHA256-FOR-THAT-FILE'
+
+printf '%s  %s\n' "$GS_SHA256" "$GS_PACKAGE" | sha256sum --strict -c - &&
+    pacman -Qip -- "$GS_PACKAGE" &&
+    pacman -Qlp -- "$GS_PACKAGE"
+```
+
+Continue only if the hash check prints `OK` and the metadata and file list match the
+selected release or reviewed local build. Check `Name` (`gamesir-native-dkms`), the full
+`Version` including the package revision, and `Architecture` (`x86_64`).
+Check the result of `pacman -Q gamesir-native-dkms` if a copy is already installed. An
+ordinary upgrade must not replace a newer build with an older one. Read the selected
+release's rollback notes before any deliberate downgrade.
+
+Once these checks pass, install the same archive from the same shell and directory:
+
+```sh
 sudo pacman -U -- "$GS_PACKAGE"
 ```
 
@@ -82,23 +103,30 @@ required system upgrade. Do not use `--noconfirm`. Review host hooks: DKMS, boot
 rebuilds, module dependencies, snapshots, and systemd metadata reloads can occur. First installation
 does not start/enable the service; these other hook effects still belong to the transaction.
 
-After installation, verify the actual DKMS result rather than trusting the package-manager exit
-status alone:
+After installation, verify the package and DKMS result:
 
 ```sh
+pacman -Q gamesir-native-dkms
 pacman -Qkk gamesir-native-dkms
 dkms status
-modinfo -k "$(uname -r)" -F version gs_native
-modinfo -k "$(uname -r)" -F vermagic gs_native
 systemctl is-active gamesir-native.service
 systemctl is-enabled gamesir-native.service
 ```
 
-Require DKMS `installed` for the intended kernel, module version `0.1.0.alpha3` (the package adds
-revision `-16`), matching vermagic, and inactive/disabled service on first installation. Investigate
-differences before activation. Installing files does not replace an older loaded module; do not
-force its removal.
-The module version alone cannot distinguish package revisions. Before acquisition,
+The version from `pacman -Q` must match the full archive version reviewed above. Require DKMS
+`installed` for the intended kernel and an inactive/disabled service on first installation.
+Investigate differences before activation.
+
+For a separate optional check of the module file for the running kernel:
+
+```sh
+modinfo -k "$(uname -r)" -F version gs_native
+modinfo -k "$(uname -r)" -F vermagic gs_native
+```
+
+The first field of `vermagic` should match `uname -r`. Module version metadata can omit the
+package revision. Installing files does not replace an older loaded module; do not force
+its removal. Before acquisition,
 also require the new loaded module's `acquire_100a`, `acquire_105e` and `acquire_109c` driver
 attributes and verify the installed package/build provenance. An older loaded
 module cannot satisfy the new manager's contract. No automatic reload is supplied.
@@ -136,7 +164,7 @@ booting. DKMS does not guarantee compatibility with every future kernel.
 
 ### Packaged receiver-wait default and local overrides
 
-Revision16 owns `/usr/lib/modprobe.d/91-gamesir-native-receiver-wait.conf`,
+Packages with the receiver-wait default own `/usr/lib/modprobe.d/91-gamesir-native-receiver-wait.conf`,
 mode0644, with `options gs_native receiver_wait=1`. The kernel's direct-load
 parameter default remains false; the package supplies this policy to the
 existing service, whose bootstrap/output/persistent/deferred-input flags are
@@ -303,7 +331,7 @@ does not alter an already loaded module. If a later boot-image rebuild copied
 it into an early-load path, review that image as well before declaring removal
 complete. The recorded activation itself did not rebuild boot images.
 
-The revision16 vendor receiver-wait file is package-owned and removed with
+The vendor receiver-wait file is package-owned and removed with
 the core package. A separately created same-name `/etc/modprobe.d/` override
 is user-owned and is intentionally retained. Inspect and remove only that
 explicitly added override when completing removal; preserve unrelated options
