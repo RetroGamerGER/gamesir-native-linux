@@ -14,7 +14,7 @@ verwendet keine Geräte. `make test-alpha` muss auch direkt nach dem Entpacken
 ohne vorhandenes `build/` funktionieren.
 
 `make test-public-readme` prüft beide Sprachen, die Links und die Trennung
-zwischen öffentlichen Downloads und der Vorschau. `make test-control-center`
+zwischen alpha18 und den älteren Downloads. `make test-control-center`
 prüft die archivierte, signierte Paketliste aus PRE-ALPHA.4 zum Ausgabezeitpunkt
 und ihre Ablehnung nach Ablauf. Der kompakte Schlüssel muss den alten Katalog
 abweisen. `python3 -B scripts/maintain_release_catalog.py` meldet für diese

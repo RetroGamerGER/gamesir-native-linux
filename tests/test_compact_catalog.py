@@ -48,6 +48,26 @@ class CompactMetadata(unittest.TestCase):
         self.client = Client([Reply(data)])
         return feed.check(ASSETS, lambda: False, downloader=ReleaseDownloader(self.client), now=NOW, **kwargs)
 
+    def test_published_compact_catalog_matches_download_guide(self):
+        raw = (ROOT / 'updates/compact.json').read_bytes()
+        policy = feed.policy((ASSETS / feed.POLICY_NAME).read_bytes())
+        payload = feed.verified_envelope(raw, policy)
+        # Verify the historical release at issue time, regardless of today's clock.
+        issued_at = feed.decode(payload)['issued_at']
+        item, received = feed.check(ASSETS, lambda: False, now=issued_at,
+                                    downloader=ReleaseDownloader(Client([Reply(raw)])))
+        self.assertEqual(received, raw)
+        self.assertEqual(item['tag'], feed.TAG)
+        self.assertEqual(item['driver']['version'], REVIEW.version)
+        self.assertEqual(item['app']['version'], feed.APP_VERSION)
+        guide = (ROOT / 'docs/RELEASE_PRE_ALPHA_6.md').read_text(encoding='utf-8')
+        self.assertIn(item['source_commit'], guide)
+        self.assertIn(item['app']['filename'], guide)
+        for key in ('app', 'driver', 'sources'):
+            self.assertIn(item[key]['sha256'], guide)
+        with self.assertRaisesRegex(BackendError, 'compact_catalog_time'):
+            feed.validate(payload, now=item['expires_at'])
+
     def test_local_draft_accepted_by_publisher_but_never_as_a_signed_feed(self):
         self.assertEqual(feed.validate(self.payload, now=NOW), self.item)
         with self.assertRaisesRegex(BackendError, 'invalid_release_envelope'):

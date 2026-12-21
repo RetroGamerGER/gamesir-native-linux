@@ -1,4 +1,4 @@
-# Rebuilding the compact alpha18 candidate
+# Rebuilding Control Center alpha18
 
 Use a disposable, unprivileged x86-64 build environment with an Arch toolchain.
 The commands below assume Bash and new output directories. Do not start the app

@@ -1,7 +1,31 @@
-# Compact preview · 21 December 2026
+# Control Center alpha18 · 21 December 2026
 
-**Public** · [PRE-ALPHA.5](RELEASE_PRE_ALPHA_5.md) is a manual driver update.
-The older alpha2 AppImage uses the expired PRE-ALPHA.4 catalog.
+[PRE-ALPHA.6](RELEASE_PRE_ALPHA_6.md) includes driver `0.1.0.alpha3-25`.
+The source commit is `9807bdd91588d2158b1cfa67c6b6a25065cdb480`.
+The [compact channel](COMPACT_UPDATES.md) uses its own public key.
+The original alpha2 channel and all earlier assets remain unchanged.
+
+| Area | Scope |
+| --- | --- |
+| Build | Two matching AppImage and corresponding source builds. The separate DKMS package is byte-identical to the embedded package. The source review matched 1,893 application files, 1,545 source files and 77 components. |
+| Offline checks | 2,321 Python tests, C checks, 55 SDL scenarios, six AppImage self-tests and six module builds passed. Checkpatch and Clang reported no findings. The Arch build noted different GCC build dates. |
+| Update checks | The production key accepted revision 5. Altered, expired and legacy data failed verification. The packaged UI handled 18 checks with local responses in English and German. |
+| USB receiver | 22 guest boots with the alpha18 helper, including a simulated attached receiver and a CachyOS kernel change from 7.3.9-2 to 7.3.10-1. Reboot-free handover from `-25` used a synthetic successor. |
+| Hardware | On CachyOS 7.3.10-1 with the standard G7 Pro, alpha18 read both sticks, triggers and motion data in 50 of 50 samples. Battery information was available. No calibration or installation was performed in this check. |
+
+Fresh installations, real authorization prompts, repair, removal and the
+complete `-20.1` upgrade path still need testing on both desktops.
+Garuda coverage was isolated. [Publication record](PUBLIC_RELEASE_CHECK.md)
+
+## Public download verification
+
+All seven [release assets](evidence/PRE_ALPHA6_PUBLICATION_20261221.json)
+were downloaded from the public release without credentials. Each matched
+the prepared file size and SHA-256 digest. The downloaded AppImage passed
+all six self-tests. Earlier release assets retained their IDs, sizes and
+digests.
+
+## Earlier tests
 
 **Local alpha17** · The original offline checks covered 2,316 Python tests,
 55 SDL scenarios, six AppImage self-tests and six kernel builds. The
@@ -9,11 +33,6 @@ CachyOS desktop completed the prepared `-24` to `-25` upgrade at reboot
 with its receiver attached. [Hardware results](PROJECT_STATE.md) distinguish
 this from the simulated kernel change and future hot handover. The compact
 Garuda tests used isolated package and UI checks.
-
-**Alpha18 candidate** · The [new update policy](COMPACT_UPDATES.md)
-is separate from alpha2. Only an explicit request checks the new channel. Earlier binary
-results apply only to the builds named above. No new public assets exist.
-See the [publication checklist](PUBLIC_RELEASE_CHECK.md).
 
 ## Historical evidence
 

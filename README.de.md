@@ -16,26 +16,27 @@ die Tasten und Motoren testen oder die Kalibrierung starten.
 
 ![Vorschau der deutschen App mit Akkustand, beiden Stickpositionen, Funktionstests und Treiberverwaltung](docs/images/gamesir-alpha17-de.png)
 
-*So sieht alpha17 mit simulierten Eingaben aus. Diese AppImage gibt es noch nicht auf GitHub.*
+*Die Abbildung zeigt die Oberfläche von alpha17 mit simulierten Eingaben.*
 
 ## Downloads
 
-| Was suchst du? | Wo findest du es? |
-| --- | --- |
-| Den aktuellen öffentlichen Treiber `-20.1` | [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5) · [Manuelle Installation und Prüfung](docs/INSTALLATION.md) |
-| Die abgebildete App mit Treiber `-25` | [Vorschau und Anleitung](docs/DESKTOP_SETUP.md) · Noch kein öffentlicher Download |
-| Die ältere Garuda-App `alpha2` | [Archiv von PRE-ALPHA.4](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4) · Die signierte Paketliste ist abgelaufen. |
+**[AppImage alpha18 herunterladen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.6/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha18-x86_64.AppImage)** · [Prüfsummen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.6/SHA256SUMS) · [Alle Dateien und Versionshinweise](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.6)
 
-**Du nutzt noch alpha2?** Mit der abgelaufenen Liste kann die App keine
-Pakete mehr installieren. Eine funktionierende Installation kannst du behalten.
-Die neue App bekommt einen eigenen Schlüssel für Updates. Sobald sie erscheint,
-lädst du die AppImage einmal direkt aus der neuen GitHub-Veröffentlichung.
-[Mehr zum Wechsel](docs/COMPACT_UPDATES.md#deutsch)
+Für **CachyOS und Garuda Linux auf x86-64**. Der Treiber `-25` ist in der AppImage
+enthalten. Du brauchst für die Einrichtung nur diese eine Datei. Prüfe vor dem
+ersten Start den [SHA-256-Wert](docs/RELEASE_PRE_ALPHA_6.md#deutsch).
+
+| Version | Anleitung und ältere Downloads |
+| --- | --- |
+| Control Center alpha18 mit Treiber `-25` | [PRE-ALPHA.6](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.6) · [Einrichtung und Hilfe](docs/DESKTOP_SETUP.md) |
+| Älterer Treiber `-20.1` | [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5) · [Manuelle Installation und Prüfung](docs/INSTALLATION.md) |
+| Ältere Garuda-App `alpha2` | [PRE-ALPHA.4](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4) · Die signierte Paketliste ist abgelaufen. |
+
+**Du nutzt noch alpha2?** Lade die AppImage oben einmal direkt herunter.
+Sie verwendet einen neuen Schlüssel für Updates. Eine funktionierende
+Installation kannst du behalten. [Mehr zum Wechsel](docs/COMPACT_UPDATES.md#deutsch)
 
 ## Einrichtung
-
-Diese Schritte gelten für die **kompakte Vorschau**. Für den veröffentlichten
-Treiber gilt die [manuelle Anleitung](docs/INSTALLATION.md).
 
 1. Schließe Spiele und andere Controller-Programme. Mach die AppImage ausführbar
    und öffne sie als normaler Benutzer auf dem Desktop.
@@ -47,7 +48,7 @@ Treiber gilt die [manuelle Anleitung](docs/INSTALLATION.md).
    Sticks und prüfe die Anzeige. Du kannst die App danach schließen.
    Der Treiber läuft weiter.
 
-| Dein Treiber | Beim Öffnen der Vorschau |
+| Dein Treiber | Beim Öffnen von alpha18 |
 | --- | --- |
 | Öffentliche `-20.1` | Wenn alle Prüfungen bestanden sind, kannst du über **Reparieren** den Wechsel prüfen und bestätigen. |
 | Geprüfte lokale `-23` oder `-24` | Die App bietet das Update auf `-25` automatisch an. Du kannst abbrechen. |
@@ -77,11 +78,11 @@ Du bestimmst selbst, wann du neu startest. [Ablauf und Hilfe bei Problemen](docs
 | G7 Pro mit 2,4-GHz-Empfänger | Hauptgerät der Entwicklung. Kabel und Bluetooth sind noch nicht bestätigt. |
 | G7 Pro Zenless Zone Zero Edition | Experimentell, bisher nur teilweise am Gerät getestet. |
 | CachyOS-Desktop, x86-64 | Wechsel von `-24` auf `-25` mit eingestecktem Empfänger, einem Neustart und anschließender Live-Prüfung. |
-| Garuda-Linux-Desktop, x86-64 | Die kompakte Vorschau hat isolierte Tests bestanden. Eine Neuinstallation auf echter Hardware steht noch aus. |
+| Garuda-Linux-Desktop, x86-64 | Alpha18 hat isolierte Tests bestanden. Eine Neuinstallation auf echter Hardware steht noch aus. |
 | Gamescope und Gaming Mode | Richte den Treiber auf dem Desktop ein. Die [Gamescope-Anbindung](docs/STEAM_GAMESCOPE.md) ist optional. |
 
 Nach längeren Funkpausen oder erneutem Verbinden können Eingaben ausfallen.
-Firmware-Updates sind in der Vorschau nicht enthalten.
+Alpha18 unterstützt keine Firmware-Updates.
 
 ## Hilfe und Mitarbeit
 

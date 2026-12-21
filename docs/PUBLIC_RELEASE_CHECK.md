@@ -1,7 +1,18 @@
-# Compact release checklist · 21 December 2026
+# PRE-ALPHA.6 · 21 December 2026
 
-The approvals in the historical sections apply only to those releases.
-The compact preview has no publication approval.
+The maintainer approved the [alpha18 release](RELEASE_PRE_ALPHA_6.md)
+with driver `-25` and the signed compact catalog. The tag identifies the
+reviewed build source. Publication links and the signed catalog follow
+on `main` after download verification. The original alpha2 channel stays
+unchanged. Further publications and signatures need separate approval.
+
+The three new source commits descend directly from the public PRE-ALPHA.5
+maintenance branch at `7764c36`. The source and release review covered the
+new history, the seven release files, the embedded driver and the matching
+source kit. Only the public key and signed metadata belong in the repository.
+The [release audit](RELEASE_AUDIT.md) records remaining hardware test gaps.
+
+## Compact release checklist
 
 - Start from the public main ancestry. Check the exact staged tree and new
   history for private material. Keep the published alpha2 catalog intact.

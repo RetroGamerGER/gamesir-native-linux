@@ -118,7 +118,8 @@ class PublicReadmeTests(unittest.TestCase):
                 self.assertIn(required, targets)
 
     def test_local_links_and_anchors_in_both_languages(self):
-        for relative in ('README.md', 'README.de.md', 'docs/COMPACT_UPDATES.md'):
+        for relative in ('README.md', 'README.de.md', 'docs/COMPACT_UPDATES.md',
+                         'docs/RELEASE_PRE_ALPHA_6.md'):
             source = ROOT / relative
             for target in link_targets(read_document(relative)):
                 parsed = urlsplit(target)
@@ -135,7 +136,7 @@ class PublicReadmeTests(unittest.TestCase):
                             ids.add(re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-"))
                         self.assertIn(unquote(parsed.fragment), ids)
 
-    def test_downloads_distinguish_public_versions_from_preview(self):
+    def test_downloads_point_to_alpha18_and_preserve_earlier_releases(self):
         releases = "https://github.com/RetroGamerGER/gamesir-native-linux/releases/"
         for lang, page in (('en', 'README.md'), ('de', 'README.de.md')):
             text = read_document(page)
@@ -147,10 +148,14 @@ class PublicReadmeTests(unittest.TestCase):
                 for version, tag in (('-20.1', '5'), ('alpha2', '4')):
                     row = next(line for line in table.splitlines() if version in line)
                     self.assertIn(releases + 'tag/v0.1.0-pre-alpha.' + tag, row)
-                preview = next(line for line in table.splitlines() if '-25' in line)
-                self.assertIn('docs/DESKTOP_SETUP.md', preview)
-                self.assertNotIn(releases, preview)
-                self.assertFalse(any(url.endswith('.AppImage') for url in links))
+                current = next(line for line in table.splitlines() if line.startswith('|') and '-25' in line)
+                self.assertIn('docs/DESKTOP_SETUP.md', current)
+                self.assertIn('alpha18', current)
+                self.assertIn(releases + 'tag/v0.1.0-pre-alpha.6', current)
+                download = releases + 'download/v0.1.0-pre-alpha.6/'
+                self.assertEqual([url for url in links if url.endswith('.AppImage')],
+                                 [download + 'GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha18-x86_64.AppImage'])
+                self.assertIn(download + 'SHA256SUMS', link_targets(table))
 
     def test_public_entry_guides_do_not_include_private_machine_details(self):
         for relative in ("README.md", "README.de.md", "docs/COMPACT_UPDATES.md",

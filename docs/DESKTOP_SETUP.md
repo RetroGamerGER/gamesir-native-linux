@@ -2,19 +2,19 @@
 
 [English overview](../README.md#setup) · [Deutsch](../README.de.md#einrichtung) · [Updates](COMPACT_UPDATES.md)
 
-The local alpha17 build and the alpha18 candidate pair the compact app
-with `gamesir-native-dkms 0.1.0.alpha3-25` on x86-64 CachyOS and Garuda Linux. The published alpha2 AppImage and the public catalog are
-unchanged. Kernel drivers can cause freezes, boot failures and data loss.
+[Control Center alpha18](RELEASE_PRE_ALPHA_6.md) includes
+`gamesir-native-dkms 0.1.0.alpha3-25` for x86-64 CachyOS and Garuda Linux.
+Kernel drivers can cause freezes, boot failures and data loss.
 Use a disposable test system with a recovery path.
 
 ## Bedienung
 
-**Versionshinweis** · Alpha18 prüft den neuen Katalog nur nach einem Klick
-auf **Updates prüfen**. Solange der signierte Katalog fehlt, bleibt der
-lokale Versionsvergleich verfügbar. In alpha17 kann die Online-Prüfung
-noch am alten Katalog scheitern. Die veröffentlichte alpha2 hat eine andere
-Oberfläche. Für den öffentlichen Treiber `-20.1` zeigt die Vorschau nach
-erfolgreicher Prüfung **Reparieren** an. Prüfe den Plan vor der Bestätigung.
+**Versionshinweis** · [Prüfe die AppImage vor dem ersten Start](RELEASE_PRE_ALPHA_6.md#deutsch).
+Alpha18 ruft den signierten Katalog nur über **Updates prüfen** ab.
+Bei Problemen bleibt der lokale Versionsvergleich verfügbar. Der frühere
+Treiber `-20.1` kann nach erfolgreicher Prüfung über **Reparieren** übernommen
+werden. Prüfe den Plan vor der Bestätigung. Dieser Wechsel ist auf echter
+Hardware noch nicht vollständig getestet.
 
 1. Spiele und Controller-Programme schließen. Das AppImage in der lokalen
    Desktop-Sitzung öffnen. Eine vorhandene Installation wird zunächst nur geprüft.
@@ -132,7 +132,7 @@ may start one short-lived user process with the new group. The motor command
 is never retried. The same receiver and instance checks apply in both paths.
 
 SHA-256 pins check consistency with the local build. They do not authenticate
-the publisher. This profile uses no new GameSir signatures or private keys.
+the publisher.
 Alpha17 reads the legacy signed catalog on explicit request. Alpha18 has
 a separate public key. An explicit check reads compact metadata and falls
 back to a local comparison if verification fails. Neither installer selects
@@ -241,4 +241,4 @@ Run `make test`, `make test-control-center-ui` and the AppImage flag
 probe and both simulated workflows. The [CachyOS upgrade test](PROJECT_STATE.md)
 covered one real restart and reconnect. Clean installations, downloads,
 cancellation and removal on both targets still need hardware acceptance.
-No publication is authorized.
+See the [release audit](RELEASE_AUDIT.md) for the scope of PRE-ALPHA.6.

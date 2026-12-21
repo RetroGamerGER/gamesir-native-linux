@@ -7,17 +7,17 @@ does not execute or authorize installation.
 This guide covers manual installation of `gamesir-native-dkms` on Arch-family `x86_64`.
 Open the [release you intend to install](https://github.com/RetroGamerGER/gamesir-native-linux/releases)
 and read its upgrade notes and hardware scope. Under **Assets**, download the exact
-`gamesir-native-dkms` package named in the release notes (a `.pkg.tar.zst` file) and
+`gamesir-native-dkms` package named in the release notes (a `.pkg.tar.gz` or `.pkg.tar.zst` file) and
 the `SHA256SUMS` from the same release. After [checking the target system](#1-check-the-target-system),
 go to [package verification and installation](#3-review-and-install-the-package-with-the-service-inactive).
 [Section 2](#2-build-without-installing) is for building your own package from source.
 
-**Public downloads.** [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5)
-contains driver `-20.1` for manual installation. The alpha2 online installer
-from PRE-ALPHA.4 depends on an expired package list. Use the directions
-below for the published driver. The [compact preview](DESKTOP_SETUP.md) for
-CachyOS and Garuda has its own setup and [update path](COMPACT_UPDATES.md).
-Follow one installation method at a time.
+**Public downloads.** For [PRE-ALPHA.6](RELEASE_PRE_ALPHA_6.md) on CachyOS
+or Garuda, the [alpha18 AppImage](DESKTOP_SETUP.md) includes the same `-25`
+package offered separately as `gamesir-native-dkms-0.1.0.alpha3-25-x86_64.pkg.tar.gz`.
+Choose one installation method. [PRE-ALPHA.5](RELEASE_PRE_ALPHA_5.md)
+contains the earlier `-20.1` driver. The alpha2 online installer depends
+on an expired package list. [Switching to alpha18](COMPACT_UPDATES.md)
 
 The receiver-wait lifecycle passed one scoped CachyOS insertion and late-power-on test.
 See the [functional audit](FUNCTIONAL_INTEGRATION_AUDIT.md) and the selected release's notes
@@ -77,14 +77,14 @@ computed hash checks recorded bytes; it does not authenticate an untrusted downl
 <a id="3-review-and-install-the-package-with-the-service-inactive"></a>
 ## 3. Review and install the package
 
-**Local revisions 24 and 25** include a first-install activation hook. On a live
+**Revisions 24 and 25** include a first-install activation hook. On a live
 desktop it verifies the DKMS build, enables the service for boot and starts
 it. A first installation can immediately take control of the receiver. Close
 games before confirming. Updates preserve the existing guarded handoff.
 The published PRE-ALPHA.5 package retains its original manual activation.
 
 In a shell such as Bash, enter the directory containing the package. Replace both example
-values below. Use the exact filename, including its revision and architecture, and keep the
+values below, including the archive extension. Use the exact filename, including its revision and architecture, and keep the
 `./` prefix. For a download, copy the 64-character hash from the line in the release's
 `SHA256SUMS` that names that exact file. For a local build, use the exact archive reported
 by `makepkg --packagelist` and the hash recorded for that build in section 2.
@@ -128,7 +128,7 @@ systemctl is-enabled gamesir-native.service
 
 The version from `pacman -Q` must match the full archive version reviewed above. Require DKMS
 `installed` for the intended kernel. Expect active and enabled on a successful
-live first installation of local revision 24 or 25. A masked unit stays masked.
+live first installation of revision 24 or 25. A masked unit stays masked.
 For the public PRE-ALPHA.5 package, expect inactive and disabled before
 manual activation. Inspect any errors before continuing.
 

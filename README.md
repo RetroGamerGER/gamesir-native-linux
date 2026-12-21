@@ -39,28 +39,30 @@ guided calibration without leaving the dashboard.
 
 ![English preview of the G7 Pro dashboard with live stick positions, battery, input tests and driver controls](docs/images/gamesir-alpha17-en.png)
 
-*Preview of alpha17 with simulated input. The compact AppImage is not yet available on GitHub.*
+*The screenshot shows the alpha17 dashboard with simulated input.*
 
 ## Downloads
 
-| What you need | Where to find it |
-| --- | --- |
-| Current public driver `-20.1` | [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5) · [Manual installation and verification](docs/INSTALLATION.md) |
-| The compact app shown above, with driver `-25` | [Development preview](docs/DESKTOP_SETUP.md) · No public download yet |
-| Older Garuda app `alpha2` | [PRE-ALPHA.4 archive](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4) · Its signed package list has expired |
+**[Download the alpha18 AppImage](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.6/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha18-x86_64.AppImage)** · [Checksums](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.6/SHA256SUMS) · [All files and release notes](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.6)
 
-**Already using alpha2?** Its online installer cannot use the expired list.
-Keep a working installation in place. The compact app will use a new update
-key, so you will need to download the new AppImage once when it is released.
+For **CachyOS and Garuda Linux on x86-64**. The AppImage includes driver `-25`.
+You only need the AppImage for setup. [Check its SHA-256 digest](docs/RELEASE_PRE_ALPHA_6.md)
+before opening it.
+
+| Version | Setup and older downloads |
+| --- | --- |
+| Control Center alpha18 with driver `-25` | [PRE-ALPHA.6](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.6) · [Setup and recovery](docs/DESKTOP_SETUP.md) |
+| Earlier driver `-20.1` | [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5) · [Manual installation and verification](docs/INSTALLATION.md) |
+| Older Garuda app `alpha2` | [PRE-ALPHA.4 archive](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4) · Its signed package list has expired. |
+
+**Already using alpha2?** Download the AppImage above once to switch to
+the new update key. Keep your working installation in place.
 [How the transition works](docs/COMPACT_UPDATES.md)
 
 <a id="installation-verification-and-complete-removal"></a>
 <a id="optional-control-center--pre-alpha"></a>
 
 ## Setup
-
-These steps apply to the **compact preview**. Use the
-[manual guide](docs/INSTALLATION.md) for the published driver.
 
 1. Close games and controller tools. Open the executable AppImage as your
    normal user in a local desktop session.
@@ -70,7 +72,7 @@ These steps apply to the **compact preview**. Use the
 3. Plug in the receiver and switch on the controller. Check the battery and
    move both sticks. The driver keeps running after you close the app.
 
-| Already installed? | What happens when you open the preview |
+| Already installed? | What happens when you open alpha18 |
 | --- | --- |
 | Public `-20.1` | If the checks pass, choose **Repair** and review the change. |
 | Verified local `-23` or `-24` | The app offers the update to `-25` automatically. You can cancel. |
@@ -103,11 +105,11 @@ The app never reboots the PC on its own. [Update and recovery steps](docs/DESKTO
 | Standard G7 Pro with 2.4 GHz receiver | Main test device. Wired and Bluetooth operation remain unverified. |
 | G7 Pro Zenless Zone Zero Edition | Experimental support with limited hardware coverage. |
 | CachyOS desktop, x86-64 | Verified `-24` → `-25` with the receiver attached, one restart and live inputs afterward. |
-| Garuda Linux desktop, x86-64 | The compact preview passed isolated checks. A clean hardware installation is still pending. |
+| Garuda Linux desktop, x86-64 | Alpha18 passed isolated checks. A clean hardware installation is still pending. |
 | Gamescope / Gaming Mode | Run setup from the desktop. [Gamescope integration](docs/STEAM_GAMESCOPE.md) is optional. |
 
 A controller may still lose inputs after a long wireless idle period or a
-reconnect. Firmware updates are outside this preview.
+reconnect. Alpha18 does not support firmware updates.
 
 ## Help and development
 

@@ -9,16 +9,15 @@ You can close the app after setup. Linux loads the installed driver on its own.
 
 | Your starting point | What to do |
 | --- | --- |
-| The public alpha2 app | Its package list expired on 21 November 2026. Preserve a working installation. Wait for the compact release, then download that AppImage once from [GitHub Releases](https://github.com/RetroGamerGER/gamesir-native-linux/releases). |
-| The public driver `0.1.0.alpha3-20.1` | The compact preview checks the installed files. If it offers **Repair**, review the plan before accepting. A direct automatic upgrade from this release has not been validated. |
+| The public alpha2 app | Its package list expired on 21 November 2026. Preserve a working installation. Download [alpha18](RELEASE_PRE_ALPHA_6.md) once to switch update keys. |
+| The public driver `0.1.0.alpha3-20.1` | Alpha18 checks the installed files. If it offers **Repair**, review the plan before accepting. A direct automatic upgrade from this release has not been validated. |
 | A verified development installation of `-23` or `-24` | On opening, the compact app asks once for permission to install `-25`. An attached receiver may cause the update to run at the next normal boot. |
 | The local alpha17 AppImage | Its online check still uses the old channel. An unavailable catalog does not prevent a local driver check or repair. |
-| The alpha18 candidate | **Check for updates** requests the new signed catalog. Without a verified response the app compares local versions only. No compact catalog has been signed yet. |
+| Control Center alpha18 | **Check for updates** requests the new signed catalog. Without a verified response the app compares local versions only. |
 
 The old app cannot learn a new trusted key from an online message. Never
 change the clock, bypass the signature check or install a key from an issue
-comment. When the new app is available, check the exact release and its
-verification instructions before starting it.
+comment. Follow the [download verification instructions](RELEASE_PRE_ALPHA_6.md) before starting alpha18.
 
 ## Deutsch
 
@@ -29,9 +28,8 @@ Nach der Einrichtung lädt Linux den Treiber selbstständig. Die App muss
 dafür nicht geöffnet bleiben.
 
 - **Öffentliche alpha2** · Die Paketliste ist seit dem 21. November 2026
-  abgelaufen. Eine funktionierende Installation kann bleiben. Sobald die
-  neue App erscheint, lade sie einmal direkt über die
-  [GitHub-Veröffentlichungen](https://github.com/RetroGamerGER/gamesir-native-linux/releases).
+  abgelaufen. Eine funktionierende Installation kann bleiben. Lade
+  [alpha18](RELEASE_PRE_ALPHA_6.md#deutsch) einmal direkt herunter.
   Die alte App kennt den neuen Schlüssel nicht.
 - **Öffentliche `-20.1`** · Die kompakte App prüft die vorhandenen Dateien.
   Wird **Reparieren** angeboten, prüfe die Änderungen vor der Bestätigung.
@@ -41,7 +39,7 @@ dafür nicht geöffnet bleiben.
 - **Lokale alpha17** · Sie fragt noch den alten Katalog ab. Die Prüfung
   kann fehlschlagen. Die lokale Reparatur bleibt davon unabhängig.
 - **Testversion alpha18** · Nur **Updates prüfen** fragt den neuen
-  Katalog bei GitHub ab. Solange er fehlt oder keine gültige Signatur hat,
+  Katalog bei GitHub ab. Bei einem Verbindungsfehler oder einer ungültigen Signatur
   vergleicht die App nur den installierten Treiber mit dem in der AppImage.
   Der Abgleich lädt keine Programme und ändert keinen Treiber.
 
@@ -73,9 +71,10 @@ the AppImage, bundled driver package and corresponding source archive.
 Use `--verify` for a local file comparison. This check is separate from
 the signature check. Never put the unsigned file at the production URL.
 
-A future, separately approved signing operation must use the compact key
-and the existing Ed25519 envelope over the project domain and exact
-payload bytes. The strictly validated `compact` channel has a distinct
+The [signed compact catalog](../updates/compact.json) started with revision
+5 for PRE-ALPHA.6. That revision expires on 20 January 2027 at 18:33:57 UTC.
+Future signatures need separate approval. Use the compact key and the
+existing Ed25519 envelope over the project domain and exact payload bytes. The strictly validated `compact` channel has a distinct
 payload format. Verify the signed response using this client before
 deploying it. Expired drafts need fresh review. After a signature, never
 reuse its revision for changed bytes. Authenticate the first AppImage

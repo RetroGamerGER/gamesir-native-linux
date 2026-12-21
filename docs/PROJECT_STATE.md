@@ -1,10 +1,12 @@
 # Compact Control Center · 21 December 2026
 
-The public release is [PRE-ALPHA.5](RELEASE_PRE_ALPHA_5.md) with the
-manual `-20.1` driver. The last public app is alpha2. Its catalog expired.
-[Alpha18](COMPACT_UPDATES.md) separates the new public key from the legacy
-app. A manual metadata check falls back to local versions when offline. It retains the
-checksum-pinned `-25` driver. There is no new release or signed catalog.
+[PRE-ALPHA.6](RELEASE_PRE_ALPHA_6.md) pairs Control Center alpha18 and
+driver `-25` for x86-64 CachyOS and Garuda desktops. The [signed compact
+channel](COMPACT_UPDATES.md) starts at revision 5. The app checks it only
+on request and can compare local versions offline. Alpha2 still uses its
+expired catalog. Download alpha18 once to switch keys.
+
+[Setup](DESKTOP_SETUP.md) · [Test scope and limitations](RELEASE_AUDIT.md)
 
 ## CachyOS hardware follow-up with alpha17
 
