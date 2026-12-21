@@ -3,6 +3,7 @@
 """Package/filesystem and uninstall-state tests. No service, DKMS or device calls."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import stat
@@ -25,6 +26,7 @@ def module(name, path):
 
 package = module('alpha_package', ROOT / 'scripts/package_alpha.py')
 remove = module('alpha_remove', ROOT / 'packaging/prepare_remove.py')
+activation = module('alpha_activation', ROOT / 'packaging/activate_first_install.py')
 
 
 class FakeHost(remove.Host):
@@ -116,6 +118,21 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(declared, [package.version()],
                          'The installed module must report exactly the packaged release version')
 
+    def test_complete_removal_guide_lists_all_packages_in_dependency_order(self):
+        guide = (ROOT / 'docs/INSTALLATION.md').read_text().split('## 7. Complete removal', 1)[1]
+        removals = re.findall(r'^sudo pacman -R (gamesir-native-[a-z-]+)$', guide, re.M)
+        checks = re.findall(r'^pacman -Q (gamesir-native-[a-z-]+)$', guide, re.M)
+        expected = set()
+        for recipe in (ROOT / 'packaging').glob('*/PKGBUILD.in'):
+            text = recipe.read_text()
+            name = re.search(r'^pkgname=(.+)$', text, re.M)[1]
+            expected.add(name)
+            deps = re.search(r'^depends=\((.*?)\)', text, re.M | re.S)[1]
+            for dependency in re.findall(r'gamesir-native-[a-z-]+', deps):
+                self.assertLess(removals.index(name), removals.index(dependency))
+        self.assertCountEqual(removals, expected)
+        self.assertCountEqual(checks, expected)
+
     def test_reproducible_allowlisted_archive(self):
         with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
             first = package.source_archive(Path(tmp) / 'one')
@@ -145,7 +162,7 @@ class PackageTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 package.source_archive(Path(tmp) / 'one')
 
-    def test_stage_existing_core_and_no_activation(self):
+    def test_stage_includes_first_install_hook_without_activating(self):
         with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
             tmp = Path(tmp)
             client = tmp / 'gsnative-ctl'
@@ -155,11 +172,11 @@ class PackageTests(unittest.TestCase):
             staged = tmp / 'dest'
             package.stage(staged, client)
             base = staged / f'usr/src/gamesir-native-{package.version()}'
-            self.assertEqual((base / 'src/gs_protocol.c').read_bytes(),
-                             (ROOT / 'src/gs_protocol.c').read_bytes())
-            self.assertTrue((base / 'kernel/../src/gs_runtime.h').is_file())
-            self.assertTrue((base / 'kernel/../include/uapi/gs_native.h').is_file())
-            self.assertTrue((base / 'src/gs_tmr.h').is_file())
+            for relative in package.DKMS_SOURCE_FILES:
+                with self.subTest(relative=relative):
+                    self.assertEqual((base / relative).read_bytes(), (ROOT / relative).read_bytes())
+            subprocess.run(['cc', '-std=c11', '-fsyntax-only', str(base / 'src/gs_protocol.c')],
+                           check=True)
             self.assertEqual((base / 'scripts/kernel_toolchain.py').read_bytes(),
                              (ROOT / 'scripts/kernel_toolchain.py').read_bytes())
             for module in ('haptics_broker.py','gamesir_haptics.py','gamesir_mapping.py',
@@ -216,6 +233,22 @@ class PackageTests(unittest.TestCase):
             hook = (staged / 'usr/share/libalpm/hooks/60-gamesir-native-release.hook').read_text()
             self.assertIn('AbortOnFail', hook)
             self.assertIn('When = PreTransaction', hook)
+            hook_dir = staged / 'usr/share/libalpm/hooks'
+            self.assertEqual(sorted(p.name for p in hook_dir.iterdir()), list(package.ALPM_HOOKS))
+            install_hook = hook_dir / '99-gamesir-native-first-install.hook'
+            self.assertEqual([s for s in install_hook.read_text().splitlines()
+                              if s.startswith(('Operation', 'Type', 'Target', 'When', 'Exec'))],
+                             ['Operation = Install', 'Type = Package', 'Target = gamesir-native-dkms',
+                              'When = PostTransaction', 'Exec = /usr/bin/python -I -B '
+                              '/usr/lib/gamesir-native/activate_first_install.py'])
+            installed_helper = staged / 'usr/lib/gamesir-native/activate_first_install.py'
+            self.assertEqual((stat.S_IMODE(install_hook.stat().st_mode),
+                              stat.S_IMODE(installed_helper.stat().st_mode)), (0o644, 0o644))
+            self.assertEqual(installed_helper.read_text(),
+                             (ROOT / 'packaging/activate_first_install.py').read_text().replace(
+                                 '@VERSION@', package.version()))
+            self.assertFalse((staged / 'usr/lib/modules-load.d').exists())
+            self.assertFalse((staged / 'usr/lib/initcpio').exists())
             unit = (staged / 'usr/lib/systemd/system/gamesir-native.service').read_text()
             self.assertIn('persistent_mode=1', unit)
             # Waiting is a vendor configuration default; no forced command-line
@@ -262,11 +295,154 @@ class PackageTests(unittest.TestCase):
                 package.safe_destination(ROOT / 'build/unused')
 
 
+class FirstInstallTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(dir=ROOT / 'build')
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.unit = activation.UNIT
+        self.sctl = activation.SYSTEMCTL
+        self.version = package.version()
+        self.kernel = '7.3.6-3-cachyos'
+        self.arch = 'x86_64'
+        self.dkms = ('/usr/bin/dkms', 'status', '-m', 'gamesir-native', '-v', self.version,
+                     '-k', self.kernel, '-a', self.arch)
+        modinfo = ('/usr/bin/modinfo', '-k', self.kernel, '-F')
+        self.mod_version = (*modinfo, 'version', 'gs_native')
+        self.vermagic = (*modinfo, 'vermagic', 'gs_native')
+        self.enable = (self.sctl, 'enable', self.unit)
+        self.start = (self.sctl, 'start', self.unit)
+        self.active = (self.sctl, 'is-active', '--quiet', self.unit)
+        self.enabled = (self.sctl, 'is-enabled', self.unit)
+        self.manager = ('/usr/bin/gamesir-native', 'status')
+        self.detection = ('/usr/bin/systemd-detect-virt', '--container', '--quiet')
+        self.disk_enable = (self.sctl, f'--root={self.root}', '--no-reload', 'enable', self.unit)
+        self.disk_enabled = (self.sctl, f'--root={self.root}', 'is-enabled', self.unit)
+        self.expected = f'gamesir-native/{self.version}, {self.kernel}, {self.arch}: installed'
+        self.replies = {self.dkms: (0, self.expected), self.mod_version: (0, self.version),
+                        self.vermagic: (0, self.kernel + ' SMP preempt mod_unload'),
+                        self.enable: (0, ''), self.start: (0, ''), self.active: (0, ''),
+                        self.manager: (0, ''), self.detection: (1, ''), self.disk_enable: (0, ''),
+                        self.disk_enabled: (0, 'enabled'), self.enabled: (0, 'enabled')}
+        self.calls = []
+
+        def fake_run(*argv, timeout=90):
+            self.calls.append(argv)
+            code, output = self.replies[argv]
+            return subprocess.CompletedProcess(argv, code, output + '\n', '')
+
+        patches = (patch.object(activation, 'MODULE_VERSION', self.version),
+                   patch.object(activation, 'run', side_effect=fake_run),
+                   patch.dict(os.environ, {'SYSTEMD_OFFLINE': ''}),
+                   patch.object(activation.os, 'uname', return_value=SimpleNamespace(
+                       release=self.kernel, machine=self.arch)))
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def make_live(self):
+        (self.root / 'run/systemd/system').mkdir(parents=True)
+        (self.root / 'proc/1').mkdir(parents=True)
+        (self.root / 'proc/1/comm').write_text('systemd\n')
+        (self.root / 'proc/1/root').symlink_to(self.root)
+
+    def test_live_first_install_uses_only_package_and_running_kernel(self):
+        self.make_live()
+        self.assertIn('answering status', activation.activate(self.root))
+        self.assertEqual(self.calls, [self.detection, self.dkms, self.mod_version, self.vermagic,
+                                     self.enable, self.start, self.manager, self.active, self.enabled])
+
+    def test_masks_in_etc_and_run_preserve_opt_out_without_probes(self):
+        self.make_live()
+        for base in ('run', 'etc'):
+            unit = self.root / base / 'systemd/system' / self.unit
+            unit.parent.mkdir(parents=True, exist_ok=True)
+            for kind in ('null', 'empty'):
+                with self.subTest(base=base, kind=kind):
+                    if kind == 'null':
+                        unit.symlink_to('/dev/null')
+                    else:
+                        unit.touch()
+                    self.assertIn('masked', activation.activate(self.root))
+                    self.assertEqual(self.calls, [])
+                    unit.unlink()
+
+    def test_offline_image_chroot_and_container_only_enable_on_disk(self):
+        def only_enable(prefix=()):
+            self.calls.clear()
+            self.assertIn('next systemd boot', activation.activate(self.root))
+            self.assertEqual(self.calls, [*prefix, self.disk_enable, self.disk_enabled])
+
+        only_enable()
+        self.make_live()
+        with patch.dict(os.environ, {'SYSTEMD_OFFLINE': 'yes'}):
+            only_enable()
+        self.replies[self.detection] = (0, '')
+        only_enable([self.detection])
+        (self.root / 'proc/1/root').unlink()
+        (self.root / 'proc/1/root').symlink_to(self.root / 'proc/1')
+        only_enable()
+
+    def test_unverified_modules_never_enable_or_start(self):
+        self.make_live()
+        for cmd, bad in ((self.dkms, (0, self.expected + ' (WARNING! Diff between built and installed module!)')),
+                         (self.dkms, (0, self.expected.replace(self.arch, 'aarch64'))),
+                         (self.dkms, (1, self.expected)), (self.mod_version, (0, 'other')),
+                         (self.vermagic, (0, self.kernel + '-other SMP')), (self.vermagic, (0, ''))):
+            with self.subTest(cmd=cmd, reply=bad), patch.dict(self.replies, {cmd: bad}):
+                self.calls.clear()
+                with self.assertRaises(RuntimeError):
+                    activation.activate(self.root)
+                self.assertNotIn(self.enable, self.calls)
+                self.assertNotIn(self.start, self.calls)
+        (self.root / 'sys/module/gs_native').mkdir(parents=True)
+        with self.assertRaisesRegex(RuntimeError, 'already loaded'):
+            activation.activate(self.root)
+        self.assertNotIn(self.enable, self.calls)
+
+    def test_failures_leave_post_transaction_state_visible_and_never_retry_start(self):
+        self.make_live()
+        for cmd in (self.enable, self.start, self.active):
+            with self.subTest(cmd=cmd), patch.dict(self.replies, {cmd: (1, '')}):
+                self.calls.clear()
+                with self.assertRaisesRegex(RuntimeError, 'failed'):
+                    activation.activate(self.root)
+                self.assertEqual(self.calls[-1], cmd)
+                self.assertLessEqual(self.calls.count(self.start), 1)
+
+    def test_readiness_subprocess_and_sleep_share_one_deadline(self):
+        expired = subprocess.TimeoutExpired(self.manager, 0.05)
+        with patch.object(activation, 'run', side_effect=[
+                subprocess.CompletedProcess(self.manager, 1), expired]) as probe, patch.object(
+                activation.time, 'monotonic', side_effect=[10, 10.5, 19.75, 19.95]), patch.object(
+                activation.time, 'sleep') as delay:
+            with self.assertRaisesRegex(RuntimeError, 'within 10 seconds'):
+                activation.wait_for_manager()
+        self.assertEqual([c.args for c in probe.call_args_list], [self.manager, self.manager])
+        self.assertAlmostEqual(probe.call_args_list[0].kwargs['timeout'], 9.5)
+        self.assertAlmostEqual(probe.call_args_list[1].kwargs['timeout'], 0.05)
+        delay.assert_called_once_with(0.2)
+        with patch.object(activation.time, 'monotonic', side_effect=[10, 19.99, 20]):
+            with self.assertRaisesRegex(RuntimeError, 'within 10 seconds'):
+                activation.wait_for_manager()
+
+    def test_successful_enable_command_requires_persistent_enabled_readback(self):
+        with patch.dict(self.replies, {self.disk_enabled: (0, 'static')}):
+            with self.assertRaisesRegex(RuntimeError, 'not enabled persistently'):
+                activation.activate(self.root)
+        self.make_live()
+        for state in ('static', 'enabled-runtime', 'indirect'):
+            with self.subTest(state=state), patch.dict(self.replies, {self.enabled: (0, state)}):
+                with self.assertRaisesRegex(RuntimeError, 'not enabled persistently'):
+                    activation.activate(self.root)
+                self.assertEqual(self.calls[-2:], [self.active, self.enabled])
+
+
 class RemovalTests(unittest.TestCase):
     def test_success_returns_stops_then_unloads_only_native(self):
         host = FakeHost(bindings=['2-3.4:1.0'])
         self.assertTrue(remove.prepare_removal(host)['safe_to_remove'])
-        self.assertEqual(host.calls[1:], [('/usr/bin/gamesir-native', 'release'),
+        self.assertEqual(host.calls[1:], [('/usr/bin/gamesir-native', 'release-upgrade'),
             ('/usr/bin/systemctl', 'stop', 'gamesir-native.service'),
             ('/usr/bin/systemctl', 'show', '--property=' + ','.join(remove.SERVICE_PROPERTIES),
              'gamesir-native.service'), ('/usr/bin/rmmod', 'gs_native')])
@@ -279,6 +455,7 @@ class RemovalTests(unittest.TestCase):
     def test_removal_disables_only_after_successful_return(self):
         host = FakeHost()
         remove.prepare_removal(host, disable=True)
+        self.assertEqual(host.calls[1], ('/usr/bin/gamesir-native', 'release'))
         self.assertEqual(host.calls[-1], ('/usr/bin/systemctl', 'disable', 'gamesir-native.service'))
         blocked = FakeHost(release_fail=True)
         with self.assertRaises(remove.RemovalBlocked):

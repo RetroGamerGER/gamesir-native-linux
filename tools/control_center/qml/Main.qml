@@ -487,10 +487,7 @@ ApplicationWindow {
                 enabled: h.state !== "setup_running"
                 Layout.bottomMargin: 20
                 Layout.rightMargin: h.state === "setup_review" ? 0 : 24
-                onClicked: {
-                    if (h.success) { appModel.finishSetup(); setupFlow.accept() }
-                    else setupFlow.reject()
-                }
+                onClicked: h.success ? setupFlow.accept() : setupFlow.reject()
             }
             ActionButton {
                 objectName: "setupConfirm"
@@ -500,7 +497,7 @@ ApplicationWindow {
                 onClicked: appModel.confirmSetup()
             }
         }
-        onRejected: appModel.cancelSetup()
+        onClosed: h.success ? appModel.finishSetup() : appModel.cancelSetup()
     }
 
     Dialog {

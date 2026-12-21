@@ -117,18 +117,44 @@ class PublicReadmeTests(unittest.TestCase):
             with self.subTest(required=required):
                 self.assertIn(required, targets)
 
-    def test_readme_local_links_resolve_inside_the_repository(self):
-        for target in link_targets(self.readme):
-            parsed = urlsplit(target)
-            if parsed.scheme or parsed.netloc or not parsed.path:
-                continue
-            with self.subTest(target=target):
-                resolved = (ROOT / unquote(parsed.path)).resolve()
-                self.assertTrue(resolved.is_relative_to(ROOT), "Public links must not escape this repository")
-                self.assertTrue(resolved.is_file(), "README link points to a missing repository file")
+    def test_local_links_and_anchors_in_both_languages(self):
+        for relative in ('README.md', 'README.de.md', 'docs/COMPACT_UPDATES.md'):
+            source = ROOT / relative
+            for target in link_targets(read_document(relative)):
+                parsed = urlsplit(target)
+                if parsed.scheme or parsed.netloc:
+                    continue
+                with self.subTest(document=relative, target=target):
+                    path = (source.parent / unquote(parsed.path)).resolve() if parsed.path else source
+                    self.assertTrue(path.is_relative_to(ROOT))
+                    self.assertTrue(path.is_file())
+                    if parsed.fragment:
+                        contents = path.read_text(encoding="utf-8")
+                        ids = set(re.findall(r'<a id="([^"]+)"', contents))
+                        for heading in re.findall(r"^#+ (.+)$", contents, re.MULTILINE):
+                            ids.add(re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-"))
+                        self.assertIn(unquote(parsed.fragment), ids)
+
+    def test_downloads_distinguish_public_versions_from_preview(self):
+        releases = "https://github.com/RetroGamerGER/gamesir-native-linux/releases/"
+        for lang, page in (('en', 'README.md'), ('de', 'README.de.md')):
+            text = read_document(page)
+            links = link_targets(text)
+            table = section(text, 'Downloads')
+            with self.subTest(page=page):
+                self.assertIn(f'docs/images/gamesir-alpha17-{lang}.png', links)
+                self.assertIn('README.md' if lang == 'de' else 'README.de.md', links)
+                for version, tag in (('-20.1', '5'), ('alpha2', '4')):
+                    row = next(line for line in table.splitlines() if version in line)
+                    self.assertIn(releases + 'tag/v0.1.0-pre-alpha.' + tag, row)
+                preview = next(line for line in table.splitlines() if '-25' in line)
+                self.assertIn('docs/DESKTOP_SETUP.md', preview)
+                self.assertNotIn(releases, preview)
+                self.assertFalse(any(url.endswith('.AppImage') for url in links))
 
     def test_public_entry_guides_do_not_include_private_machine_details(self):
-        for relative in ("README.md", "docs/INSTALLATION.md", "docs/RELEASE_AUDIT.md"):
+        for relative in ("README.md", "README.de.md", "docs/COMPACT_UPDATES.md",
+                         "docs/INSTALLATION.md", "docs/RELEASE_AUDIT.md"):
             with self.subTest(document=relative):
                 text = read_document(relative)
                 self.assertIsNone(PRIVATE_DETAILS.search(text),

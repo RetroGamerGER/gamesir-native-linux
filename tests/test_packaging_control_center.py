@@ -57,8 +57,18 @@ class Packaging(unittest.TestCase):
         self.assertFalse(all(Path(p).is_relative_to('/tmp/folder with spaces')
                              for p in entry.loaded_runtime_paths(maps)))
 
+    def test_source_bundle_includes_only_its_own_public_key(self):
+        for compact in (True, False):
+            with self.subTest(compact=compact):
+                dest = self.root / str(compact)
+                package.stage_asset_sources(dest, compact=compact)
+                policy = 'compact-signing-policy.json' if compact else 'release-signing-policy.json'
+                self.assertEqual(list(dest.rglob('*signing-policy.json')), [dest / policy])
+                self.assertEqual((dest / policy).read_bytes(), (package.ASSETS / policy).read_bytes())
+                self.assertTrue((dest / 'entry.py').is_file())
+
     def test_assets_are_separate_from_driver_and_desktop_is_read_only(self):
-        self.assertEqual(package.version(), '0.1.0.alpha2')
+        self.assertEqual(package.version(), '0.1.0.alpha18')
         source = (package.ASSETS / 'gamesir-control-center.desktop').read_text()
         for expected in ('Type=Application', 'Exec=gamesir-control-center',
                          'Icon=gamesir-control-center', 'Terminal=false', 'nur lesend'):
@@ -171,6 +181,15 @@ class Packaging(unittest.TestCase):
         self.assertTrue(result_file.exists())
         self.assertEqual(json.loads(result_file.read_text()), [str(executable)])
 
+    def test_fallback_launcher_has_no_shell_or_automatic_setup_args(self):
+        image = self.root / 'first test.AppImage'
+        out = self.root / 'fallback'
+        package.desktop_payload(image, out, extract_and_run=True)
+        launcher = (out / 'applications/gamesir-control-center.desktop').read_text()
+        self.assertIn('Exec=/usr/bin/env -- APPIMAGE_EXTRACT_AND_RUN=1 "' + str(image) + '"\n', launcher)
+        self.assertNotIn('pkexec', launcher)
+        self.assertNotIn('read-only', launcher.lower())
+
     def runtime(self):
         data = bytearray(132)
         data[:11] = b'\x7fELF\x02\x01\x01\x00AI\x02'
@@ -191,6 +210,24 @@ class Packaging(unittest.TestCase):
         changed = bytearray(data); struct.pack_into('<H', changed, 18, 183); path.write_bytes(changed)
         with self.assertRaises(ValueError):
             package.runtime_from_appimage(path, package.sha(changed))
+
+    def test_larger_runtime_donor_is_fully_authenticated(self):
+        path, data = self.runtime()
+        data += b'x' * 4096
+        path.write_bytes(data)
+        with patch.object(package, 'MAX_RUNTIME_BYTES', 128):
+            self.assertEqual(package.runtime_from_appimage(path, package.sha(data)), data[:128])
+            path.write_bytes(data[:-1] + b'y')
+            with self.assertRaises(ValueError):
+                package.runtime_from_appimage(path, package.sha(data))
+
+    def test_desktop_overlay_requires_verified_runtime_and_single_profile(self):
+        with self.assertRaisesRegex(ValueError, 'one package management'):
+            package.stage(self.root / 'mixed', desktop_driver='demo', reviewed_packages='legacy')
+        appdir = self.appdir()
+        (appdir / 'BUILD_INPUTS.json').write_text(json.dumps({'project_only': True}))
+        with self.assertRaisesRegex(ValueError, 'verified distribution runtime'):
+            package.image(appdir, self.root / 'out', self.root / 'missing', 'a' * 64)
 
     def test_bad_runtime_table_or_missing_squash_is_refused(self):
         path, data = self.runtime()
@@ -229,9 +266,11 @@ class Packaging(unittest.TestCase):
 
     def test_image_uses_reproducible_compression_and_records_runtime_pin(self):
         appdir = self.appdir(); runtime, data = self.runtime(); calls = []
+        builder = self.root / 'mksquashfs'
+        builder.touch()
         def compress(argv, **kwargs):
             calls.append(argv)
-            self.assertEqual(argv[0], '/usr/bin/mksquashfs')
+            self.assertEqual(argv[0], str(builder))
             self.assertIn('-noappend', argv)
             self.assertIn('-all-root', argv)
             self.assertIn('-no-xattrs', argv)
@@ -239,7 +278,7 @@ class Packaging(unittest.TestCase):
             Path(argv[2]).write_bytes(b'synthetic squash bytes')
             return ''
         with patch.object(package, 'run', side_effect=compress):
-            target = package.image(appdir, self.root / 'out', runtime, package.sha(data), epoch=123)
+            target = package.image(appdir, self.root / 'out', runtime, package.sha(data), epoch=123, squash_tool=builder)
         self.assertEqual(len(calls), 1)
         self.assertEqual(target.read_bytes(), data[:128] + b'synthetic squash bytes')
         report = json.loads((target.parent / 'BUILD_REPORT.json').read_text())

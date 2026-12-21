@@ -7,6 +7,7 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -17,6 +18,22 @@ spec = importlib.util.spec_from_file_location("gamesir_service", ROOT / "tools/s
 service = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = service
 spec.loader.exec_module(service)
+
+
+def exchange_control(conn, manager, *, reads=1, expire=False):
+    """Drive one synthetic peer through the same selector phases as the daemon."""
+    now = [0]
+    server = service.ControlServer(manager, Mock(), Mock(), lambda: now[0])
+    key = Mock(fileobj=conn)
+    conn.send.return_value = 65536
+    server.attach(conn)
+    for _ in range(reads):
+        server.handle(key, service.selectors.EVENT_READ)
+    if expire:
+        now[0] = 2
+    server.tick()
+    server.handle(key, service.selectors.EVENT_WRITE)
+    server.close()
 
 
 def device(port="2-3.4", pid="100a", generation=1, driver="xpad", parent="hub-object-1"):
@@ -64,7 +81,7 @@ class Fake:
     def guard(self, d):
         if (self.devices.get(d.port) != d or d.port in self.block or
                 d.port in self.control_busy):
-            raise service.Unsafe("Foreign owner or replaced instance")
+            raise service.PortUnavailable("Foreign owner or replaced instance")
 
     def observe_guard(self, d):
         if self.devices.get(d.port) != d or d.driver != "gs_native":
@@ -91,10 +108,24 @@ class Fake:
         self.calls.append(("restore", d.port))
         self.devices[d.port] = replace(d, driver="xpad")
 
+    def check_upgrade_support(self, d, kernel_tokens):
+        if (d.pid != '109c' or d.driver != 'gs_native' or
+                kernel_tokens != service.boot_proof(proof(d))['tokens']):
+            raise service.Unsafe("Invalid upgrade target")
+
+    def release_upgrade_109c(self, d, kernel_tokens):
+        self.guard(d)
+        self.check_upgrade_support(d, kernel_tokens)
+        record = self.saved['leases'][d.port]
+        assert self.saved['paused'] and record['end_attempted'] and record['end_succeeded']
+        assert record['cleanup_attempted'] and record['kernel_tokens'] == kernel_tokens
+        self.calls.append(('release_upgrade_109c', d.port))
+        self.devices[d.port] = replace(d, driver=None)
+
     def start(self, operation, d, kernel_tokens=None):
         (self.observe_guard if operation in service.READ_ONLY else self.guard)(d)
         job = {"operation": operation, "device": d, "result": None}
-        if operation == "info" and d.pid in ("109c", "105e"):
+        if operation in ("info", "resume") and d.pid in ("109c", "105e"):
             job["kernel_tokens"] = kernel_tokens
         if operation == "info" and d.pid == "100a":
             job["result"] = (0, f"pid=100a state=1 error=0 OUT=0 session=0 pad={self.pad}")
@@ -205,6 +236,214 @@ class Policy(unittest.TestCase):
         entry = self.manager.entries["2-3.4"]
         self.assertEqual(entry.phase, "active")
         return entry
+
+    def upgrade_target(self, *, via_100a=False, waiting=False):
+        self.setup_manager([device(pid='100a' if via_100a else '109c')])
+        self.manager.tick()
+        if via_100a:
+            self.manager.tick()
+            self.host.devices['2-3.4'] = device(pid='109c', generation=2, driver='gs_native')
+        target = self.host.devices['2-3.4']
+        output = proof(target)
+        if waiting:
+            output = (output.replace('state=7', 'state=9')
+                      .replace('Native startup completed.', 'Native receiver waiting.'))
+            self.host.attest[target.port] = (0, output)
+        self.host.complete('bootstrap', output=output)
+        self.manager.tick()
+        self.manager.tick()
+        entry = self.manager.entries[target.port]
+        self.assertEqual(entry.phase, 'receiver_wait' if waiting else 'active')
+        self.assertEqual(entry.origin_pid, '100a' if via_100a else '109c')
+        return target
+
+    def finish_upgrade(self, *, end=True):
+        self.manager.tick()
+        if end:
+            self.host.complete('end')
+        for _ in range(3):
+            self.manager.tick()
+        self.assertFalse(self.manager.upgrade_ready())
+        self.host.now += 1
+        self.manager.tick()
+
+    def test_upgrade_frees_only_109c_then_new_manager_claims_after_resume(self):
+        for via_100a in (False, True):
+            for waiting in (False, True):
+                with self.subTest(via_100a=via_100a, waiting=waiting):
+                    target = self.upgrade_target(via_100a=via_100a, waiting=waiting)
+                    attempted, budgets = set(self.manager.attempted), self.host.saved['budgets']
+                    result = self.manager.command('release-upgrade')
+                    self.assertTrue(result['paused'])
+                    self.assertFalse(result['upgrade_ready'])
+                    self.finish_upgrade()
+                    free = replace(target, driver=None)
+                    self.assertEqual(self.host.devices[target.port], free)
+                    self.assertFalse(self.manager.returned())
+                    self.assertTrue(self.manager.command('release-upgrade')['upgrade_ready'])
+                    self.assertEqual(self.host.saved['leases'], {})
+                    self.assertEqual(set(self.host.saved['attempted']), attempted | {target.token})
+                    self.assertEqual(self.host.saved['budgets'], budgets)
+                    with self.assertRaises(service.Unsafe):
+                        self.manager.command('resume')
+                    self.manager.stopping = True
+                    self.manager.tick()
+                    self.assertTrue(self.manager.upgrade_ready())
+                    self.assertEqual(self.host.calls[-2:], [('end', target.port),
+                                                           ('release_upgrade_109c', target.port)])
+                    calls = list(self.host.calls)
+                    new = service.Manager(self.host, lambda: self.host.now)
+                    new.tick()
+                    self.host.now += 2
+                    new.tick()
+                    self.assertTrue(new.paused)
+                    self.assertFalse(new.upgrade_ready())
+                    self.assertFalse(new.returned())
+                    with self.assertRaises(service.Unsafe):
+                        new.command('release-upgrade')
+                    self.assertEqual(self.host.calls, calls)
+                    new.command('resume')
+                    new.tick()
+                    self.assertEqual(self.host.calls[len(calls):], [('claim', target.port),
+                                                                   ('bootstrap', target.port)])
+                    self.assertEqual(new.entries[target.port].device, target)
+
+    def test_upgrade_preserves_standard_fallback_or_empty_manager(self):
+        for pid in (None, '100a', '105e'):
+            with self.subTest(pid=pid):
+                if pid == '105e':
+                    self.direct_boot()
+                else:
+                    self.setup_manager([device()] if pid else [])
+                    if pid:
+                        self.manager.command('release')  # Existing xpad and user pause.
+                    self.manager.tick()
+                self.manager.command('release-upgrade')
+                self.finish_upgrade(end=pid == '105e')
+                self.assertTrue(self.manager.returned())
+                self.assertTrue(self.manager.upgrade_ready())
+                self.assertNotIn('release_upgrade_109c', [op for op, _ in self.host.calls])
+                if pid:
+                    self.assertEqual(self.host.devices['2-3.4'].driver, 'xpad')
+
+    def test_upgrade_verified_only_during_stable_exact_observation(self):
+        target = self.upgrade_target()
+        self.manager.command('release-upgrade')
+        self.finish_upgrade()
+        self.assertTrue(self.manager.upgrade_ready())
+        self.host.devices[target.port] = replace(target, token='different', driver=None)
+        self.manager.tick()
+        self.assertFalse(self.manager.upgrade_ready())
+        self.host.devices[target.port] = replace(target, driver=None)
+        self.host.now += 3
+        self.manager.tick()
+        self.assertFalse(self.manager.upgrade_ready())
+        self.host.now += 1
+        self.manager.tick()
+        self.assertTrue(self.manager.upgrade_ready())
+        self.host.scan_failure = True
+        self.manager.tick()
+        self.assertFalse(self.manager.upgrade_ready())
+        self.assertFalse(self.manager.returned())
+
+    def test_upgrade_requires_idle_jobs_and_validates_every_owner_before_any_end(self):
+        self.setup_manager()
+        self.start_boot()
+        job = self.host.jobs[-1]
+        with self.assertRaises(service.Unsafe) as caught:
+            self.manager.command('release-upgrade')
+        self.assertNotIsInstance(caught.exception, service.UpgradeObserving)
+        self.assertFalse(job.get('cancelled'))
+        self.assertFalse(self.manager.paused)
+        self.upgrade_target()
+        self.manager.tick()
+        with self.assertRaises(service.UpgradeObserving):
+            self.manager.command('release-upgrade')
+        self.host.complete('info', output='pid=109c state=1 error=0 OUT=1 session=1 pad=1')
+        self.manager.tick()
+        self.host.devices['3-7'] = device('3-7', '109c', driver='gs_native')
+        with self.assertRaises(service.Unsafe):
+            self.manager.command('release-upgrade')
+        self.assertFalse(self.manager.paused)
+        self.assertNotIn('end', [op for op, _ in self.host.calls])
+
+    def test_upgrade_rejects_maintenance_jobs_and_untrusted_session_before_pause(self):
+        for reason in ('tmr', 'job', 'owner', 'support', 'conflict', 'token', 'lease', 'missing', 'save'):
+            with self.subTest(reason=reason):
+                target = self.upgrade_target()
+                entry = self.manager.entries[target.port]
+                if reason == 'tmr':
+                    self.manager.tmr.runs[target.port] = object()
+                elif reason == 'job':
+                    self.manager.tick()  # Periodic native status still running.
+                elif reason == 'owner':
+                    self.host.block.add(target.port)
+                elif reason == 'support':
+                    self.host.check_upgrade_support = Mock(side_effect=service.Unsafe('old kernel'))
+                elif reason == 'conflict':
+                    entry.status_conflict = 'unknown ownership'
+                elif reason == 'token':
+                    entry.kernel_tokens = [True, 1]
+                elif reason == 'lease':
+                    self.manager.leases[target.port]['kernel_tokens'] = [55, 66]
+                elif reason == 'missing':
+                    self.host.devices.clear()
+                elif reason == 'save':
+                    self.host.save = Mock(side_effect=OSError('full'))
+                calls, saved = list(self.host.calls), self.host.load()
+                with self.assertRaises((service.Unsafe, OSError)):
+                    self.manager.command('release-upgrade')
+                self.assertFalse(self.manager.paused)
+                self.assertFalse(self.manager.upgrade_ready())
+                self.assertEqual(self.host.saved, saved)
+                self.assertEqual(self.host.calls, calls)
+                self.assertEqual(bool(self.manager.tmr.runs), reason == 'tmr')
+
+    def test_upgrade_failed_end_or_uncertain_release_preserves_lease_without_retry(self):
+        for reason in ('end', 'timeout', 'owner', 'token', 'write', 'replaced', 'rebound', 'scan', 'save'):
+            with self.subTest(reason=reason):
+                target = self.upgrade_target()
+                self.manager.command('release-upgrade')
+                self.manager.tick()
+                if reason == 'timeout':
+                    self.host.now += 6
+                    self.manager.tick()
+                self.host.complete('end', rc=int(reason == 'end'))
+                self.manager.tick()
+                detach = self.host.release_upgrade_109c
+                def release(d, tokens):
+                    if reason == 'write':
+                        raise OSError('kernel rejected')
+                    detach(d, tokens)
+                    if reason == 'replaced':
+                        self.host.devices[d.port] = replace(d, driver=None, token='different')
+                    elif reason == 'rebound':
+                        self.host.devices[d.port] = replace(d, driver='xpad')
+                    elif reason == 'scan':
+                        self.host.scan_failure = True
+                    elif reason == 'save':
+                        original_save = self.host.save
+                        def save(value):
+                            self.host.save = original_save
+                            raise OSError('failed to save handoff')
+                        self.host.save = save
+                self.host.release_upgrade_109c = Mock(side_effect=release)
+                if reason == 'token':
+                    self.manager.entries[target.port].kernel_tokens = [44, 99]
+                elif reason == 'owner':
+                    self.host.devices[target.port] = replace(target, driver='xpad')
+                self.manager.tick()
+                self.host.scan_failure = False
+                for _ in range(4):
+                    self.host.now += 2
+                    self.manager.tick()
+                self.assertFalse(self.manager.upgrade_ready())
+                self.assertFalse(self.manager.returned())
+                self.assertIn(target.port, self.manager.leases)
+                self.assertIn(target.port, self.host.saved['leases'])
+                self.assertEqual(self.host.calls.count(('end', target.port)), 1)
+                expected_writes = int(reason in ('write', 'replaced', 'rebound', 'scan', 'save'))
+                self.assertEqual(self.host.release_upgrade_109c.call_count, expected_writes)
 
     def test_direct_release_stops_then_restores_same_105e_not_100a(self):
         entry = self.direct_boot()
@@ -417,13 +656,100 @@ class Policy(unittest.TestCase):
         self.manager.tick()
         self.assertEqual(self.manager.entries[replacement.port].phase, "active")
 
+    def test_direct_reconnect_during_status_requires_fresh_acquisition(self):
+        for owner in (None, "xpad"):
+            for gap in (False, True):
+                for status in ("healthy", "busy", "disconnected"):
+                    with self.subTest(owner=owner, gap=gap, status=status):
+                        old = self.direct_boot()
+                        self.manager.tick()
+                        if status == "disconnected":
+                            output = proof(old.device).splitlines()[0] + "\npid=105e state=4 error=-19 OUT=1 session=0"
+                            self.host.complete("info", rc=1, output=output)
+                        elif status == "busy":
+                            self.host.complete("info", rc=service.STATUS_BUSY_EXIT)
+                        else:
+                            self.host.complete("info", output="pid=105e state=1 error=0 OUT=1 session=1")
+                        if gap:
+                            self.host.devices.clear()
+                            self.manager.tick()
+                            self.host.now += 0.1
+                        port = old.device.port
+                        self.host.devices[port] = device(pid="105e", generation=3, driver=owner)
+                        self.manager.tick()
+                        self.assertNotIn(port, self.manager.entries)
+                        self.manager.tick()
+                        self.host.complete("bootstrap", output=proof(self.host.devices[port]))
+                        self.manager.tick()
+                        self.manager.tick()
+                        new = self.manager.entries[port]
+                        self.assertEqual(new.phase, "active")
+                        self.assertNotEqual(new.kernel_tokens, old.kernel_tokens)
+                        self.assertEqual(new.device, self.host.devices[port])
+                        self.assertEqual([op for op, _ in self.host.calls],
+                                         ["claim", "bootstrap", "boot-info", "info",
+                                          "claim", "bootstrap", "boot-info"])
+
+    def test_disconnect_requires_completed_checked_getters_and_a_freshly_absent_old_device(self):
+        boot = proof(device(pid="105e")).splitlines()[0]
+        info = "pid=105e state=4 error=-19 OUT=1 session=0"
+        removed = boot + "\n" + info
+        for result in (info, removed.replace("instance_token=1", "instance_token=2"),
+                       removed.replace("port_token=", "port_token=9"),
+                       removed.replace("state=7", "state=8"), removed.replace("failed_stage=0", "failed_stage=1"),
+                       removed.replace("error=-19", "error=-5"), removed.replace("state=4", "state=2"),
+                       removed.replace("OUT=1", "OUT=0"), removed.replace("session=0", "session=1"),
+                       removed + "\nclose: Input/output error", removed):
+            with self.subTest(result=result):
+                old = self.direct_boot()
+                self.manager.tick()
+                self.host.complete("info", rc=1, output=result)
+                if result != removed:
+                    self.host.devices[old.device.port] = device(pid="105e", generation=3)
+                self.manager.tick()
+                self.assertEqual(old.phase, "failed")
+                self.assertTrue(self.manager.recent_failures)
+                self.assertEqual([op for op, _ in self.host.calls].count("claim"), 1)
+
+    def test_direct_reconnect_does_not_authorize_unrelated_or_faulted_device(self):
+        replacement = device(pid="105e", generation=3)
+        for other, fault in ((replace(replacement, driver="usbfs"), False),
+                             (replace(replacement, driver="gs_native"), False),
+                             (replace(replacement, parent="different-hub"), False),
+                             (replace(replacement, pid="109c"), False),
+                             (replace(replacement, pid="100a"), False),
+                             (replacement, True)):
+            with self.subTest(other=other, fault=fault):
+                old = self.direct_boot()
+                self.manager.tick()
+                self.host.complete("info", rc=int(fault),
+                                   output=f"pid=105e state=1 error={-5 if fault else 0} OUT=1 session=1")
+                self.host.devices[old.device.port] = other
+                self.manager.tick()
+                self.assertEqual(old.phase, "failed" if fault else "blocked")
+                self.manager.tick()
+                self.assertEqual([op for op, _ in self.host.calls],
+                                 ["claim", "bootstrap", "boot-info", "info"])
+
+    def test_direct_status_gap_does_not_bypass_hub_check(self):
+        old = self.direct_boot()
+        self.manager.tick()
+        self.host.complete("info", output="pid=105e state=1 error=0 OUT=1 session=1")
+        self.host.devices.clear()
+        self.manager.tick()
+        self.host.devices[old.device.port] = device(pid="105e", generation=3, parent="different-hub")
+        self.manager.tick()
+        self.assertEqual(old.phase, "blocked")
+        self.assertEqual([op for op, _ in self.host.calls].count("claim"), 1)
+
     def test_direct_pm_resume_uses_shared_runtime_and_keeps_identity(self):
         entry = self.direct_boot()
         self.manager.tick()
-        self.host.complete("info", output="pid=105e state=3 error=0 OUT=0 session=0 pad=0 imu=9")
+        self.host.complete("info", output="pid=105e state=3 error=0 OUT=1 session=0 pad=0 imu=9")
         self.manager.tick()
         self.manager.tick()
         self.assertEqual(self.host.calls[-1][0], "resume")
+        self.assertEqual(self.host.jobs[-1]["kernel_tokens"], entry.kernel_tokens)
         self.host.complete("resume", rc=3)
         self.manager.tick()
         self.host.now += 1
@@ -433,6 +759,21 @@ class Policy(unittest.TestCase):
         self.assertEqual(entry.phase, "active")
         self.assertEqual(entry.device.pid, "105e")
         self.assertEqual([op for op, _ in self.host.calls].count("bootstrap"), 1)
+
+    def test_fragmented_upgrade_release_prevents_resume_from_clean_pm_pause(self):
+        entry = self.direct_boot()
+        self.manager.tick()
+        self.host.complete("info", output="pid=105e state=3 error=0 OUT=1 session=0")
+        peer = Mock()
+        peer.getsockopt.return_value = service.struct.pack('3i', 42, 0, 0)
+        peer.recv.side_effect = [b'rel', b'ease\n']
+        exchange_control(peer, self.manager, reads=2)
+        self.assertTrue(service.json.loads(bytes(peer.send.call_args.args[0]))['paused'])
+        for _ in range(3):
+            self.manager.tick()
+        self.assertNotIn('resume', [op for op, _ in self.host.calls])
+        self.assertEqual(self.host.jobs[-1]['operation'], 'end')
+        self.assertEqual(self.host.asserted_tokens, entry.kernel_tokens)
 
     def test_direct_and_transition_dongles_start_independently(self):
         self.setup_manager([device("1-3", pid="105e"), device("4-1.2")])
@@ -857,7 +1198,10 @@ class Policy(unittest.TestCase):
         self.setup_manager()
         self.boot()
         entry = self.manager.entries["2-3.4"]
-        entry.phase = "resuming"
+        self.manager.tick()
+        self.host.complete("info", output="pid=109c state=3 error=0 OUT=1 session=0")
+        self.manager.tick()
+        self.assertEqual(entry.phase, "resuming")
         self.manager.tick()
         self.host.complete("resume", rc=service.STATUS_BUSY_EXIT)
         self.manager.tick()
@@ -1007,6 +1351,42 @@ class Policy(unittest.TestCase):
         self.manager.tick()
         self.assertEqual([c[0] for c in self.host.calls].count("resume"), 1)
         self.assertEqual(self.host.jobs[-1]["operation"], "end")
+
+    def test_pm_rejects_shutdown_faults_inconsistent_state_and_failed_client(self):
+        for rc, error, enabled, session in ((1, -108, 1, 0), (0, -108, 1, 0),
+                                             (1, -5, 1, 0), (1, 0, 1, 0),
+                                             (0, 0, 0, 0), (0, 0, 1, 1)):
+            with self.subTest(rc=rc, error=error, enabled=enabled, session=session):
+                entry = self.direct_boot()
+                self.manager.tick()
+                self.host.complete("info", rc=rc,
+                                   output=f"pid=105e state=3 error={error} OUT={enabled} session={session}")
+                self.manager.tick()
+                self.assertEqual(entry.phase, "failed")
+                self.manager.tick()
+                self.assertEqual(self.host.jobs[-1]["operation"], "end")
+                self.assertNotIn("resume", [op for op, _ in self.host.calls])
+
+    def test_pm_resume_cannot_confirm_a_replacement_or_retry_after_deadline(self):
+        for replaced in (False, True):
+            with self.subTest(replaced=replaced):
+                entry = self.direct_boot()
+                self.manager.tick()
+                self.host.complete("info", output="pid=105e state=3 error=0 OUT=1 session=0")
+                self.manager.tick()
+                self.manager.tick()
+                if replaced:
+                    self.host.devices[entry.device.port] = device(pid="105e", generation=3)
+                    self.host.complete("resume")
+                    self.manager.tick()
+                    self.assertEqual(entry.phase, "blocked")
+                else:
+                    self.host.complete("resume", rc=3)
+                    self.manager.tick()
+                    self.host.now = 16
+                    self.manager.tick()
+                    self.assertEqual(entry.phase, "failed")
+                self.assertEqual([op for op, _ in self.host.calls].count("resume"), 1)
 
     def test_native_owner_lost_never_stolen_back(self):
         self.setup_manager()
@@ -1949,16 +2329,16 @@ class ProcessAndControl(unittest.TestCase):
         conn = Mock()
         conn.getsockopt.return_value = service.struct.pack("3i", 1, 0, 0)
         conn.recv.return_value = b"release\n"
-        conn.sendall.side_effect = BrokenPipeError("disconnected client")
-        service.serve_connection(conn, manager)
+        conn.send.side_effect = BrokenPipeError("disconnected client")
+        exchange_control(conn, manager)
         self.assertTrue(manager.paused)
         self.assertTrue(host.saved["paused"])
-        conn.sendall.assert_called_once()
+        conn.send.assert_called_once()
         following = Mock()
         following.getsockopt.return_value = service.struct.pack("3i", 2, 0, 0)
         following.recv.return_value = b"status\n"
-        service.serve_connection(following, manager)
-        response = service.json.loads(following.sendall.call_args.args[0])
+        exchange_control(following, manager)
+        response = service.json.loads(bytes(following.send.call_args.args[0]))
         self.assertTrue(response["ok"])
         self.assertTrue(response["paused"])
 
@@ -1968,9 +2348,9 @@ class ProcessAndControl(unittest.TestCase):
         conn = Mock()
         conn.getsockopt.return_value = service.struct.pack("3i", 1, 0, 0)
         conn.recv.side_effect = TimeoutError("client timed out")
-        conn.sendall.side_effect = BrokenPipeError("client left")
-        service.serve_connection(conn, manager)
-        conn.sendall.assert_called_once()
+        conn.send.side_effect = BrokenPipeError("client left")
+        exchange_control(conn, manager)
+        conn.send.assert_called_once()
         self.assertFalse(manager.paused)
 
     def test_nonroot_control_request_never_runs_command(self):
@@ -1979,10 +2359,125 @@ class ProcessAndControl(unittest.TestCase):
         conn = Mock()
         conn.getsockopt.return_value = service.struct.pack("3i", 1, 1000, 1000)
         conn.recv.return_value = b"release\n"
-        service.serve_connection(conn, manager)
+        exchange_control(conn, manager)
         conn.recv.assert_not_called()
         self.assertFalse(manager.paused)
-        self.assertFalse(service.json.loads(conn.sendall.call_args.args[0])["ok"])
+        self.assertFalse(service.json.loads(bytes(conn.send.call_args.args[0]))["ok"])
+
+    def test_upgrade_cli_retries_only_passive_observation_then_polls_status(self):
+        with (patch.object(service.os, 'geteuid', return_value=0),
+              patch.object(service.socket, 'socket') as sock,
+              patch.object(service.time, 'sleep'), patch('sys.stdout', io.StringIO())):
+            conn = sock.return_value.__enter__.return_value
+            conn.recv.side_effect = [
+                b'{"ok":false, "observing":true}\n',
+                b'{"ok":true, "paused":true, "returned":true, "upgrade_ready":false}\n',
+                b'{"ok":true, "paused":true, "returned":false, "upgrade_ready":true}\n']
+            self.assertEqual(service.main(['release-upgrade']), 0)
+            self.assertEqual([call.args[0] for call in conn.sendall.call_args_list],
+                             [b'upgrade-release\n', b'upgrade-release\n', b'status\n'])
+
+
+class AdministrativeFairness(unittest.TestCase):
+    def setUp(self):
+        self.ports = (device('2-1'), device('2-2', generation=2))
+        self.host = Fake(self.ports)
+        self.manager = service.Manager(self.host, lambda: self.host.now)
+        self.selector = Mock()
+        self.server = service.ControlServer(self.manager, self.selector, Mock(), lambda: self.host.now)
+        self.addCleanup(self.server.close)
+
+    def peer(self, *fragments):
+        conn = Mock(spec=service.socket.socket)
+        conn.getsockopt.return_value = service.struct.pack('3i', 42, 0, 0)
+        conn.recv.side_effect = fragments
+        conn.send.side_effect = len
+        self.server.attach(conn)
+        return conn
+
+    def handle(self, conn, event):
+        self.server.handle(Mock(fileobj=conn), event)
+
+    def test_partial_tmr_does_not_hold_second_request_or_two_device_ticks(self):
+        incomplete = self.peer(b'{"tmr":')
+        status = self.peer(b'sta', b'tus\n')
+        self.handle(incomplete, service.selectors.EVENT_READ)
+        self.handle(status, service.selectors.EVENT_READ)
+        for tick in range(4):
+            self.host.now = tick / 10
+            self.manager.tick()
+            self.server.tick()
+            if tick == 1:
+                self.handle(status, service.selectors.EVENT_READ)
+        self.handle(status, service.selectors.EVENT_WRITE)
+        response = service.json.loads(bytes(status.send.call_args.args[0]))
+        self.assertTrue(response['ok'])
+        self.assertEqual(set(response['devices']), {d.port for d in self.ports})
+        self.assertIn(incomplete, self.server.clients)
+        incomplete.recv.assert_called_once()
+        for conn in (incomplete, status):
+            conn.setblocking.assert_called_once_with(False)
+            conn.settimeout.assert_not_called()
+            conn.sendall.assert_not_called()
+
+    def test_fragmented_calibration_listing_uses_scan_at_dispatch(self):
+        peer = self.peer(b'{"version":1,', b'"tmr":"list"}\n')
+        self.handle(peer, service.selectors.EVENT_READ)
+        self.server.tick()
+        self.assertFalse(self.manager.scan_error)
+        self.handle(peer, service.selectors.EVENT_READ)
+        # A scan can fail between receiving the last byte and dispatch.
+        self.host.scan_failure = True
+        self.manager.tick()
+        self.server.tick()
+        self.handle(peer, service.selectors.EVENT_WRITE)
+        response = service.json.loads(bytes(peer.send.call_args.args[0]))
+        self.assertFalse(response['ok'])
+        self.assertIn('Incomplete device scan', response['error'])
+        self.assertNotIn('targets', response)
+
+    def test_ready_commands_execute_once_per_device_tick_and_slow_writer_cannot_repeat(self):
+        first, second = self.peer(b'status'), self.peer(b'status\n')
+        self.handle(first, service.selectors.EVENT_READ)
+        self.handle(second, service.selectors.EVENT_READ)
+        with patch.object(self.manager, 'command', wraps=self.manager.command) as command:
+            self.server.tick()
+            self.assertEqual(command.call_count, 1)
+            first.send.side_effect = BlockingIOError()
+            self.handle(first, service.selectors.EVENT_WRITE)
+            self.manager.tick()
+            self.server.tick()
+            self.assertEqual(command.call_count, 2)
+            first.send.side_effect = lambda _: 3
+            self.handle(first, service.selectors.EVENT_WRITE)
+            expected = bytes(first.send.call_args.args[0])[3:]
+            first.send.side_effect = len
+            self.handle(first, service.selectors.EVENT_WRITE)
+            self.assertEqual(bytes(first.send.call_args.args[0]), expected)
+            self.server.tick()
+            self.assertEqual(command.call_count, 2)
+            self.assertNotIn(first, self.server.clients)
+
+    def test_absolute_read_and_write_deadlines_bound_connection_slots(self):
+        peers = [self.peer(b'{', b'"') for _ in range(self.server.MAX_CLIENTS)]
+        extra = self.peer(b'release\n')
+        extra.close.assert_called_once()
+        for peer in peers:
+            self.handle(peer, service.selectors.EVENT_READ)
+        self.host.now = .95
+        for peer in peers:
+            self.handle(peer, service.selectors.EVENT_READ)
+        self.host.now = 1.01
+        self.server.tick()
+        for peer in peers:
+            peer.send.side_effect = BlockingIOError()
+            self.handle(peer, service.selectors.EVENT_WRITE)
+            self.assertFalse(service.json.loads(bytes(peer.send.call_args.args[0]))['ok'])
+        self.host.now = 2.02
+        self.server.tick()
+        self.assertEqual(self.server.clients, {})
+        for peer in peers:
+            peer.close.assert_called_once()
 
 
 class Adapter(unittest.TestCase):
@@ -2001,7 +2496,7 @@ class Adapter(unittest.TestCase):
         claim.parent.mkdir(parents=True)
         claim.write_text("")
         (claim.parent / "claim_105e").write_text("")
-        for name in ('acquire_100a', 'acquire_105e', 'acquire_109c'):
+        for name in ('acquire_100a', 'acquire_105e', 'acquire_109c', 'return_xpad_100a', 'return_xpad_105e'):
             (claim.parent / name).write_text('')
         fallback = self.sysfs / 'bus/usb/drivers/xpad/bind'
         fallback.parent.mkdir(parents=True)
@@ -2047,6 +2542,33 @@ class Adapter(unittest.TestCase):
         self.assertEqual(d.parent_inode, (self.sysfs / "bus/usb/devices").stat().st_ino)
         self.host.guard(d)
 
+    def test_upgrade_attribute_requires_complete_write_and_same_interface_inode(self):
+        target = self.fixture(pid='109c')
+        interface = target / '6-2.3:1.0'
+        link = interface / 'driver'
+        link.unlink()
+        link.symlink_to(self.sysfs / 'bus/usb/drivers/gs_native')
+        d = self.host.scan()[target.name]
+        attribute = self.sysfs / 'bus/usb/drivers/gs_native/release_upgrade_109c'
+        with self.assertRaises(service.Unsafe):
+            self.host.check_upgrade_support(d, [1, 2])
+        attribute.touch()
+        for tokens in ([], [1, True], [0, 1], [1, 2**64], [1, 2, 3]):
+            with self.assertRaises(service.Unsafe):
+                self.host.release_upgrade_109c(d, tokens)
+        self.assertFalse(attribute.read_bytes())
+        with patch.object(service.os, 'write', return_value=1):
+            with self.assertRaisesRegex(service.Unsafe, 'Incomplete'):
+                self.host.release_upgrade_109c(d, [1, 2])
+        def replace_interface(fd, payload):
+            link.unlink()
+            interface.rename(self.root / 'old-interface')
+            shutil.copytree(self.root / 'old-interface', interface)
+            return len(payload)
+        with patch.object(service.os, 'write', side_effect=replace_interface):
+            with self.assertRaisesRegex(service.Unsafe, 'interface changed'):
+                self.host.release_upgrade_109c(d, [1, 2])
+
     def test_empty_or_invalid_decimal_metadata_names_field_and_quarantines_port(self):
         target = self.fixture()
         self.fixture(port="9-7.1")
@@ -2060,7 +2582,7 @@ class Adapter(unittest.TestCase):
                         self.host.value(path, 10)
                     self.assertIn(str(path), str(caught.exception))
                     self.assertIn("base 10", str(caught.exception))
-                    with patch.object(self.host, "write_binding") as bind, \
+                    with patch.object(self.host, "write_xpad_return") as bind, \
                             patch.object(self.host, "write_claim") as claim:
                         scanned = self.host.scan()
                         self.assertNotIn(target.name, scanned)
@@ -2093,7 +2615,7 @@ class Adapter(unittest.TestCase):
         (interface / "ep_02/bInterval").write_text("04")
         self.assertEqual(self.host.scan()["6-2.3"].pid, "109c")
         (p / "idProduct").write_text("105e")
-        with patch.object(self.host, "write_binding") as bind, \
+        with patch.object(self.host, "write_xpad_return") as bind, \
                 patch.object(self.host, "write_claim") as claim:
             result = self.host.scan()
             self.assertEqual(result["6-2.3"].pid, "105e")
@@ -2106,31 +2628,32 @@ class Adapter(unittest.TestCase):
         p = self.fixture(pid="105e")
         original = self.host.scan()[p.name]
         calls = []
-        def write(d, driver, action):
-            self.host.guard(d)
-            calls.append((driver, action))
+        real_return = self.host.write_xpad_return
+        def write(d):
+            real_return(d)
+            calls.append(('gs_native', 'return_xpad_105e'))
             link = p / d.interface / "driver"
-            if action == "unbind":
-                link.unlink()
-            else:
-                link.symlink_to(self.sysfs / "bus/usb/drivers" / driver)
+            link.unlink()
+            link.symlink_to(self.sysfs / 'bus/usb/drivers/xpad')
         real_claim = self.host.write_acquire
         def claim(d):
             real_claim(d)
             calls.append(("gs_native", "acquire_105e"))
             (p / d.interface / "driver").unlink()
             (p / d.interface / "driver").symlink_to(self.sysfs / "bus/usb/drivers/gs_native")
-        with patch.object(self.host, "write_binding", side_effect=write), \
+        with patch.object(self.host, "write_xpad_return", side_effect=write), \
                 patch.object(self.host, "write_acquire", side_effect=claim):
             self.host.claim(original)
             current = self.host.scan()[p.name]
             self.assertEqual(current.token, original.token)
             self.assertEqual(current.driver, "gs_native")
             self.host.restore(current)
-        self.assertEqual(calls, [("gs_native", "acquire_105e"),
-                                 ("gs_native", "unbind"), ("xpad", "bind")])
+        self.assertEqual(calls, [('gs_native', 'acquire_105e'), ('gs_native', 'return_xpad_105e')])
         expected = f"1 6-2.3:1.0 6 9 {original.sysfs_inode} {original.parent_inode}\n"
         self.assertEqual((self.sysfs / "bus/usb/drivers/gs_native/acquire_105e").read_text(), expected)
+        inode = (p / original.interface).stat().st_ino
+        self.assertEqual((self.sysfs / 'bus/usb/drivers/gs_native/return_xpad_105e').read_text(),
+                         f'{expected.rstrip()} {inode} 2\n')
         self.assertEqual((self.sysfs / "bus/usb/drivers/gs_native/claim_100a").read_text(), "")
         self.assertEqual(self.host.scan()[p.name].pid, "105e")
         self.assertEqual(self.host.scan()[p.name].driver, "xpad")
@@ -2138,7 +2661,7 @@ class Adapter(unittest.TestCase):
     def test_105e_missing_claim_contract_and_foreign_owner_leave_xpad_untouched(self):
         p = self.fixture(pid="105e")
         (self.sysfs / "bus/usb/drivers/gs_native/acquire_105e").unlink()
-        with patch.object(self.host, "write_binding") as bind:
+        with patch.object(self.host, "write_xpad_return") as bind:
             with self.assertRaises(service.Unsafe):
                 self.host.claim(self.host.scan()[p.name])
             bind.assert_not_called()
@@ -2183,7 +2706,7 @@ class Adapter(unittest.TestCase):
         with patch.object(service.subprocess, "Popen") as spawn, patch.object(service.os, "set_blocking"):
             self.host.start("bootstrap", d)
             self.assertEqual(spawn.call_args.args[0], [self.host.client, "bootstrap", d.node])
-            for operation in ("info", "end"):
+            for operation in ("info", "end", "resume"):
                 with self.subTest(operation=operation):
                     self.host.start(operation, d, [3, 4])
                     self.assertEqual(spawn.call_args.args[0],
@@ -2216,6 +2739,27 @@ class Adapter(unittest.TestCase):
         self.assertNotEqual(first.token, second.token)
         self.assertNotEqual(first.parent, second.parent)
 
+    def test_each_port_performs_a_fresh_process_fd_guard(self):
+        for index, port in enumerate(('6-2.3', '6-2.4')):
+            (self.fixture(port) / 'devnum').write_text(str(9 + index))
+        devices = self.host.scan()
+        for pid in (900001, 900002):
+            folder = self.proc / str(pid) / 'fd'
+            folder.mkdir(parents=True)
+            for n in range(8):
+                (folder / str(n)).symlink_to('/synthetic/unrelated')
+        real_readlink = os.readlink
+        for d in devices.values():
+            with patch.object(os, 'readlink', wraps=real_readlink) as readlink:
+                self.host.guard(d)
+            visited = [Path(args.args[0]) for args in readlink.call_args_list]
+            self.assertEqual(sum(path.parent.name == 'fd' for path in visited), 16)
+        late = self.proc / '900002/fd/20'
+        late.symlink_to(devices['6-2.4'].node)
+        self.host.guard(devices['6-2.3'])
+        with self.assertRaises(service.PortUnavailable):
+            self.host.guard(devices['6-2.4'])
+
     def test_foreign_handle_and_deleted_fd_rejected(self):
         self.fixture()
         d = self.host.scan()["6-2.3"]
@@ -2225,7 +2769,7 @@ class Adapter(unittest.TestCase):
             with self.subTest(target=target):
                 link = fds / "10"
                 link.symlink_to(target)
-                with self.assertRaises(service.Unsafe):
+                with self.assertRaises(service.PortUnavailable):
                     self.host.guard(d)
                 link.unlink()
 
@@ -2344,25 +2888,40 @@ class Adapter(unittest.TestCase):
         with self.assertRaises(service.Unsafe):self.host.guard(d)
 
     def test_claim_handover_order_and_restore(self):
-        self.fixture()
+        path = self.fixture()
         calls = []
-        def write(d, driver, action):
-            self.host.guard(d)
-            calls.append((driver, action))
-            link = self.sysfs / "bus/usb/devices" / d.port / d.interface / "driver"
-            if action == "unbind":
-                link.unlink()
-            else:
-                link.symlink_to(self.sysfs / "bus/usb/drivers" / driver)
+        def bind(d, driver):
+            link = path / d.interface / 'driver'
+            link.unlink()
+            link.symlink_to(self.sysfs / 'bus/usb/drivers' / driver)
         def claim(d):
             self.host.guard(d)
-            (self.sysfs / "bus/usb/devices" / d.port / d.interface / "driver").unlink()
-            write(replace(d, driver=None), "gs_native", "acquire_100a")
-        with patch.object(self.host, "write_binding", side_effect=write), patch.object(self.host, "write_acquire", side_effect=claim):
+            calls.append('acquire_100a')
+            bind(d, 'gs_native')
+        real_return = self.host.write_xpad_return
+        def write(d):
+            real_return(d)
+            calls.append('return_xpad_100a')
+            bind(d, 'xpad')
+        with patch.object(self.host, "write_xpad_return", side_effect=write), patch.object(self.host, "write_acquire", side_effect=claim):
             self.host.claim(self.host.scan()["6-2.3"])
             self.host.restore(self.host.scan()["6-2.3"])
-        self.assertEqual(calls, [("gs_native", "acquire_100a"),
-                                 ("gs_native", "unbind"), ("xpad", "bind")])
+        self.assertEqual(calls, ['acquire_100a', 'return_xpad_100a'])
+
+    def test_old_module_is_detected_before_lease_recovery(self):
+        self.host.check_return_support()
+        (self.sysfs / 'bus/usb/drivers/gs_native/return_xpad_100a').unlink()
+        with self.assertRaisesRegex(service.Unsafe, 'matching manager'):
+            self.host.check_return_support()
+
+    def test_unbound_return_records_the_free_owner_and_interface_inode(self):
+        p = self.fixture()
+        intf = p / '6-2.3:1.0'
+        (intf / 'driver').unlink()
+        device = self.host.scan()[p.name]
+        self.host.write_xpad_return(device)
+        attribute = self.sysfs / 'bus/usb/drivers/gs_native/return_xpad_100a'
+        self.assertEqual(attribute.read_text(), f'{self.host.claim_request(device).rstrip()} {intf.stat().st_ino} 1\n')
 
     def test_bind_race_stops_before_stealing_foreign_driver(self):
         self.fixture()
@@ -2373,7 +2932,7 @@ class Adapter(unittest.TestCase):
             link.symlink_to(self.sysfs / "bus/usb/drivers/foreign")
             real_acquire(d)
         with patch.object(self.host, "write_acquire", side_effect=acquire), \
-                patch.object(self.host, "write_binding") as bind:
+                patch.object(self.host, "write_xpad_return") as bind:
             with self.assertRaises(service.Unsafe):
                 self.host.claim(self.host.scan()["6-2.3"])
             bind.assert_not_called()
@@ -2392,7 +2951,7 @@ class Adapter(unittest.TestCase):
     def test_missing_claim_attribute_stops_before_xpad_unbind(self):
         self.fixture()
         (self.sysfs / "bus/usb/drivers/gs_native/acquire_100a").unlink()
-        with patch.object(self.host, "write_binding") as write:
+        with patch.object(self.host, "write_xpad_return") as write:
             with self.assertRaises(service.Unsafe):
                 self.host.claim(self.host.scan()["6-2.3"])
             write.assert_not_called()
@@ -2403,7 +2962,7 @@ class Adapter(unittest.TestCase):
         self.fixture(port=port)
         d = self.host.scan()[port]
         self.assertEqual(len(d.interface), 64)
-        with patch.object(self.host, "write_binding") as write:
+        with patch.object(self.host, "write_xpad_return") as write:
             with self.assertRaises(service.Unsafe):
                 self.host.claim(d)
             write.assert_not_called()
@@ -2423,7 +2982,7 @@ class Adapter(unittest.TestCase):
         link = p / "6-2.3:1.0/driver"
         link.unlink()
         link.symlink_to(self.sysfs / "bus/usb/drivers/gs_native")
-        with patch.object(self.host, "write_binding") as write:
+        with patch.object(self.host, "write_xpad_return") as write:
             with self.assertRaises(service.Unsafe):
                 self.host.claim(self.host.scan()["6-2.3"])
             write.assert_not_called()
@@ -2440,7 +2999,7 @@ class Adapter(unittest.TestCase):
 
     def test_restore_never_touches_109c(self):
         self.fixture(pid="109c")
-        with patch.object(self.host, "write_binding") as write:
+        with patch.object(self.host, "write_xpad_return") as write:
             with self.assertRaises(service.Unsafe):
                 self.host.restore(self.host.scan()["6-2.3"])
             write.assert_not_called()

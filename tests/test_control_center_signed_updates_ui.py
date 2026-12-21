@@ -5,6 +5,7 @@ import os
 os.environ['QT_QPA_PLATFORM']='offscreen'
 os.environ['QT_QUICK_BACKEND']='software'
 os.environ['QT_QUICK_CONTROLS_STYLE']='Basic'
+from dataclasses import replace
 from pathlib import Path
 import sys,tempfile,threading,unittest
 from unittest.mock import Mock
@@ -60,6 +61,49 @@ class SignedUpdateWindow(unittest.TestCase):
         self.assertIn('Signed catalog verified',self.model.view['notice'])
         self.assertFalse(self.tx.transport.sent);self.assertNotIn('lock',self.adapter.calls)
         self.assertTrue(all(t!=threading.get_ident() for t in self.threads))
+    def test_cancel_selection_keeps_signed_update_check_available(self):
+        self.click('checkUpdatesButton'); self.finish()
+        self.click('installButton'); self.click('backendCancel')
+        self.assertTrue(self.item('checkUpdatesButton').property('enabled'))
+        self.assertTrue(self.model.view['canInstall'])
+        self.assertEqual(len(self.net.calls), 1)
+        self.assertFalse(self.tx.transport.sent)
+
+    def test_lock_then_cancel_refreshes_host_without_losing_signed_revision(self):
+        self.click('checkUpdatesButton'); self.finish()
+        self.click('installButton')
+        self.adapter.host = replace(self.adapter.host, database_locked=True)
+        self.click('backendProceed')
+        self.wait(lambda: self.model.inspection_job is None and self.tx.state == 'editing')
+        self.assertIn('package manager is busy', self.model.backend['message'])
+        self.click('backendCancel')
+        self.assertIn('Refresh status', self.model.view['notice'])
+        self.adapter.host = replace(self.adapter.host, database_locked=False)
+        reads = len(self.threads)
+        self.model.refresh(); self.finish()
+        self.assertEqual(len(self.threads), reads + 1)
+        self.assertEqual(len(self.net.calls), 1)
+        self.assertTrue(self.model.view['canInstall'])
+        self.assertTrue(self.model.view['canCheckUpdates'])
+        self.assertFalse(self.tx.transport.sent)
+
+    def test_expired_catalog_explained_in_both_languages_and_retryable(self):
+        expired = sign_payload(encode(content(self.anchor, expires=NOW)))
+        self.net.replies = [Reply(expired), Reply(self.envelope)]
+        self.click('checkUpdatesButton'); self.finish()
+        self.assertIn('has expired', self.model.view['notice'])
+        self.assertFalse(self.model.view['canInstall'])
+        self.model.setLanguage('de')
+        self.assertIn('abgelaufen', self.model.view['notice'])
+        self.assertTrue(self.model.view['canCheckUpdates'])
+        self.click('checkUpdatesButton'); self.finish()
+        self.assertTrue(self.model.view['canInstall'])
+        self.tx.wall_clock = lambda: NOW + 86400
+        self.assertFalse(self.model.view['canInstall'])
+        self.assertTrue(self.model.view['canCheckUpdates'])
+        self.assertIn('abgelaufen', self.model.view['notice'])
+        self.assertFalse(self.tx.transport.sent)
+
     def test_invalid_signature_shows_failure_and_keeps_installation_disabled(self):
         self.net.replies=[Reply(encode({**decode(self.envelope),'signature':'0'*128}))]
         self.click('checkUpdatesButton');self.finish()

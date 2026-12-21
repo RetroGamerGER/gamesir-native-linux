@@ -1,12 +1,19 @@
 # GameSir G7 Pro desktop setup
 
-This local PRE-ALPHA profile pairs Control Center 0.1.0.alpha15 with
-`gamesir-native-dkms 0.1.0.alpha3-24` built from the merged local sources. It targets CachyOS and Garuda
-Linux on x86-64. The published alpha2 AppImage and the public catalog are
+[English overview](../README.md#setup) · [Deutsch](../README.de.md#einrichtung) · [Updates](COMPACT_UPDATES.md)
+
+The local alpha17 build and the alpha18 source preview pair the compact app
+with `gamesir-native-dkms 0.1.0.alpha3-25` on x86-64 CachyOS and Garuda Linux. The published alpha2 AppImage and the public catalog are
 unchanged. Kernel drivers can cause freezes, boot failures and data loss.
 Use a disposable test system with a recovery path.
 
 ## Bedienung
+
+**Versionshinweis** · Der Quellstand alpha18 vergleicht nur den mitgelieferten
+Treiber mit der installierten Version. In alpha17 kann die Online-Prüfung
+noch am alten Katalog scheitern. Die veröffentlichte alpha2 hat eine andere
+Oberfläche. Für den öffentlichen Treiber `-20.1` zeigt die Vorschau nach
+erfolgreicher Prüfung **Reparieren** an. Prüfe den Plan vor der Bestätigung.
 
 1. Spiele und Controller-Programme schließen. Das AppImage in der lokalen
    Desktop-Sitzung öffnen. Eine vorhandene Installation wird zunächst nur geprüft.
@@ -44,7 +51,7 @@ ist experimentell. Die Skala ist nicht kalibriert.
 Installation, Update und Reparatur erlauben den Apps des aufrufenden Kontos
 dauerhaft, die vier Motoren über den lokalen Dienst anzusteuern. Dazu ergänzt
 die App die Mitgliedschaft in `gamesir-native-haptics` bei Bedarf mit derselben
-Systemfreigabe. Bei früher eingerichteter `-24` genügt einmal **Reparieren**.
+Systemfreigabe. Bei fehlender Vibrationsfreigabe genügt einmal **Reparieren**.
 Das Öffnen der App bei aktueller Installation ändert keine Benutzerrechte.
 Die Deinstallation lässt die Gruppe und bestehende Mitgliedschaften erhalten.
 
@@ -56,25 +63,42 @@ abmelden und wieder anmelden. Die App beendet keine Sitzung.
 Bei einer belegten Paketverwaltung wartet die App. Nach einem unklaren
 Ergebnis zuerst den Status aktualisieren. Bei unpassenden Kernel-Headern
 das System über die Distribution aktualisieren, neu starten und erneut prüfen.
-Bei der geprüften lokalen Revision `-23` fragt die App beim Öffnen einmal
-automatisch nach der Systemfreigabe für `-24`. Vorher Spiele und
+Bei einer geprüften lokalen Revision `-23` oder `-24` fragt die App beim Öffnen einmal
+automatisch nach der Systemfreigabe für `-25`. Vorher Spiele und
 Controller-Programme schließen. Abbrechen beendet diesen Versuch. Die App
 kalibriert keine Sticks und startet den Rechner nicht selbst neu. Wenn
 ein Neustart angefordert wird, die Arbeit speichern, neu starten und
 die App erneut öffnen. Eine vorhandene Pause bei Bedarf über **Fortsetzen**
-beenden. Bei `-24` wird kein automatisches Update angefordert. Unbekannte
+beenden. Bei `-25` wird kein automatisches Update angefordert. Unbekannte
 oder neuere Treiber bleiben geschützt.
 
 **Der Empfänger kann beim Update eingesteckt bleiben.** Kann der alte
 Treiber ihn direkt freigeben, erfolgt das Update sofort. Bei einem vom
 alten Dienst verwalteten Empfänger im Modus `109c` oder einer noch offenen
 Zuordnung in diesem Modus zeigt die App **Update vorbereitet**. Bis zum
-Neustart bleibt `-23` installiert. Du kannst die App schließen. Beim nächsten
-normalen Systemstart wird `-24` automatisch vor dem Treiberstart installiert.
+Neustart bleibt der bisherige Treiber installiert. Du kannst die App schließen. Beim nächsten
+normalen Systemstart wird `-25` automatisch vor dem Treiberstart installiert.
 Du brauchst die App dafür nicht erneut zu öffnen. Der PC startet nie von
-selbst neu. Bitte beim Neustart denselben Kernel wählen und bis dahin keine
-anderen Paketänderungen vornehmen. Bei Änderungen verwirft die Prüfung den
-Auftrag. In diesem Fall die App erneut öffnen und den Stand prüfen.
+selbst neu.
+
+**Ein Kernel-Update vor dem Neustart ist möglich.** Starte wie gewohnt
+dieselbe Kernelvariante, etwa CachyOS oder Linux Zen. Die App prüft beim
+Start die neue Version, die passenden Kernel-Header und das vorhandene
+GameSir-Modul. Wenn alles zusammenpasst, führt sie das vorbereitete Update
+automatisch aus. Andere Programme dürfen dabei ebenfalls aktualisiert
+worden sein. Ein Wechsel etwa von CachyOS auf CachyOS LTS, zusätzliche
+oder entfernte Pakete und geänderte GameSir-Komponenten brauchen eine neue
+Prüfung. Bei einem Abbruch die App erneut öffnen. Ein weiterer Neustart
+allein wiederholt den Auftrag nicht.
+
+**Ab installiertem Treiber `-25`** kann die App den Empfänger im Modus
+`109c` bei einem Treiberwechsel direkt übergeben, auch wenn der Controller
+gerade ausgeschaltet ist. Währenddessen ist die Verbindung zum Spiel kurz
+unterbrochen. Der Empfänger bleibt am selben USB-Anschluss. Schließe vorab
+Controller-Programme und beende jede Kalibrierung. Bei einem Fehler prüfe
+den Status in der App, bevor du es erneut versuchst. Für den ersten Wechsel
+von `-23` oder `-24` entscheidet noch die bisherige Version über die Freigabe.
+Die Deinstallation verlangt weiterhin die vollständige Rückgabe des Geräts.
 
 ## Build and policy
 
@@ -87,7 +111,7 @@ the runtime's extract-and-run mode if FUSE is unavailable. The launcher
 points at the exact local image path and should be regenerated after a move.
 
 Only an eligible initial inspection may automatically request system
-authorization for a fresh installation or the verified -23 to -24 upgrade. Each setup operation runs a single pkexec worker. Isolated host
+authorization for a fresh installation or the verified upgrade from -23 or -24 to -25. Each setup operation runs a single pkexec worker. Isolated host
 Python verifies the sealed loader, planner, ALPM bridge and four pinned archives.
 No permanent privileged package installer is registered. The separate scoped
 TMR helper installs its own Polkit action and a vendor modprobe option. It never
@@ -96,7 +120,7 @@ blocked during calibration and after an uncertain lease return. No automatic
 firmware writes, calibration replay or forced module unload.
 
 The verified installer adds motor access only after a successful install or
-repair, including the revision 23 upgrade. The authenticated desktop caller's
+repair, including upgrades from revisions 23 and 24. The authenticated desktop caller's
 UID selects a local account. The worker checks the account and dedicated system
 group against local files and NSS, appends the single membership with usermod
 and verifies that existing memberships survived. An unsuccessful check is
@@ -108,9 +132,10 @@ is never retried. The same receiver and instance checks apply in both paths.
 
 SHA-256 pins check consistency with the local build. They do not authenticate
 the publisher. This profile uses no new GameSir signatures or private keys.
-Only an explicit update check reads the signed public catalog, using the
-bundled revision as a minimum. This displays the published driver version.
-It never installs from that catalog. Local signature requirements are respected.
+Alpha17 reads the legacy signed catalog on explicit request. The alpha18
+source preview bundles only the new public update policy and compares the
+local versions offline. Neither installer selects packages from a feed.
+See [compact updates](COMPACT_UPDATES.md) for the transition.
 
 The desktop and authorized worker compare a plan covering session, boot,
 kernel, packages, repository metadata, removal candidates and service state.
@@ -120,21 +145,30 @@ configured HTTPS repositories with trusted package signatures are used.
 There is no automatic database refresh, system upgrade or reboot. Unavailable
 matching headers, kernel signing restrictions and unknown package layouts
 can block setup. The app preserves unrecognized or newer drivers. It supports
-reviewed core revisions 16 through 20, 20.1, 20.2 and the local 23 and 24
-packages. The -23 automatic path checks the installed package metadata
+reviewed core revisions 16 through 20, 20.1, 20.2 and the local 23, 24 and 25
+packages. The automatic upgrade path checks the installed package metadata
 and guard files, verifies package integrity and rechecks the plan at
 authorization. Declining a request or losing a result never starts a retry.
 Damaged or overridden removal guards block changes.
 
-For a managed 109c, the verified -23 manager can end its session while
+For a managed 109c, the verified -23 and -24 managers can end its session while
 still refusing return. Binding xpad to a 109c does not prove a return to
 100a. The desktop worker checks the manager under the prepared package lock.
 For this case it stages the self-contained, local delta once in the private
-`/var/lib/gamesir-native-update-24` directory. The system unit
-`gamesir-native-update-24.service` is wanted by multi-user.target and ordered
+`/var/lib/gamesir-native-update-25` directory. The system unit
+`gamesir-native-update-25.service` is wanted by multi-user.target and ordered
 before gamesir-native.service. It checks a different kernel boot ID, the
-snapshot digest, old package and on-disk module, account, distro, kernel,
-complete package inventory and exact plan again. It requires the old service
+snapshot digest, old package and on-disk module, account and distribution.
+With the same kernel, the complete inventory and exact plan must still match.
+For a different kernel, alpha17 permits only a newer version of the same
+package as identified by its protected pkgbase file and package ownership.
+It requires matching header ownership, version and UTS release, a valid DKMS
+build for the running kernel and the original driver source identity. The
+package name set, every GameSir version, the package policy and the approved
+actions must match. The worker plans against the fresh inventory, checks
+the entire transaction under the ALPM lock and rechecks the account,
+original module and offline service just before commit. No additional
+dependencies can be installed by the boot job. It requires the old service
 to be inactive and the module, socket and native bindings absent. No downloads,
 port power changes or edits to saved ownership are used. The existing upgrade
 hook makes the final decision about leases from the previous boot. The job
@@ -143,7 +177,17 @@ queues the enabled service without waiting on its own ordering dependency.
 The application confirms preparation separately from completed installation.
 Boot failures are recorded in the system journal under the update unit.
 
-The revision 24 post-install hook is limited to first installation.
+An installed revision 25 upgrade guard supports an in-place transfer.
+The worker records the manager PID and USB lifetime tokens under the
+package lock. The old manager ends its session, validates the kernel
+release and remains paused. After the package operation, the app verifies
+the new module, a new paused process and the same free receivers before
+resuming. It then verifies new leases for those exact instances. A failed
+package operation can restore only a fully stopped, intact original with
+unchanged inventory, guards and module build. A mixed installation is
+left for explicit repair. Healthy installations need no forced reinstall.
+
+The revision 25 post-install hook is limited to first installation.
 The desktop worker verifies the resulting state. Updates and repairs
 can restore files, build a missing module and enable or start the service. Removal uses the package guards and checks DKMS, service, module
 and binding state. It includes known installed Steam, Gamescope, trigger
@@ -155,6 +199,11 @@ can leave partial changes. The GUI rechecks and never retries a write on
 its own.
 
 ## Offline build
+
+Use a full Git checkout that includes `e842b46`, the 196 driver build inputs
+preserved on the public baseline. Their source archive at `SOURCE_DATE_EPOCH=1797873600`
+has SHA-256 `a643ff7539e8ffdd7320adf3bdd26bd55ee0572c60693605b54daa3ebefc9044`.
+The GitHub-generated source ZIP alone lacks this history.
 
 Build as an ordinary user in an empty workspace. The driver builder verifies
 the recorded source commit and its manifest, then produces a local gzip
@@ -178,14 +227,14 @@ A changed build must be reviewed before updating any pin.
    overlay AppDir and `--dest` to a new directory. This retains the verified
    generic x86-64 libraries and notices even on a CPU-optimized build host.
 4. Use `scripts/package_control_center.py image` on the prepared AppDir with
-   the original alpha2 runtime container, its full SHA-256, epoch 1797752400
+   the original alpha2 runtime container, its full SHA-256, epoch 1797875400
    and a trusted local mksquashfs. Check the output manifest and the image
    against the new source lock. The optional `desktop --extract-and-run`
    subcommand stages a launcher without registering it on a live desktop.
 
 Run `make test`, `make test-control-center-ui` and the AppImage flag
 `--bundle-desktop-self-test`. The latter runs a real nonprivileged loader
-probe and both simulated workflows. Real installations on clean CachyOS
-and Garuda, signed repository downloads, password cancellation, service
-startup after reboot, device reconnect and complete removal on each target
-remain separate acceptance steps. No publication is authorized.
+probe and both simulated workflows. The [CachyOS upgrade test](PROJECT_STATE.md)
+covered one real restart and reconnect. Clean installations, downloads,
+cancellation and removal on both targets still need hardware acceptance.
+No publication is authorized.

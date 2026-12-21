@@ -1,3 +1,22 @@
+# Compact preview · 21 December 2026
+
+**Public** · [PRE-ALPHA.5](RELEASE_PRE_ALPHA_5.md) is a manual driver update.
+The older alpha2 AppImage uses the expired PRE-ALPHA.4 catalog.
+
+**Local alpha17** · The original offline checks covered 2,316 Python tests,
+55 SDL scenarios, six AppImage self-tests and six kernel builds. The
+CachyOS desktop completed the prepared `-24` to `-25` upgrade at reboot
+with its receiver attached. [Hardware results](PROJECT_STATE.md) distinguish
+this from the simulated kernel change and future hot handover. The compact
+Garuda tests used isolated package and UI checks.
+
+**Alpha18 source preview** · The [new update policy](COMPACT_UPDATES.md)
+is separate from alpha2. Online checks remain disabled. Earlier binary
+results apply only to the builds named above. No new public assets exist.
+See the [publication checklist](PUBLIC_RELEASE_CHECK.md).
+
+## Historical evidence
+
 # Revision 17 ZZZ motion candidate — 21 October 2026
 
 Offline-only extension, no publication or installation. Core recipe alpha3-17

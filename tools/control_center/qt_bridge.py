@@ -136,6 +136,9 @@ class CenterModel(QObject):
         self.received_at = None
         self.failed = False
         self.busy = True
+        if (self.inspection_job is None and not self.calibration_in_use()
+                and hasattr(self.execution, 'retry_inspection')):
+            self.startInspection(self.execution.retry_inspection())
         self.changed.emit()
         self.job = StatusJob(self.collector)
         self.job.signals.finished.connect(self.receive)
@@ -175,6 +178,17 @@ class CenterModel(QObject):
     def scenarioIndex(self):
         return self.index
 
+    def package_error(self, code, fallback):
+        if code not in ('matching_headers_required', 'package_database_locked', 'release_catalog_expired'):
+            return fallback + ' · ' + code
+        t = self.strings
+        message = t[code]
+        if code == 'matching_headers_required' and self.snapshot is not None:
+            hint = self.snapshot.facts.get('header_package')
+            if hint and hint.state == 'ok':
+                message += ' ' + t['header_package_hint'] + ' · ' + hint.value
+        return message
+
     @Property('QVariantMap', notify=changed)
     def view(self):
         s, t = self.preview.situation, self.strings
@@ -204,11 +218,15 @@ class CenterModel(QObject):
                 elif tx.state.startswith('setup_'):
                     result.update(notice=t['setup_notice'], noticeWarning=True)
                 elif tx.state == 'blocked':
-                    result.update(notice=t['packages_unavailable'] + ' · ' + tx.error, noticeWarning=True)
-                if tx.state == 'checking_updates':
+                    result.update(notice=self.package_error(tx.error, t['packages_unavailable']), noticeWarning=True)
+                elif tx.state == 'checking_updates':
                     result.update(notice=t['signed_updates_checking'], noticeWarning=False)
                 elif getattr(tx, 'update_error', ''):
-                    result.update(notice=t['signed_updates_failed'] + ' · ' + tx.update_error, noticeWarning=True)
+                    result.update(notice=self.package_error(tx.update_error, t['signed_updates_failed']), noticeWarning=True)
+                elif update_enabled and tx.catalog_expired():
+                    result.update(notice=t['release_catalog_expired'], noticeWarning=True)
+                elif tx.state == 'cancelled' and hasattr(tx, 'retry_inspection') and tx.port.host is None:
+                    result.update(notice=t['package_retry'], noticeWarning=True)
                 elif getattr(tx, 'update_result', ''):
                     result.update(notice=t['signed_updates_verified'] + ' · ' + tx.update_result, noticeWarning=False)
                 if tx.uncertain:
@@ -292,7 +310,7 @@ class CenterModel(QObject):
             message = (t['release_checking'] if bundle is not None and bundle.release_assets
                        and tx.operation == 'install' else t['packages_checking'])
         elif tx.error:
-            message = t['backend_blocked'] + '\n' + t['backend_code'] + ': ' + tx.error
+            message = self.package_error(tx.error, t['backend_blocked'] + '\n' + t['backend_code'])
         verified = (self.execution is not None and tx.outcome is not None
                     and tx.outcome.state == 'verified_success')
         return {'state': tx.state, 'operation': tx.operation, 'review': review, 'message': message,

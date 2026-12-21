@@ -240,6 +240,35 @@ class BackendContract(unittest.TestCase):
             backend.apply(identity, [(0, 50, 1000, False)])
 
 
+class FrameLimits(unittest.TestCase):
+    def stream(self, chunks):
+        backend = Backend()
+        broker = api.Broker(backend, lambda: backend.now)
+        peer = broker.connect(1000)
+        sock = Mock()
+        sock.fileno.return_value = 10
+        sock.recv.side_effect = chunks
+        replies = bytearray()
+        def send(data):
+            replies.extend(data)
+            return len(data)
+        sock.send.side_effect = send
+        server = api.SocketServer.__new__(api.SocketServer)
+        server.listener, server.selector, server.broker = object(), Mock(), broker
+        server.connections = {10: api.Connection(sock, peer)}
+        for chunk in chunks:
+            self.assertLessEqual(len(chunk), api.MAX_REQUEST + 1)
+            server.handle(SimpleNamespace(fileobj=sock), selectors.EVENT_READ)
+        return peer in broker.peers, [json.loads(line)['ok'] for line in replies.splitlines()]
+
+    def test_limit_is_applied_per_newline_terminated_request(self):
+        valid = b'{"version":1,"op":"heartbeat"}'.ljust(api.MAX_REQUEST - 1) + b'\n'
+        combined = valid * 2
+        self.assertEqual(self.stream([combined[:4097], combined[4097:]]), (True, [True, True]))
+        self.assertEqual(self.stream([valid[:-1], b' \n']), (False, []))
+        self.assertEqual(self.stream([valid[:-1] + b' ']), (False, []))
+
+
 class Transport(unittest.TestCase):
     def setUp(self):
         self.backend = Backend()

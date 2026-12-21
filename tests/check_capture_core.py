@@ -20,7 +20,8 @@ from gamesir_offline.protocol import decode_packet
 class Frame(c.Structure):
     _fields_ = [("kind", c.c_int), ("buttons", c.c_uint16), ("sticks", c.c_int16 * 4),
         ("triggers", c.c_uint16 * 2), ("gyro", c.c_int16 * 3), ("accel", c.c_int16 * 3),
-        ("extras", c.c_uint8 * 2), ("sequence", c.c_uint8), ("guide", c.c_uint8), ("ack", c.c_uint8)]
+        ("extras", c.c_uint8 * 2), ("sequence", c.c_uint8), ("guide", c.c_uint8), ("ack", c.c_uint8),
+        ("battery", c.c_uint8), ("charging", c.c_uint8)]
 
 class SensorAxis(c.Structure):
     _fields_ = [("numerator", c.c_uint32), ("denominator", c.c_uint32),
@@ -32,7 +33,30 @@ class Calibration(c.Structure):
 class ExperimentalAccelScale(c.Structure):
     _fields_ = [("counts_per_g_num", c.c_uint32), ("counts_per_g_den", c.c_uint32)]
 
+RuntimeStorage = c.c_uint64 * 16
+
+
+def check_native_layouts():
+    """Reject stale ctypes declarations before C can write into Python buffers."""
+    source = ['#include "gs_runtime.h"', '#include "gs_sensor.h"',
+              f'_Static_assert(sizeof(struct gs_runtime) <= {c.sizeof(RuntimeStorage)}, "runtime size");',
+              f'_Static_assert(_Alignof(struct gs_runtime) <= {c.alignment(RuntimeStorage)}, "runtime alignment");']
+    for name, mirror in (('gs_frame', Frame), ('gs_sensor_axis', SensorAxis),
+                         ('gs_sensor_calibration', Calibration),
+                         ('gs_accel_experimental_scale', ExperimentalAccelScale)):
+        source.append(f'_Static_assert(sizeof(struct {name}) == {c.sizeof(mirror)}, "{name} size");')
+        source.append(f'_Static_assert(_Alignof(struct {name}) == {c.alignment(mirror)}, "{name} alignment");')
+        for field, kind in mirror._fields_:
+            offset = getattr(mirror, field).offset
+            source.append(f'_Static_assert(offsetof(struct {name}, {field}) == {offset}, "{name}.{field} offset");')
+            source.append(f'_Static_assert(sizeof(((struct {name} *)0)->{field}) == {c.sizeof(kind)}, "{name}.{field} size");')
+    subprocess.run(['clang', '-std=c11', '-Werror', '-fsyntax-only', '-I', PROJECT / 'src', '-x', 'c', '-'],
+                   input='\n'.join(source), text=True, check=True, timeout=30)
+    print(f'PASS: C and Python layouts agree, gs_frame is {c.sizeof(Frame)} bytes')
+
+
 def main():
+    check_native_layouts()
     build = BUILD
     build.mkdir(parents=True, exist_ok=True)
     RESULTS.mkdir(parents=True, exist_ok=True)
@@ -45,7 +69,7 @@ def main():
     lib.gs_gip_init.argtypes = [c.c_void_p, c.c_uint8, c.c_uint]
     lib.gs_runtime_init.argtypes = [c.c_void_p, c.c_uint, c.c_int]
     lib.gs_runtime_accepts.argtypes = [c.c_void_p, c.c_int]
-    modes = {pid: (c.c_uint64 * 16)() for pid in ("100a", "109c")}
+    modes = {pid: RuntimeStorage() for pid in ("100a", "109c")}
     for pid, state in modes.items():
         assert lib.gs_runtime_init(state, int(pid, 16), 0) == 0
     lib.gs_sensor_convert.argtypes = [c.POINTER(Calibration), c.c_void_p, c.c_void_p]
@@ -121,6 +145,7 @@ def main():
                 assert list(f.gyro) == fields["gyro_raw_i16"]
                 assert list(f.accel) == fields["accel_raw_i16"]
                 assert list(f.extras) == list(d[57:59])
+                assert (f.battery, f.charging) == (d[33], d[32])
                 saved = telemetry[r["timestamp_us"]]
                 assert list(f.accel) == saved["accel_raw"] and list(f.gyro) == saved["gyro_raw"]
                 before_frame = bytes(f)

@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-2.0-only
+name: Project pages and source checksums
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  project:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: make PYTHON=python3 test-public-readme test-licensing
+      - run: sha256sum --strict --quiet -c SHA256SUMS
+      - run: |
+          make PYTHON=python3 manifest
+          git diff --exit-code -- SHA256SUMS

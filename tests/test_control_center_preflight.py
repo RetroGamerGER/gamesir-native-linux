@@ -25,6 +25,78 @@ from package_host import SystemEvidence
 
 
 class Preflight(unittest.TestCase):
+    def test_modinfo_multicall_keeps_argv0_and_checks_target(self):
+        import package_host as host
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            applet, binary = directory / 'modinfo', directory / 'kmod'
+            applet.symlink_to('kmod')
+            binary.touch(mode=0o755)
+            original = Path.lstat
+
+            def packaged_metadata(path):
+                mode = original(path).st_mode
+                # Model protected system directories in an unprivileged fixture.
+                if path != binary:
+                    mode &= ~0o022
+                return SimpleNamespace(st_uid=0, st_gid=0, st_mode=mode)
+
+            argv = [str(applet), '-F', 'version', 'gs_native']
+            with patch.object(host, 'MODINFO', str(applet)), patch.object(Path, 'lstat', packaged_metadata), \
+                    patch.object(host.subprocess, 'run') as run:
+                run.return_value = SimpleNamespace(returncode=0, stdout=b'test\n')
+                self.assertEqual(host.command(argv), 'test')
+                self.assertEqual(run.call_args.args[0], argv)
+                self.assertEqual(run.call_args.kwargs['executable'], binary)
+                run.reset_mock()
+                binary.chmod(0o777)
+                with self.assertRaises(BackendError):
+                    host.command(argv)
+                applet.unlink()
+                applet.symlink_to('different-program')
+                with self.assertRaises(BackendError):
+                    host.command(argv)
+                run.assert_not_called()
+
+    def test_missing_and_incomplete_header_trees_are_unavailable_evidence(self):
+        import package_host as host
+        reader = SystemEvidence()
+        reader.request = Request('install', ('core',))
+        reader.alpm = Mock()
+        reader.alpm.rows.return_value = ()
+        reader.clock = lambda: 100
+        reader.config = {}
+        reader.configuration = lambda: {}
+        reader.service = lambda: ({}, False)
+
+        def metadata(path, *args):
+            if path == '/etc/os-release':
+                return 'ID=cachyos'
+            if path == '/proc/sys/kernel/random/boot_id':
+                return '11111111-2222-3333-4444-555555555555'
+            return path.read_text().strip()
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            tree = root / 'usr/lib/modules' / KERNEL / 'build'
+            with patch.object(host, 'Path', side_effect=lambda p: root / p.lstrip('/')), \
+                    patch.object(host, 'protected') as guard, patch.object(host, 'read', metadata), \
+                    patch.object(host.os, 'uname', return_value=SimpleNamespace(release=KERNEL, machine='x86_64')):
+                self.assertEqual(reader.observe().headers_release, '')
+                tree.mkdir(parents=True)
+                self.assertEqual(reader.observe().headers_release, '')
+                header = tree / 'include/generated/utsrelease.h'
+                header.parent.mkdir(parents=True)
+                header.write_text('#define UTS_RELEASE "' + KERNEL + '"')
+                self.assertEqual(reader.observe().headers_release, '')
+                for name in ('Makefile', 'Module.symvers', 'include/config/auto.conf'):
+                    (tree / name).parent.mkdir(parents=True, exist_ok=True)
+                    (tree / name).touch()
+                self.assertEqual(reader.observe().headers_release, KERNEL)
+                guard.side_effect = BackendError('unsafe_package_helper_installation')
+                with self.assertRaises(BackendError):
+                    reader.observe()
+
     def test_optional_empty_makepkg_url_allowed_required_fields_not_relaxed(self):
         self.assertEqual(package_info(b'url = \npkgname = example\n')['url'], [''])
         for key in ('pkgname', 'pkgver', 'arch', 'depend', 'license'):

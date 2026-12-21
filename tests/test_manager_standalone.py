@@ -399,7 +399,7 @@ class HostAdapter(unittest.TestCase):
             return current
 
         with patch.object(self.host, 'scan', side_effect=autoprobe), \
-                patch.object(self.host, 'write_binding') as bind:
+                patch.object(self.host, 'write_xpad_return') as bind:
             self.host.claim(original)
         bind.assert_not_called()
         self.assertEqual(reads, [None, 'xpad', 'xpad', 'xpad'])
@@ -577,7 +577,7 @@ class HostAdapter(unittest.TestCase):
                     (fallback / 'bind').unlink()
                     fallback.rmdir()
                 d = self.host.scan()[port]
-                with patch.object(self.host, 'write_binding') as bind, \
+                with patch.object(self.host, 'write_xpad_return') as bind, \
                         patch.object(service.subprocess, 'Popen') as process:
                     self.host.claim(d)
                     bind.assert_not_called()
@@ -595,7 +595,7 @@ class HostAdapter(unittest.TestCase):
             with self.subTest(owner=owner):
                 if owner is None: (path / '6-2.3:1.0/driver').unlink()
                 d = self.host.scan()[path.name]
-                with patch.object(self.host, 'write_binding') as bind, self.assertRaises(service.Unsafe):
+                with patch.object(self.host, 'write_xpad_return') as bind, self.assertRaises(service.Unsafe):
                     self.host.claim(d)
                 bind.assert_not_called()
                 self.assertEqual(self.host.scan()[path.name], d)
@@ -606,7 +606,7 @@ class HostAdapter(unittest.TestCase):
         link.unlink(); link.symlink_to(self.sysfs / 'bus/usb/drivers/gs_native')
         (self.sysfs / 'bus/usb/drivers/xpad/bind').unlink()
         d = self.host.scan()[path.name]
-        with patch.object(self.host, 'write_binding') as bind, \
+        with patch.object(self.host, 'write_xpad_return') as bind, \
                 self.assertRaisesRegex(service.Unsafe, 'fallback unavailable'):
             self.host.restore(d)
         bind.assert_not_called()

@@ -332,6 +332,9 @@ def calibration_flow_test():
 if __name__ == '__main__':
     if os.geteuid() == 0:
         raise SystemExit('Run Control Center as the desktop user, never as root.')
+    if sys.argv[1:] == ['--bundle-desktop-self-test']:
+        from desktop_app import smoke
+        raise SystemExit(smoke(BASE))
     if sys.argv[1:] == ['--bundle-calibration-self-test']:
         raise SystemExit(calibration_flow_test())
     if sys.argv[1:] in (['--bundle-self-test'], ['--bundle-package-self-test'], ['--bundle-first-run-self-test'], ['--bundle-release-self-test']):
@@ -340,4 +343,6 @@ if __name__ == '__main__':
                                   release_flow=sys.argv[1:] == ['--bundle-release-self-test']))
     from main import main
     packages = BASE / 'reviewed-packages'
-    raise SystemExit(main(sys.argv[1:], packages_directory=packages if packages.exists() else None))
+    desktop = (BASE / 'desktop.zip').exists() or (BASE / 'app/desktop_pins.py').exists()
+    raise SystemExit(main(sys.argv[1:], packages_directory=packages if packages.exists() else None,
+                          desktop_base=BASE if desktop else None))

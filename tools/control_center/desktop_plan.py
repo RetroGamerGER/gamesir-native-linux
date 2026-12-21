@@ -1,0 +1,207 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""Shared desktop and privileged planning. No writes or authentication on inspection."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+
+from artifacts import BackendError, Catalog, Review
+from desktop_tmr import ARCHIVES, GAMESCOPE, INTEGRATIONS, STEAM, helper_installed
+from package_host import command, DEPENDENCIES, read
+
+CORE = 'gamesir-native-dkms'
+LEGACY = '0.1.0.alpha3-23'
+PREVIOUS = '0.1.0.alpha3-24'
+PREDECESSORS = (LEGACY, PREVIOUS)
+TARGET = '0.1.0.alpha3-25'
+HANDOVER_VERSIONS = ('0.1.0.alpha3-25',)
+SOURCE = 'e842b46f878a12285ae4f2dc3bfb589b5635a7ec'
+# Historical guards cannot release an in-place 109c. Only -25's upgrade
+# path may use that operation. Keep every old package pinned separately.
+OLD_GUARDS = {
+    'usr/lib/gamesir-native/prepare_remove.py': 'e0409e421cea644f1db05947cd16afbdd30bf4e51c2d141c6bc2d3d92f02547f',
+    'usr/share/libalpm/hooks/60-gamesir-native-release.hook': '4a478c84c0bc347c0bc76968ac918e1063e374f49b1040381f343adf6769b44b',
+    'usr/share/libalpm/hooks/60-gamesir-native-upgrade.hook': '1eaa0750b04e6edced4730e624b858df51387996ddea2f151727f8d3f8eccff9',
+}
+GUARD_FILES = {**OLD_GUARDS, 'usr/lib/gamesir-native/prepare_remove.py':
+               '00fe61b615a93b8df2ec132d782916aad2d417fefaea0e65c304296c1b195b5c'}
+ACTIVATION_FILES = {
+    'usr/lib/gamesir-native/activate_first_install.py': '8629bfdc89f34fc9c0cd28495703472cfa2b66754ffebb9aae47348f28f0d803',
+    'usr/share/libalpm/hooks/99-gamesir-native-first-install.hook': '4302198e402eee7bfeb15f75f2bd0d084bdd25dcae4bacd20141c056f4b08e42',
+}
+HISTORY = (*(f'0.1.0.alpha3-{n}' for n in ('16', '17', '18', '19', '20', '20.1', '20.2')), *PREDECESSORS)
+GUARDS = {version: OLD_GUARDS for version in HISTORY}
+for version in PREDECESSORS:
+    GUARDS[version] = {**OLD_GUARDS, **ACTIVATION_FILES}
+GUARDS[TARGET] = {**GUARD_FILES, **ACTIVATION_FILES}
+REVIEW = Review('core', TARGET, '7e092a7fc6b196ccb538365dce45e8fe1cb38f45a7af8cd29d914ee3333255d3',
+                1339078, SOURCE, 'vlocal-25', DEPENDENCIES, HISTORY, tuple(GUARD_FILES.items()))
+CORE_ACTIONS = ('install', 'repair', 'remove')
+MANAGER_ACTIONS = ('pause', 'resume')
+ACTIONS = (*CORE_ACTIONS, *MANAGER_ACTIONS, *INTEGRATIONS)
+STEPS = ('checking', 'receiver_update', 'receiver_handover', 'dependencies', 'installing', 'repairing', 'building', 'activating',
+         'verifying', 'removing')
+PLATFORMS = ('cachyos', 'garuda')
+
+
+def check_core(data):
+    try:
+        Catalog((REVIEW,)).verify('core', data)
+    except BackendError:
+        raise BackendError('invalid_payload') from None
+
+
+def token(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def desktop_session(uid):
+    """Match the calling user's active local graphical logind session on both sides."""
+    if type(uid) is not int or uid <= 0:
+        raise BackendError('unsupported_desktop')
+    sid = command(['/usr/bin/loginctl', 'show-user', str(uid), '-p', 'Display', '--value'])
+    if not re.fullmatch('[a-zA-Z0-9_]{1,32}', sid):
+        raise BackendError('unsupported_desktop')
+    raw = command(['/usr/bin/loginctl', 'show-session', sid, '-p', 'User', '-p', 'Type',
+                   '-p', 'Class', '-p', 'Remote', '-p', 'Active', '-p', 'Desktop'])
+    settings = dict(line.split('=', 1) for line in raw.splitlines())
+    if (settings.get('User') != str(uid) or settings.get('Active') != 'yes'
+            or settings.get('Remote') != 'no' or settings.get('Class') != 'user'
+            or settings.get('Type') not in ('wayland', 'x11')
+            or 'gamescope' in settings.get('Desktop', '').lower()):
+        raise BackendError('unsupported_desktop')
+    return sid
+
+
+def inventory():
+    if Path('/var/lib/pacman/db.lck').exists():
+        raise BackendError('package_database_locked')
+    items = {}
+    for line in command(['/usr/bin/pacman', '-Q']).splitlines():
+        fields = line.split()
+        if len(fields) != 2 or fields[0] in items or len(items) >= 50000:
+            raise BackendError('unknown_state')
+        items[fields[0]] = fields[1]
+    if 'pacman' not in items:
+        raise BackendError('unknown_state')
+    return items
+
+
+def platform_facts():
+    release = os.uname()
+    ids = re.findall(r"""^ID=["']?([a-z0-9_-]+)["']?$""", read('/etc/os-release', 32768), re.M)
+    if (len(ids) != 1 or ids[0] not in PLATFORMS or release.machine != 'x86_64'
+            or not re.fullmatch(r'[A-Za-z0-9_.+\-]{1,160}', release.release)):
+        raise BackendError('unsupported_platform')
+    if (command(['/usr/bin/pacman-conf', 'RootDir']) != '/'
+            or command(['/usr/bin/pacman-conf', 'DBPath']).rstrip('/') != '/var/lib/pacman'):
+        raise BackendError('unsupported_platform')
+    lockdown = Path('/sys/kernel/security/lockdown')
+    enforce = Path('/sys/module/module/parameters/sig_enforce')
+    restricted = ((lockdown.exists() and '[none]' not in read(lockdown, 1024))
+                  or (enforce.exists() and read(enforce, 16) in ('Y', '1')))
+    return dict(distribution=ids[0], kernel=release.release,
+                boot=read('/proc/sys/kernel/random/boot_id', 80), restricted=restricted,
+                inventory=inventory())
+
+
+def observe(uid):
+    session = desktop_session(uid)
+    return dict(platform_facts(), uid=uid, session=session)
+
+
+def view(state, error='', **kw):
+    return dict({'state': state, 'error': error, 'distribution': '', 'kernel': '', 'installed': '',
+                 'version': TARGET, 'actions': [], 'dependencies': [], 'remove': [],
+                 'fingerprint': '', 'receiver': 'unknown', 'step': '',
+                 'tmr': False, 'steam': False, 'gamescope': False, 'auto_update': False}, **kw)
+
+
+def fault(code):
+    return view('busy' if code == 'package_database_locked' else 'blocked', code)
+
+
+def plan(host, runtime, packages):
+    kernel, rows = host['kernel'], host['inventory']
+    version = rows.get(CORE, '')
+    public = view('available', distribution=host['distribution'], kernel=kernel, installed=version,
+                  receiver=runtime.get('receiver', 'unknown'), tmr=packages.get('helper', False),
+                  steam=STEAM in rows, gamescope=GAMESCOPE in rows)
+    if host['distribution'] not in PLATFORMS:
+        raise BackendError('unsupported_platform')
+    if version and version not in GUARDS:
+        from package_alpm import version_compare
+        try:
+            newer = version_compare(version, TARGET) > 0
+        except BackendError:
+            newer = False
+        public.update(state='newer' if newer else 'blocked', error='unsupported_version')
+        return public
+    error = packages['install_error']
+    if host['restricted']:
+        error = 'secure_boot'
+    if not version and runtime.get('unit'):
+        error = 'runtime_conflict'
+    if runtime['state'] == 'blocked':
+        error = runtime.get('error') or 'runtime_conflict'
+    if version:
+        public.update(state=runtime['state'], error=runtime.get('error', ''))
+        if (runtime['state'] != 'restart' and (packages['reinstall'] or packages['dependencies']
+                                              or packages.get('add_helper') or packages.get('repair_integrations')
+                                              or version != TARGET or runtime.get('unit') is False)):
+            public.update(state='repair', error='')
+        if not error and public['state'] != 'restart':
+            public['actions'].append('repair')
+            # Only an attested predecessor with a healthy, enabled service
+            # may request the automatic update. A manual repair remains separate.
+            public['auto_update'] = bool(
+                version in PREDECESSORS and packages.get('verified_previous') is True
+                and packages['reinstall'] and not packages.get('repair_integrations')
+                and not packages['remove_error'] and runtime.get('unit') is True
+                and runtime['state'] in ('ready', 'active', 'waiting', 'missing', 'paused'))
+        if not packages['remove_error'] and CORE in packages['remove']:
+            public['remove'] = list(packages['remove'])
+            public['actions'].append('remove')
+        # A private manager pause cannot be inferred from absent public input.
+        # Offer explicit requests, then recheck the authenticated service.
+        if (not error and version == TARGET and runtime.get('unit') and
+                public['state'] in ('missing', 'waiting', 'active', 'ready', 'paused')):
+            public['actions'].extend(MANAGER_ACTIONS)
+            public['actions'].extend(packages.get('integrations', ()))
+    elif not error:
+        public['actions'].append('install')
+    if error or not public['actions'] and public['state'] != 'restart':
+        reason = error or packages['remove_error'] or 'unknown_state'
+        public.update(state=fault(reason)['state'], error=reason)
+    public['dependencies'] = list(packages['dependencies'])
+    # Never bind volatile controller telemetry or the displayed charge level.
+    public['fingerprint'] = token([host, runtime['token'], packages, public['actions'],
+                                   public['auto_update'], REVIEW.digest, ARCHIVES])
+    return public
+
+
+def inspect_plan(uid):
+    from desktop_packages import inspect_packages
+    from desktop_receiver import pending
+    from desktop_runtime import inspect_runtime
+    host = observe(uid)
+    runtime = inspect_runtime(host['kernel'], TARGET)
+    installed = host['inventory'].get(CORE, '')
+    if installed and installed not in GUARDS:
+        packages = dict(helper=helper_installed(host['inventory']))
+    else:
+        packages = inspect_packages(host['kernel'], TARGET, host['inventory'], GUARDS)
+    if Path('/var/lib/pacman/db.lck').exists():
+        raise BackendError('package_database_locked')
+    result = plan(host, runtime, packages)
+    if installed in PREDECESSORS and pending():
+        result.update(state='scheduled', error='', actions=[], auto_update=False, fingerprint='')
+    return result, host, packages
+
+
+def require_action(public, action, fingerprint):
+    if (action not in ACTIONS or action not in public['actions']
+            or not isinstance(fingerprint, str) or not re.fullmatch('[0-9a-f]{64}', fingerprint)
+            or fingerprint != public['fingerprint']):
+        raise BackendError('host_changed')

@@ -145,7 +145,7 @@ class ServiceClient(unittest.TestCase):
                     self.assertIn("Persistent runtime resumed." if mode == "resume" else
                                   "Native runtime quiesced; USB identity and xpad return require separate verification.", result.stdout)
 
-    def test_bootstrap_failure_proof_and_pinned_end(self):
+    def test_bootstrap_failure_proof_and_pinned_end_and_resume(self):
         build = ROOT / "build/test-service-client"
         build.mkdir(parents=True, exist_ok=True)
         source, binary = build / "proof.c", build / "proof"
@@ -160,7 +160,10 @@ class ServiceClient(unittest.TestCase):
                  "end-mismatch": 1, "end-state": 1, "end-abi": 1,
                  "end-read-error": 1, "end-reserved": 1,
                  "end-zero": 2, "end-negative": 2, "end-overflow": 2,
-                 "end-whitespace": 2, "end-incomplete": 2}
+                 "end-whitespace": 2, "end-incomplete": 2,
+                 "resume-owned": 0, "resume-mismatch": 1, "resume-port": 1,
+                 "resume-failed": 1, "resume-error": 1, "resume-stage": 1,
+                 "resume-waiting": 1, "resume-incomplete": 2}
         for mode, status in cases.items():
             with self.subTest(mode=mode):
                 result = subprocess.run([str(binary), mode], capture_output=True, text=True, timeout=5)
@@ -178,6 +181,8 @@ class ServiceClient(unittest.TestCase):
                     self.assertNotIn("One explicit native bootstrap", result.stdout)
                 if mode.startswith("end-") and status:
                     self.assertNotIn("Native runtime quiesced", result.stdout)
+                if mode.startswith("resume-"):
+                    self.assertEqual("Persistent runtime resumed." in result.stdout, status == 0)
 
 
 STATUS_SOURCE = r'''
@@ -311,7 +316,7 @@ PROOF_SOURCE = r'''
 #include <unistd.h>
 #include "include/uapi/gs_native.h"
 static const char *mode;
-static int opens, closes, calls, ends;
+static int opens, closes, calls, ends, resumes;
 static int fake_open(const char *path, int flags, ...)
 {
     assert(!strcmp(path, "/dev/gsnative-offline"));
@@ -354,10 +359,17 @@ static int fake_ioctl(int fd, unsigned long request, ...)
         s->port_token = 91; s->instance_token = 9223372036854775811ULL;
         if (strstr(mode, "fail")) { s->state = 8; s->error = -EIO; s->failed_stage = 5; }
         if (!strcmp(mode, "bootstrap-false-ready")) { s->state = 6; }
-        if (!strcmp(mode, "end-mismatch")) { s->instance_token++; }
+        if (strstr(mode, "-mismatch")) { s->instance_token++; }
+        if (!strcmp(mode, "resume-port")) { s->port_token++; }
+        if (!strcmp(mode, "resume-error")) { s->error = -EIO; }
+        if (!strcmp(mode, "resume-stage")) { s->failed_stage = 1; }
+        if (!strcmp(mode, "resume-waiting")) { s->state = 9; }
         if (!strcmp(mode, "end-state")) { s->state = 3; }
         if (!strcmp(mode, "end-abi")) { s->abi_version++; }
         if (!strcmp(mode, "end-reserved")) { s->reserved = 1; }
+    } else if (request == GSN_RESUME) {
+        assert(!strcmp(mode, "resume-owned") && calls == 2);
+        resumes++;
     } else {
         assert(request == GSN_END_SESSION && calls == 2);
         assert(!strcmp(mode, "end-owned") || !strcmp(mode, "end-failed-owned"));
@@ -383,20 +395,22 @@ int main(int argc, char **argv)
     assert(argc == 2); mode = argv[1];
     invalid = !strcmp(mode, "end-zero") || !strcmp(mode, "end-negative") ||
         !strcmp(mode, "end-overflow") || !strcmp(mode, "end-whitespace") ||
-        !strcmp(mode, "end-incomplete");
+        strstr(mode, "-incomplete");
+    if (!strncmp(mode, "resume-", 7)) args[1] = "resume";
     if (!strncmp(mode, "bootstrap-", 10)) { args[1] = "bootstrap"; args[3] = "--handoff-xpad"; count = 4; }
     else if (!strcmp(mode, "boot-info-fail")) { args[1] = "boot-info"; count = 3; }
     else if (!strcmp(mode, "end-zero")) args[4] = "0";
     else if (!strcmp(mode, "end-negative")) args[4] = "-91";
     else if (!strcmp(mode, "end-overflow")) args[6] = "18446744073709551616";
     else if (!strcmp(mode, "end-whitespace")) args[4] = " 91";
-    else if (!strcmp(mode, "end-incomplete")) count = 5;
+    else if (strstr(mode, "-incomplete")) count = 5;
     if (strstr(mode, "zzz")) count = 3;
     result = client_main(count, args);
     assert(opens == !invalid && closes == !invalid);
     assert(!invalid || calls == 0);
     if (!strcmp(mode, "bootstrap-unknown-pid")) assert(calls == 1);
     assert(ends == (!strcmp(mode, "end-owned") || !strcmp(mode, "end-failed-owned")));
+    assert(resumes == !strcmp(mode, "resume-owned"));
     return result;
 }
 '''

@@ -10,10 +10,12 @@ import sys,tempfile,threading,time,unittest
 from unittest.mock import Mock
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools/control_center'))
-from PySide6.QtCore import QCoreApplication,QEvent,QThreadPool
+from PySide6.QtCore import QCoreApplication,QEvent,QThreadPool,Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
 from main import create_engine
+from dataclasses import replace
+from status import Fact, Snapshot
 from first_run import FirstRunTransactions
 from helper_setup import SetupInspector,SetupCommandError
 from test_control_center_first_run import setup_fixture,FakeTarget
@@ -86,6 +88,36 @@ class SetupWindow(unittest.TestCase):
         self.assertFalse(self.item('setupButton').property('visible'))
         self.assertTrue(self.model.view['canInstall']);self.assertFalse(self.tx.transport.sent)
         self.assertNotIn('lock',self.adapter.calls)
+
+    def test_escape_after_success_refreshes_once_without_installing(self):
+        self.open(); self.click('setupButton'); self.click('setupConfirm')
+        self.wait_state(('setup_done',))
+        reads = len(self.read_threads)
+        QTest.keyClick(self.window, Qt.Key.Key_Escape)
+        self.wait_state(('idle',))
+        self.assertFalse(self.item('setupDialog').property('visible'))
+        self.assertEqual(len(self.read_threads), reads + 1)
+        self.assertTrue(self.model.view['canInstall'])
+        self.assertFalse(self.tx.transport.sent)
+        self.assertEqual(len(self.target.calls), 16)
+
+    def test_missing_headers_explained_before_setup_then_passively_rechecked(self):
+        original = self.adapter.host
+        self.adapter.host = replace(original, headers_release='')
+        self.open()
+        self.assertEqual(self.tx.state, 'blocked')
+        self.assertEqual(self.tx.error, 'matching_headers_required')
+        self.assertFalse(self.model.setup['offer'])
+        self.model.receive(Snapshot('', '', {'header_package': Fact('ok', 'linux-cachyos-headers')}))
+        self.assertIn('Kernel-Header', self.model.view['notice'])
+        self.assertIn('linux-cachyos-headers', self.model.view['notice'])
+        self.model.setLanguage('en')
+        self.assertIn('Kernel headers', self.model.view['notice'])
+        self.adapter.host = original
+        self.model.refresh()
+        self.wait_state(('setup_required',))
+        self.assertTrue(self.model.setup['offer'])
+        self.assertFalse(self.target.calls)
 
     def test_matching_existing_helper_no_offer_or_authentication(self):
         self.target.seed(self.payload);self.open()

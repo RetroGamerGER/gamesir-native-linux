@@ -7,13 +7,14 @@ import subprocess
 import sys
 
 from project_paths import PROJECT, BUILD, RESULTS
-from check_capture_core import Frame
+from check_capture_core import Frame, check_native_layouts
 
 sys.path.insert(0, str(PROJECT / "tools/offline"))
 from gamesir_offline.protocol import decode_packet
 
 
 def main():
+    check_native_layouts()
     BUILD.mkdir(exist_ok=True)
     RESULTS.mkdir(parents=True, exist_ok=True)
     subprocess.run(["clang", "-std=c11", "-Wall", "-Wextra", "-Werror",
@@ -41,6 +42,11 @@ def main():
             assert list(frame.gyro) == old.fields["gyro_raw_i16"] == case["expected"]["gyro_raw"]
             assert list(frame.accel) == old.fields["accel_raw_i16"] == case["expected"]["accel_raw"]
             assert list(frame.extras) == list(data[57:59])
+            assert (frame.battery, frame.charging) == (data[33], data[32])
+            # Distinct synthetic values also catch swapping the last two fields.
+            sample = data[:32] + bytes((1, 73)) + data[34:]
+            assert lib.gs_decode(sample, len(sample), c.byref(frame)) == 3
+            assert (frame.battery, frame.charging) == (73, 1)
         elif case["name"] in ("xinput", "gip"):
             kind = lib.gs_decode(data, len(data), c.byref(frame))
             assert kind == (2 if case["name"] == "xinput" else 1)

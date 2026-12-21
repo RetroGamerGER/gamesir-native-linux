@@ -22,7 +22,7 @@
  * not run Steam's layout/source selection or model a Gamescope window. */
 static int guide_sensor_sequence(SDL_Gamepad *pad, int resolution)
 {
-    void (*sensor)(const int *, int32_t) = dlsym(RTLD_DEFAULT, "gs_fixture_push_sensor");
+    void (*sensor)(const int *) = dlsym(RTLD_DEFAULT, "gs_fixture_push_sensor");
     void (*key)(unsigned, int) = dlsym(RTLD_DEFAULT, "gs_fixture_push_key");
     const int held[] = {0, 1, 1, 0, 0, 1, 1, 0};
     SDL_Event event;
@@ -38,14 +38,13 @@ static int guide_sensor_sequence(SDL_Gamepad *pad, int resolution)
         key(316, held[n]); /* Linux BTN_MODE, only inside the fake device. */
         const int values[] = {1200 + (int)n * 100, -2400 - (int)n * 200,
             3600 + (int)n * 300};
-        const int32_t tick = 20000 + (int32_t)n * 1000;
-        sensor(values, tick);
+        sensor(values);
         SDL_PumpEvents();
         int gyro_events = 0, accel_events = 0;
         while (SDL_PollEvent(&event)) {
             if (event.type != SDL_EVENT_GAMEPAD_SENSOR_UPDATE) continue;
             ok &= event.gsensor.which == SDL_GetGamepadID(pad);
-            ok &= event.gsensor.sensor_timestamp == (uint64_t)tick * 1000;
+            ok &= event.gsensor.timestamp != 0;
             if (event.gsensor.sensor == SDL_SENSOR_GYRO) {
                 gyro_events++;
                 for (unsigned i = 0; i < 3; i++)
@@ -117,7 +116,7 @@ static int steam_sensor_sequence(SDL_Gamepad *pad, int resolution)
 {
     const SDL_SensorType types[] = {SDL_SENSOR_GYRO, SDL_SENSOR_ACCEL,
         SDL_SENSOR_GYRO_L, SDL_SENSOR_ACCEL_L};
-    void (*push)(const int *, int32_t) = dlsym(RTLD_DEFAULT, "gs_fixture_push_sensor");
+    void (*push)(const int *) = dlsym(RTLD_DEFAULT, "gs_fixture_push_sensor");
     if (!push || resolution <= 0) return 0;
     int ok = 1;
     for (unsigned i = 0; i < 4; i++) {
@@ -128,42 +127,40 @@ static int steam_sensor_sequence(SDL_Gamepad *pad, int resolution)
     ok &= SDL_GamepadSensorEnabled(pad, SDL_SENSOR_GYRO);
     SDL_Event event;
     while (SDL_PollEvent(&event)) { }
-    /* 1 ms progression, unchanged tick, long stream, then Linux 31-bit wrap.
-     * These are deliberately synthetic boundaries, not a live rate claim. */
-    const int32_t ticks[] = {17000, 17000, INT32_MAX - 500, 100};
-    const uint64_t expected_ns[] = {17000000, 17000000,
-        ((uint64_t)INT32_MAX - 500) * 1000, ((uint64_t)INT32_MAX + 101) * 1000};
     for (unsigned n = 0; n < 4; n++) {
         const int values[] = {9000 + (int)n * 100, -4500, 2250};
-        push(values, ticks[n]);
+        push(values);
         SDL_PumpEvents();
-        int found = 0, events = 0, unexpected = 0;
+        int found = 0, events = 0;
         while (SDL_PollEvent(&event)) {
             if (event.type != SDL_EVENT_GAMEPAD_SENSOR_UPDATE) continue;
             events++;
-            if (event.gsensor.sensor != SDL_SENSOR_GYRO) { unexpected++; continue; }
+            if (event.gsensor.sensor != SDL_SENSOR_GYRO) continue;
             int match = event.gsensor.which == SDL_GetGamepadID(pad) &&
-                event.gsensor.sensor_timestamp == expected_ns[n];
+                event.gsensor.timestamp != 0;
             for (unsigned i = 0; i < 3; i++)
                 match &= isfinite(event.gsensor.data[i]) &&
                     fabsf(event.gsensor.data[i] - values[i] * .01745329252f / resolution) < .00001f;
             found += match;
         }
-        ok &= found == 1 && events == 1 && unexpected == 0;
-        printf("steam-sequence frame=%u tick=%d expected_ns=%llu matches=%d events=%d other_sensors=%d\n",
-            n, ticks[n], (unsigned long long)expected_ns[n], found, events, unexpected);
+        ok &= found == 1 && events == 1;
+        push(values);
+        SDL_PumpEvents();
+        while (SDL_PollEvent(&event))
+            if (event.type == SDL_EVENT_GAMEPAD_SENSOR_UPDATE) ok = 0;
+        printf("steam-sequence changed frame=%u matches=%d events=%d\n", n, found, events);
     }
     for (unsigned i = 0; i < 4; i++)
         ok &= SDL_SetGamepadSensorEnabled(pad, types[i], false) == (i == 0);
     ok &= !SDL_GamepadSensorEnabled(pad, SDL_SENSOR_GYRO);
     const int stopped_values[] = {2000, 3000, 4000};
-    push(stopped_values, 200);
+    push(stopped_values);
     SDL_PumpEvents();
     while (SDL_PollEvent(&event))
         if (event.type == SDL_EVENT_GAMEPAD_SENSOR_UPDATE) ok = 0;
     ok &= SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_GYRO, true);
     const int resumed_values[] = {5000, 6000, 7000};
-    push(resumed_values, 1200);
+    push(resumed_values);
     SDL_PumpEvents();
     int resumed = 0;
     while (SDL_PollEvent(&event)) {
@@ -298,7 +295,7 @@ int main(void)
 #ifndef TEST_SDL2
     if (!strcmp(s, "observed-gyro") || !strcmp(s, "experimental-six-axis")) {
         SDL_Event event;
-        int gyro_event_matches = 0, accel_event_matches = 0;
+        uint64_t gyro_host_ns = 0, accel_host_ns = 0;
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_EVENT_GAMEPAD_SENSOR_UPDATE) {
                 printf("sensor-event type=%d host=%llu sensor=%llu data=%.9g,%.9g,%.9g\n",
@@ -306,25 +303,26 @@ int main(void)
                     (unsigned long long)event.gsensor.sensor_timestamp,
                     event.gsensor.data[0], event.gsensor.data[1], event.gsensor.data[2]);
                 if (event.gsensor.sensor == SDL_SENSOR_GYRO &&
-                    event.gsensor.sensor_timestamp == 16000000 &&
+                    event.gsensor.timestamp != 0 &&
                     fabsf(event.gsensor.data[0] - g[0]) < .000001f &&
                     fabsf(event.gsensor.data[1] - g[1]) < .000001f &&
                     fabsf(event.gsensor.data[2] - g[2]) < .000001f)
-                    gyro_event_matches = 1;
+                    gyro_host_ns = event.gsensor.timestamp;
                 if (event.gsensor.sensor == SDL_SENSOR_ACCEL &&
-                    event.gsensor.sensor_timestamp == 16000000 &&
+                    event.gsensor.timestamp != 0 &&
                     fabsf(event.gsensor.data[0] - a[0]) < .000001f &&
                     fabsf(event.gsensor.data[1] - a[1]) < .000001f &&
                     fabsf(event.gsensor.data[2] - a[2]) < .000001f)
-                    accel_event_matches = 1;
+                    accel_host_ns = event.gsensor.timestamp;
             }
         }
-        ok &= gyro_event_matches;
+        ok &= gyro_host_ns != 0;
         if (!strcmp(s, "experimental-six-axis")) {
-            ok &= accel_event_matches;
-            printf("coherent_accel_event_value_and_timestamp=%s\n", accel_event_matches ? "PASS" : "FAIL");
+            bool coherent = accel_host_ns && accel_host_ns == gyro_host_ns;
+            ok &= coherent;
+            printf("coherent_accel_event_value_and_timestamp=%s\n", coherent ? "PASS" : "FAIL");
         }
-        printf("gyro_event_value_and_timestamp=%s\n", gyro_event_matches ? "PASS" : "FAIL");
+        printf("gyro_event_value_and_timestamp=%s\n", gyro_host_ns ? "PASS" : "FAIL");
     }
 #endif
     for (int i = 0; i < 3; i++) if (!isfinite(g[i]) || !isfinite(a[i])) finite = 0;

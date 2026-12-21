@@ -131,6 +131,32 @@ class SignedUpdates(unittest.TestCase):
         self.assertTrue(expired.expired)
         with self.assertRaises(BackendError):verify_signed_catalog(self.envelope,self.anchor,now=float('nan'))
 
+    def test_authenticated_catalog_renewal_preserves_payload_and_warns_at_boundary(self):
+        sys.path.insert(0, str(ROOT / 'scripts'))
+        self.addCleanup(sys.path.remove, str(ROOT / 'scripts'))
+        from maintain_release_catalog import NOTICE, VALIDITY, check_window, renewal
+        from package_catalog import verified_catalog_payload
+
+        original = {**self.value, 'expires_at': NOW + VALIDITY}
+        envelope = sign_payload(encode(original))
+        _, old = verified_catalog_payload(envelope, POLICY)
+        until = old['expires_at']
+        check_window(old, until - NOTICE - 1)
+        with self.assertRaisesRegex(BackendError, 'renewal_due'):
+            check_window(old, until - NOTICE)
+        with self.assertRaisesRegex(BackendError, 'expired'):
+            check_window(old, until)
+        updated = renewal(old, until + 10)
+        self.assertEqual(updated, dict(decode(encode(original)), revision=old['revision'] + 1,
+                                       issued_at=until + 10, expires_at=until + 10 + VALIDITY))
+        check_window(updated, until + 10)
+        old_release = verify_signed_catalog(envelope, self.anchor, now=until, allow_expired=True)
+        new_release = verify_signed_catalog(sign_payload(encode(updated)), self.anchor,
+                                            now=until + 10, previous=old_release)
+        self.assertEqual(new_release.revision, old_release.revision + 1)
+        with self.assertRaisesRegex(BackendError, 'rollback'):
+            renewal(old, old['issued_at'] - 1)
+
     def test_limits_base64_and_signature_length_fail(self):
         with self.assertRaisesRegex(BackendError,'release_catalog_limit'):
             verify_signed_catalog(b'x'*(CATALOG_LIMIT+1),self.anchor,now=NOW)

@@ -42,7 +42,14 @@ def create_engine(settings_file=None, *, demo=True, collector=None, rehearsal=No
     return engine
 
 
-def main(argv=None, *, packages_directory=None):
+def size_center(window, screen):
+    if screen is not None:
+        area = screen.availableGeometry()
+        window.resize(min(940, max(560, area.width() - 64)),
+                      min(1020, max(480, area.height() - 96)))
+
+
+def main(argv=None, *, packages_directory=None, desktop_base=None):
     p = argparse.ArgumentParser(description='GameSir Control Center')
     modes = p.add_mutually_exclusive_group()
     modes.add_argument('--demo', action='store_true', help='use isolated demo examples, without host probes')
@@ -68,6 +75,10 @@ def main(argv=None, *, packages_directory=None):
     QCoreApplication.setApplicationName('ControlCenterPreview')
     app = QGuiApplication(sys.argv[:1])
     app.setApplicationDisplayName('GameSir Native Linux · Control Center')
+    if desktop_base is not None and not (
+            args.demo or args.rehearse_backend or args.rehearse_calibration or args.experimental_tmr):
+        from desktop_app import run
+        return run(app, desktop_base)
     rehearsal = None
     if args.rehearse_backend:
         from rehearsal import create_rehearsal
@@ -102,11 +113,7 @@ def main(argv=None, *, packages_directory=None):
     try:
         if not engine.rootObjects():
             return 1
-        screen = app.primaryScreen()
-        if screen is not None:
-            area = screen.availableGeometry()
-            engine.rootObjects()[0].resize(min(940, max(560, area.width() - 64)),
-                                          min(1020, max(480, area.height() - 96)))
+        size_center(engine.rootObjects()[0], app.primaryScreen())
         return app.exec()
     finally:
         engine.center_model.stickCalibration.close()

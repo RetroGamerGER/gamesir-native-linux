@@ -1,3 +1,23 @@
+# Compact release checklist · 21 December 2026
+
+The approvals in the historical sections apply only to those releases.
+The compact preview has no publication approval.
+
+- Start from the public main ancestry. Check the exact staged tree and new
+  history for private material. Keep the published alpha2 catalog intact.
+- Use the pinned driver source revision in `scripts/desktop_driver.py` and
+  verify the original package digest in `tools/control_center/desktop_plan.py`.
+  Include those matching driver sources with the application sources.
+- Rebuild from the approved snapshot with the [compact policy](COMPACT_UPDATES.md).
+  The previous local alpha17 binary and source bundle include the old catalog.
+  Exclude local launchers, private build paths, test logs and signing material.
+- Recheck the new application, component licenses, corresponding sources,
+  clean-system setup and boot behavior. Generate checksums for release files only.
+- Review and approve the initial download and the separate update feed before
+  signing or publishing. Keep earlier release assets immutable.
+
+## Historical app publication records
+
 # Current AppImage publication check — 21 October 2026
 
 The maintainer authorizes the completed Control Center app and source/metadata

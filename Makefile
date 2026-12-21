@@ -8,6 +8,13 @@ test: test-licensing test-public-readme test-parser test-sensor test-imu-diagnos
 # Optional desktop UI: isolated demo or unprivileged local metadata (no actions).
 .PHONY: test-control-center test-control-center-ui test-control-center-package test-control-center-auth control-center-demo control-center-status control-center-rehearsal control-center-calibration
 test-control-center:
+	$(PYTHON) -B tests/test_desktop_plan.py
+	$(PYTHON) -B tests/test_desktop_haptics.py
+	$(PYTHON) -B tests/test_desktop_runtime.py
+	$(PYTHON) -B tests/test_desktop_receiver.py
+	$(PYTHON) -B tests/test_desktop_packages.py
+	$(PYTHON) -B tests/test_desktop_inputs.py
+	$(PYTHON) -B tests/test_desktop_tmr.py
 	$(PYTHON) -B tests/test_control_center.py
 	$(PYTHON) -B tests/test_control_center_calibration.py
 	$(PYTHON) -B tests/test_calibration_controller.py
@@ -39,6 +46,9 @@ test-control-center-auth:
 	$(PYTHON) -B tests/test_control_center_authorization.py
 
 test-control-center-ui:
+	$(PYTHON) -B tests/test_desktop_ui.py
+	$(PYTHON) -B tests/test_compact_qml.py
+	$(PYTHON) -B tests/test_compact.py
 	$(PYTHON) -B tests/test_control_center_ui.py
 	$(PYTHON) -B tests/test_control_center_calibration_ui.py
 	$(PYTHON) -B tests/test_tmr_gui_ui.py
@@ -98,6 +108,7 @@ test-alpha:
 	$(PYTHON) -B tests/test_input_publication.py
 	$(PYTHON) -B tests/test_kernel_toolchain.py
 	$(PYTHON) -B tests/test_service_manager.py
+	$(PYTHON) -B tests/test_upgrade_handoff.py
 	$(PYTHON) -B tests/test_manager_reconnect.py
 	$(PYTHON) -B tests/test_service_client.py
 	$(PYTHON) -B tests/test_service_haptics.py
@@ -127,6 +138,7 @@ steam-source:
 test-startup:
 	$(PYTHON) -B tests/run_startup_test.py
 	$(PYTHON) -B tests/check_kernel_startup.py
+	$(PYTHON) -B tests/check_service_pm.py
 	$(PYTHON) -B tests/check_kernel_claim.py
 	$(PYTHON) -B tests/check_kernel_ff_lifetime.py
 
@@ -144,7 +156,7 @@ test-hardware-helper:
 kernel:
 	$(PYTHON) -B scripts/build_kernel.py
 
-kernel-analyze: kernel
+kernel-analyze:
 	$(PYTHON) -B scripts/analyze_kernel.py
 
 tools:

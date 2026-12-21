@@ -11,7 +11,13 @@ and read its upgrade notes and hardware scope. Under **Assets**, download the ex
 the `SHA256SUMS` from the same release. After [checking the target system](#1-check-the-target-system),
 go to [package verification and installation](#3-review-and-install-the-package-with-the-service-inactive).
 [Section 2](#2-build-without-installing) is for building your own package from source.
-For the graphical Garuda installer and its requirements, see [Control Center](CONTROL_CENTER_DISTRIBUTION.md).
+
+**Public downloads.** [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5)
+contains driver `-20.1` for manual installation. The alpha2 online installer
+from PRE-ALPHA.4 depends on an expired package list. Use the directions
+below for the published driver. The [compact preview](DESKTOP_SETUP.md) for
+CachyOS and Garuda has its own setup and [update path](COMPACT_UPDATES.md).
+Follow one installation method at a time.
 
 The receiver-wait lifecycle passed one scoped CachyOS insertion and late-power-on test.
 See the [functional audit](FUNCTIONAL_INTEGRATION_AUDIT.md) and the selected release's notes
@@ -71,7 +77,7 @@ computed hash checks recorded bytes; it does not authenticate an untrusted downl
 <a id="3-review-and-install-the-package-with-the-service-inactive"></a>
 ## 3. Review and install the package
 
-**Local revision 24** includes a first-install activation hook. On a live
+**Local revisions 24 and 25** include a first-install activation hook. On a live
 desktop it verifies the DKMS build, enables the service for boot and starts
 it. A first installation can immediately take control of the receiver. Close
 games before confirming. Updates preserve the existing guarded handoff.
@@ -122,7 +128,7 @@ systemctl is-enabled gamesir-native.service
 
 The version from `pacman -Q` must match the full archive version reviewed above. Require DKMS
 `installed` for the intended kernel. Expect active and enabled on a successful
-live first installation of local revision 24. A masked unit stays masked.
+live first installation of local revision 24 or 25. A masked unit stays masked.
 For the public PRE-ALPHA.5 package, expect inactive and disabled before
 manual activation. Inspect any errors before continuing.
 
@@ -144,7 +150,7 @@ module cannot satisfy the new manager's contract. No automatic reload is supplie
 
 Skip enablement when the service is already running and enabled. Close
 the AppImage before manual service work. Never start a new manager against
-an incompatible module. Revision 24 also requires matching `return_xpad_100a`
+an incompatible module. Revisions 24 and 25 also require matching `return_xpad_100a`
 and `return_xpad_105e` attributes. Reboot if the old module is still loaded.
 
 ```sh

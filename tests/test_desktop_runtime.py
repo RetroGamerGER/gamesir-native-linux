@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Desktop runtime checks against temporary trees, in-memory peers and fake units."""
+import hashlib
+import json
+from pathlib import Path
+import stat
+import struct
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools/control_center'))
+import desktop_runtime as rt
+from artifacts import BackendError
+
+KERNEL = '7.3.8-1-cachyos'
+VERSION = '0.1.0.alpha3-25'
+BASE = '0.1.0.alpha3'
+SOURCE = '8AF4202815708402A51EAB3'
+SERVICE = ROOT / 'packaging/systemd' / rt.UNIT
+BOOT = 'cdfc0395-e459-4284-a06a-aaef1db80b0b'
+
+
+class RuntimeTests(unittest.TestCase):
+    def setUp(self):
+        tree = tempfile.TemporaryDirectory()
+        self.addCleanup(tree.cleanup)
+        self.root = Path(tree.name)
+        for name in ('VENDOR', 'USB', 'DRIVER', 'MODULE', 'STATE', 'SOCKET', 'BOOT_ID'):
+            self.stub(rt, name, self.root / str(getattr(rt, name)).lstrip('/'))
+        rt.USB.mkdir(parents=True)
+        self.write(rt.BOOT_ID, BOOT)
+        self.uid = 1000
+        self.release = KERNEL
+        self.status = ''
+        self.info = {'srcversion': SOURCE, 'version': BASE, 'vermagic': KERNEL + ' SMP'}
+        self.reply = dict(ok=True, paused=False, devices={})
+        self.received = []
+        self.changes = []
+        self.steps = []
+        self.fields = dict(LoadState='not-found', ActiveState='inactive', SubState='dead',
+                           MainPID='0', ControlPID='0', UnitFileState='', FragmentPath='',
+                           DropInPaths='', NeedDaemonReload='no')
+        self.stub(rt.os, 'uname', lambda: SimpleNamespace(machine='x86_64', release=self.release))
+        self.stub(rt.os, 'geteuid', lambda: self.uid)
+        self.stub(rt.subprocess, 'run', Mock(side_effect=AssertionError('unexpected process')))
+        self.stub(rt.socket, 'socket', Mock(side_effect=AssertionError('unexpected socket')))
+        self.stub(rt, 'protected', self.protected)
+        self.stub(rt, '_signature_enforced', lambda: False)
+        self.stub(rt, '_change', self.change)
+        self.stub(rt, '_manager', self.manager)
+        self.stub(rt, '_live', lambda: self.assertEqual(self.uid, 0))
+        self.stub(rt, 'command', self.command)
+
+    def stub(self, obj, key, value):
+        replaced = patch.object(obj, key, value)
+        replaced.start()
+        self.addCleanup(replaced.stop)
+
+    def protected(self, path, **kwargs):
+        self.assertTrue(path.is_relative_to(self.root) or path == Path('/usr/src/gamesir-native-' + BASE + '/dkms.conf'))
+        return path
+
+    def write(self, path, value):
+        self.assertTrue(path.is_relative_to(self.root))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value)
+
+    def save(self, paused=False, leases=None, **extra):
+        state = dict(paused=paused, leases=leases or {}, recent_failures=[], attempted=['previous'],
+                     budgets={'1-2': [15.0]}, boot_id=BOOT)
+        state.update(extra)
+        self.write(rt.STATE, json.dumps(state))
+        rt.STATE.parent.chmod(0o700)
+        rt.STATE.chmod(0o600)
+        return state
+
+    def command(self, args, **kwargs):
+        if args[0] == rt.SYSTEMCTL:
+            self.assertIn('show', args)
+            self.assertEqual(args[-1], rt.UNIT)
+            return '\n'.join(k + '=' + v for k, v in self.fields.items())
+        if args[0] == rt.DKMS:
+            self.assertEqual(args, [rt.DKMS, 'status', '-m', 'gamesir-native'])
+            return self.status
+        self.assertEqual(args, [rt.MODINFO, '-k', self.release, '-F', args[4], 'gs_native'])
+        return self.info[args[4]]
+
+    def change(self, args, timeout, failure):
+        self.assertEqual(self.uid, 0)
+        self.changes.append(args)
+        if args[0] == rt.DKMS:
+            self.assertEqual(args, [rt.DKMS, 'install', '-m', 'gamesir-native', '-v', BASE,
+                                    '-k', self.release, '-a', 'x86_64'])
+            self.build()
+        elif args == [rt.SYSTEMCTL, '--system', 'enable', rt.UNIT]:
+            self.fields['UnitFileState'] = 'enabled'
+        elif args == [rt.SYSTEMCTL, '--system', 'start', rt.UNIT]:
+            self.start()
+        else:
+            self.fail(f'unexpected action {args}')
+
+    def manager(self, pid, request='status'):
+        self.assertEqual((self.uid, pid), (0, 77))
+        self.received.append(request)
+        if request == 'resume':
+            self.reply['paused'] = False
+        elif request == 'release':
+            self.reply.update(paused=True, returned=True)
+        return dict(self.reply)
+
+    def package(self):
+        self.write(rt.VENDOR, SERVICE.read_text())
+        self.fields.update(LoadState='loaded', FragmentPath=str(rt.VENDOR), UnitFileState='disabled')
+
+    def build(self):
+        self.status = f'gamesir-native/{BASE}, {self.release}, x86_64: installed'
+
+    def start(self):
+        self.fields.update(ActiveState='active', SubState='running', MainPID='77')
+        self.write(rt.MODULE / 'version', BASE)
+        self.write(rt.MODULE / 'srcversion', SOURCE)
+        for name in ('bootstrap_mode', 'persistent_mode', 'enable_output', 'experimental_tmr'):
+            self.write(rt.MODULE / 'parameters' / name, 'Y')
+        for pid in rt.PIDS:
+            self.write(rt.DRIVER / ('acquire_' + pid), '')
+
+    def running(self):
+        self.package()
+        self.build()
+        self.start()
+        self.fields['UnitFileState'] = 'enabled'
+
+    def receiver(self, pid='109c', live=True, gamepad=True):
+        port = rt.USB / '1-2.3'
+        self.write(port / 'idVendor', '3537')
+        self.write(port / 'idProduct', pid)
+        interface = port / '1-2.3:1.0'
+        interface.mkdir(exist_ok=True)
+        if not (interface / 'driver').is_symlink():
+            (interface / 'driver').symlink_to(rt.DRIVER)
+        if gamepad:
+            self.write(interface / 'input/input7/name', 'GameSir G7 Pro')
+            (interface / 'input/input7/event9').mkdir(exist_ok=True)
+        self.write(interface / 'power_supply/gsnative-battery-1-2.3:1.0/online', '1' if live else '0')
+        return interface
+
+    def inspect(self):
+        return rt.inspect_runtime(self.release, VERSION)
+
+    def finish(self, action='install', paused=None, replaced=True):
+        self.uid = 0
+        return rt.finish_change(action, self.release, VERSION, self.steps.append,
+                                prior_paused=paused, replaced=replaced)
+
+    def test_pinned_unit_matches_source(self):
+        self.assertEqual(hashlib.sha256(SERVICE.read_bytes()).hexdigest(), rt.UNIT_SHA256)
+
+    def test_fresh_no_service_and_nothing_to_activate_without_confirmation(self):
+        self.assertEqual(self.inspect()['state'], 'missing')
+        self.assertIs(self.inspect()['unit'], False)
+        self.assertFalse(self.changes or self.received)
+        with self.assertRaises(BackendError):
+            rt.finish_change('install', KERNEL, VERSION, self.steps.append, prior_paused=None, replaced=True)
+        self.assertFalse(self.changes or self.received)
+
+    def test_install_checks_manager_on_both_kernel_flavors(self):
+        for kernel in ('7.3.9-2-cachyos', '7.2.11-1-garuda'):
+            with self.subTest(kernel=kernel), patch.object(rt, 'MODULE', self.root / kernel):
+                self.release = kernel
+                self.info['vermagic'] = kernel + ' SMP'
+                self.package()
+                self.build()
+                self.fields.update(ActiveState='inactive', SubState='dead', MainPID='0')
+                self.changes.clear()
+                self.received.clear()
+                self.assertEqual(self.finish()['state'], 'missing')
+                self.assertEqual([a[2] for a in self.changes], ['start', 'enable'])
+                self.assertEqual(self.received, ['status', 'status'])
+                self.assertEqual(self.steps[-1], 'verifying')
+
+    def test_uid_pause_and_usb_do_not_change_service_approval_token(self):
+        self.running()
+        public = self.inspect()
+        self.assertTrue(public['unit'])
+        self.uid = 0
+        self.receiver()
+        self.save(paused=True)
+        self.reply['paused'] = True
+        self.assertEqual(self.inspect()['token'], public['token'])
+        self.assertFalse(self.received or self.changes)
+        self.fields.update(UnitFileState='disabled')
+        self.assertNotEqual(self.inspect()['token'], public['token'])
+
+    def test_only_live_native_data_and_published_gamepad_count_as_ready(self):
+        self.running()
+        token = self.inspect()['token']
+        self.assertEqual(self.inspect()['state'], 'missing')
+        self.receiver(pid='100a', gamepad=False)
+        self.assertEqual(self.inspect()['state'], 'waiting')
+        self.receiver(gamepad=False)
+        self.assertNotEqual(self.inspect()['state'], 'ready')
+        self.receiver(live=False)
+        self.assertNotEqual(self.inspect()['state'], 'ready')
+        interface = self.receiver()
+        self.assertEqual(self.inspect()['state'], 'ready')
+        self.assertEqual(self.inspect()['token'], token)
+        self.assertFalse(self.received or self.changes)
+        self.receiver(pid='105e')
+        self.assertEqual(self.inspect()['state'], 'ready')
+        (interface / 'driver').unlink()
+        self.assertNotEqual(self.inspect()['state'], 'ready')
+
+    def test_postcheck_requires_matching_cached_manager_binding(self):
+        self.running()
+        self.receiver()
+        self.assertNotEqual(self.finish('repair', replaced=False)['state'], 'ready')
+        self.reply['devices']['1-2.3'] = dict(phase='active', present=True, observed_pid='109c',
+                                             observed_driver='gs_native')
+        self.assertEqual(self.finish('repair', replaced=False)['state'], 'ready')
+        self.reply['devices']['1-2.3']['phase'] = 'blocked'
+        self.assertNotEqual(self.finish('repair', replaced=False)['state'], 'ready')
+
+    def test_verified_first_install_hook_is_not_a_stale_upgrade(self):
+        self.running()
+        self.assertEqual(self.finish('install')['state'], 'missing')
+        self.assertFalse(self.changes)
+        self.assertEqual(self.received, ['status', 'status'])
+        self.received.clear()
+        self.assertEqual(self.finish('repair', replaced=True)['state'], 'restart')
+        self.assertFalse(self.changes or self.received)
+        self.write(rt.MODULE / 'srcversion', 'stale')
+        self.assertEqual(self.finish('install')['state'], 'restart')
+        self.assertFalse(self.changes or self.received)
+
+    def test_previous_module_must_still_match_when_authorizing(self):
+        self.running()
+        self.assertEqual(rt.upgrade_source(self.release, '0.1.0.alpha3-24'), SOURCE)
+        self.write(rt.MODULE / 'srcversion', 'other')
+        with self.assertRaisesRegex(BackendError, 'host_changed'):
+            rt.upgrade_source(self.release, '0.1.0.alpha3-24')
+        self.assertFalse(self.changes or self.received)
+
+    def test_unchanged_build_after_update_cannot_start(self):
+        self.package()
+        self.build()
+        self.uid = 0
+        with self.assertRaisesRegex(BackendError, 'verification_failed'):
+            rt.finish_change('repair', self.release, VERSION, self.steps.append,
+                             prior_paused=False, replaced=True, previous_source=SOURCE)
+        self.assertFalse(self.changes or self.received)
+        result = rt.finish_change('repair', self.release, VERSION, self.steps.append,
+                                  prior_paused=False, replaced=True, previous_source='old')
+        self.assertEqual(result['state'], 'missing')
+
+    def test_restart_after_upgrade_still_requires_a_new_on_disk_build(self):
+        self.running()
+        self.uid = 0
+        with self.assertRaisesRegex(BackendError, 'verification_failed'):
+            rt.finish_change('repair', self.release, VERSION, self.steps.append,
+                             prior_paused=False, replaced=True, previous_source=SOURCE)
+        result = rt.finish_change('repair', self.release, VERSION, self.steps.append,
+                                  prior_paused=False, replaced=True, previous_source='old')
+        self.assertEqual(result['state'], 'restart')
+        self.assertFalse(self.changes or self.received)
+
+    def test_stale_loaded_module_never_forces_reload(self):
+        self.running()
+        self.write(rt.MODULE / 'srcversion', 'STALE')
+        self.assertEqual(self.inspect()['state'], 'restart')
+        self.assertEqual(self.finish('repair', replaced=False)['state'], 'restart')
+        self.assertFalse(self.changes or self.received)
+
+    def test_preexisting_module_on_fresh_install_is_blocked(self):
+        rt.MODULE.mkdir(parents=True)
+        self.assertEqual(self.inspect()['state'], 'blocked')
+        self.uid = 0
+        with self.assertRaisesRegex(BackendError, 'runtime_conflict'):
+            rt.pre_change('install', '')
+        self.assertFalse(self.changes or self.received)
+
+    def test_inactive_repair_no_reinstall_and_no_unnecessary_start(self):
+        self.package()
+        self.build()
+        self.assertEqual(self.inspect()['state'], 'repair')
+        self.finish('repair', replaced=False)
+        self.assertEqual([a[2] for a in self.changes], ['start', 'enable'])
+        self.changes.clear()
+        self.finish('repair', replaced=False)
+        self.assertFalse(self.changes)
+
+    def test_missing_current_build_uses_exact_kernel_then_verifies_again(self):
+        self.package()
+        self.status = f'gamesir-native/{BASE}, other-kernel, x86_64: installed'
+        self.finish('repair', replaced=False)
+        self.assertEqual(self.steps, ['building', 'activating', 'verifying'])
+        self.assertEqual(self.changes[0][0], rt.DKMS)
+
+    def test_wrong_version_vermagic_or_dkms_entry_never_start_service(self):
+        self.package()
+        self.build()
+        for code, value in (('version', 'wrong'), ('vermagic', 'other-kernel SMP')):
+            with self.subTest(code=code), patch.dict(self.info, {code: value}):
+                with self.assertRaisesRegex(BackendError, 'verification_failed'):
+                    self.finish()
+        self.assertFalse(any(c[0] == rt.SYSTEMCTL for c in self.changes))
+
+    def test_preflight_observes_and_preserves_existing_pause(self):
+        self.running()
+        self.uid = 0
+        self.reply['paused'] = True
+        self.save(paused=True)
+        before = rt.pre_change('repair', VERSION)
+        self.assertIs(before, True)
+        result = self.finish('repair', paused=before, replaced=False)
+        self.assertEqual(result['state'], 'paused')
+        self.assertNotIn('resume', self.received)
+
+    def test_preloaded_module_needs_normal_reboot_for_opt_in(self):
+        self.running()
+        self.write(rt.MODULE / 'parameters' / 'experimental_tmr', 'N')
+        self.assertEqual(self.finish('repair', replaced=False)['state'], 'restart')
+        self.assertEqual(self.changes, [])
+        self.assertNotIn('resume', self.received)
+
+    def test_fresh_load_with_disabled_option_never_reports_success(self):
+        self.package()
+        self.build()
+        start = self.start
+        def custom_config():
+            start()
+            self.write(rt.MODULE / 'parameters' / 'experimental_tmr', 'N')
+        self.start = custom_config
+        with self.assertRaisesRegex(BackendError, 'runtime_conflict'):
+            self.finish()
+
+    def request(self, action):
+        self.uid = 0
+        paused = rt.pre_change(action, VERSION)
+        return rt.manager_change(action, KERNEL, VERSION, self.steps.append, prior_paused=paused)['state']
+
+    def test_pause_resume_idempotent_and_integrations_preserve_pause(self):
+        self.running()
+        self.assertEqual(self.request('pause'), 'paused')
+        self.assertEqual(self.request('pause'), 'paused')
+        for action in rt.INTEGRATIONS:
+            self.assertEqual(self.request(action), 'paused')
+        self.assertEqual(self.received.count('release'), 1)
+        self.assertNotIn('resume', self.received)
+        self.assertEqual(self.request('resume'), 'missing')
+        self.assertEqual(self.request('resume'), 'missing')
+        self.assertEqual(self.received.count('resume'), 1)
+        self.assertFalse(self.changes)
+
+    def test_pause_blocks_busy_calibration_and_unverified_return(self):
+        self.running()
+        self.reply['tmr'] = {'busy_ports': ['1-2']}
+        with self.assertRaisesRegex(BackendError, 'runtime_conflict'):
+            self.request('pause')
+        self.assertNotIn('release', self.received)
+        self.reply.update(paused=True, returned=False, tmr={'busy_ports': []})
+        with patch.object(rt.time, 'monotonic', side_effect=[0, 61]):
+            with self.assertRaisesRegex(BackendError, 'activation_failed'):
+                self.request('pause')
+        self.assertNotIn('resume', self.received)
+
+    def test_no_accidental_resume_after_reinstall_or_inactive_service(self):
+        self.package()
+        self.build()
+        self.uid = 0
+        self.save(paused=True)
+        self.assertIs(rt.pre_change('repair', VERSION), True)
+        self.reply['paused'] = True
+        self.assertEqual(self.finish(paused=True)['state'], 'paused')
+        self.assertEqual(self.finish('repair', paused=None, replaced=False)['state'], 'paused')
+        self.assertNotIn('resume', self.received)
+
+    def test_only_repair_of_previously_running_unpaused_service_restores_control(self):
+        self.running()
+        self.uid = 0
+        before = rt.pre_change('repair', VERSION)
+        self.assertIs(before, False)
+        self.save(paused=True)
+        self.reply['paused'] = True
+        self.fields.update(ActiveState='inactive', SubState='dead', MainPID='0')
+        previous = rt.MODULE
+        with patch.object(rt, 'MODULE', previous.with_name('reloaded')):
+            self.assertEqual(self.finish('repair', paused=before)['state'], 'missing')
+        self.assertEqual(self.received.count('resume'), 1)
+
+    def test_unresolved_state_blocks_automatic_return(self):
+        self.package()
+        self.build()
+        self.save(paused=True, leases={'port': {}})
+        self.reply['paused'] = True
+        with self.assertRaisesRegex(BackendError, 'runtime_conflict'):
+            self.finish('repair', paused=False)
+        self.assertNotIn('resume', self.received)
+
+    def test_unit_override_mask_tampering_or_duplicate_evidence_blocks_changes(self):
+        self.package()
+        for key, value in (('LoadState', 'masked'), ('FragmentPath', '/other'),
+                           ('DropInPaths', '/local'), ('NeedDaemonReload', 'yes'),
+                           ('ControlPID', '55'), ('UnitFileState', 'static')):
+            with self.subTest(key=key), patch.dict(self.fields, {key: value}):
+                self.assertEqual(self.inspect()['state'], 'blocked')
+                with self.assertRaisesRegex(BackendError, 'runtime_conflict'):
+                    self.finish()
+        self.write(rt.VENDOR, 'changed')
+        self.assertEqual(self.inspect()['state'], 'blocked')
+        self.assertFalse(self.changes)
+
+    def test_no_success_when_manager_unreachable_or_persistent_enable_fails(self):
+        self.package()
+        self.build()
+        with patch.object(rt, '_manager', side_effect=TimeoutError()):
+            with self.assertRaisesRegex(BackendError, 'activation_failed'):
+                self.finish()
+        self.assertEqual(self.fields['UnitFileState'], 'disabled')
+        with patch.object(rt, '_change', return_value=None):
+            with self.assertRaisesRegex(BackendError, 'verification_failed'):
+                self.finish('repair', replaced=False)
+
+    def test_verified_removal_and_remaining_module_or_failed_dkms(self):
+        removed = self.finish('remove')
+        self.assertEqual(removed['state'], 'missing')
+        self.assertIs(removed['unit'], False)
+        self.build()
+        with self.assertRaisesRegex(BackendError, 'removal_failed'):
+            self.finish('remove')
+        self.status = ''
+        rt.MODULE.mkdir(parents=True)
+        with self.assertRaisesRegex(BackendError, 'removal_failed'):
+            self.finish('remove')
+        self.assertFalse(self.changes or self.received)
+
+    def test_remove_preserves_session_preferences_on_reinstall(self):
+        self.uid = 0
+        for paused in (False, True):
+            with self.subTest(paused=paused):
+                initial = self.save(paused=paused)
+                self.reply['paused'] = paused
+                with patch.dict(self.fields), patch.object(rt, 'MODULE', self.root / 'before'):
+                    self.running()
+                    before = rt.pre_change('remove', VERSION)
+                    self.assertIs(before, paused)
+                    self.save(paused=True)  # Existing package release hook.
+                rt.VENDOR.unlink()
+                self.status = ''
+                self.finish('remove', paused=before, replaced=False)
+                self.assertEqual(json.loads(rt.STATE.read_text()), initial)
+                self.assertEqual(stat.S_IMODE(rt.STATE.stat().st_mode), 0o600)
+                self.assertFalse(rt.STATE.with_name('state.new').exists())
+                self.assertIs(rt.pre_change('install', ''), True if paused else None)
+                self.assertNotIn('resume', self.received)
+
+    def test_never_clear_uncertain_pause_or_unverified_removal(self):
+        for extra in (dict(boot_id='older'), dict(unknown_field=True), dict(budgets=None)):
+            with self.subTest(extra=extra):
+                original = self.save(paused=True, **extra)
+                self.finish('remove', paused=False)
+                self.assertEqual(json.loads(rt.STATE.read_text()), original)
+        original = self.save(paused=True)
+        self.finish('remove', paused=None)
+        self.assertEqual(json.loads(rt.STATE.read_text()), original)
+        self.write(rt.STATE.with_name('state.new'), 'pending')
+        self.finish('remove', paused=False)
+        self.assertEqual(json.loads(rt.STATE.read_text()), original)
+        self.assertEqual(rt.STATE.with_name('state.new').read_text(), 'pending')
+        rt.STATE.with_name('state.new').unlink()
+        self.build()
+        with self.assertRaisesRegex(BackendError, 'removal_failed'):
+            self.finish('remove', paused=False)
+        self.assertEqual(json.loads(rt.STATE.read_text()), original)
+
+    def test_retained_leases_require_a_proven_previous_boot_and_remain_untouched(self):
+        for boot in ('invalid', BOOT):
+            original = self.save(paused=True, leases={'port': {}}, boot_id=boot)
+            with self.assertRaisesRegex(BackendError, 'removal_failed'):
+                self.finish('remove', paused=False)
+            self.assertEqual(json.loads(rt.STATE.read_text()), original)
+        self.write(rt.BOOT_ID, 'a' + BOOT[1:])
+        self.finish('remove', paused=False)
+        self.assertEqual(json.loads(rt.STATE.read_text()), original)
+
+
+class PrivateSocket(unittest.TestCase):
+    def exchange(self, reply, *, uid=0, pid=45, mode=0o600):
+        peer = Mock()
+        self.peer = peer
+        peer.getsockopt.return_value = struct.pack('3i', pid, uid, uid)
+        peer.recv.side_effect = [reply[:4], reply[4:]]
+        path = Mock()
+        path.lstat.return_value = SimpleNamespace(st_mode=stat.S_IFSOCK | mode, st_uid=0)
+        with patch.object(rt, 'SOCKET', path), patch.object(rt, 'protected'), \
+                patch.object(rt.socket, 'socket') as sock:
+            sock.return_value.__enter__.return_value = peer
+            return rt._manager(45)
+
+    def test_peer_checked_before_status_request(self):
+        for case in (dict(uid=1000), dict(pid=46), dict(mode=0o666)):
+            with self.subTest(case=case), self.assertRaises(BackendError):
+                self.exchange(b'', **case)
+            self.peer.sendall.assert_not_called()
+
+    def test_complete_status_required(self):
+        for data in (b'{}\n', b'{"ok":false}\n', b'{"ok":true,"paused":0,"devices":{}}\n',
+                     b'{}\n{}\n', b'1234'):
+            with self.subTest(data=data), self.assertRaises(BackendError):
+                self.exchange(data)
+        self.assertFalse(self.exchange(b'{"ok":true,"paused":false,"devices":{}}\n')['paused'])
+        self.peer.sendall.assert_called_once_with(b'status\n')
+
+
+if __name__ == '__main__':
+    unittest.main()

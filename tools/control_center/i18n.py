@@ -331,6 +331,11 @@ EN.update({
 })
 
 DE.update({
+    'matching_headers_required': 'Die Kernel-Header fehlen oder passen nicht zum laufenden Kernel. Installiere die passenden Header und wähle „Status aktualisieren“.',
+    'header_package_hint': 'Passendes Paket',
+    'package_retry': 'Wähle „Status aktualisieren“, um die Paketverwaltung erneut zu prüfen.',
+    'package_database_locked': 'Die Paketverwaltung ist belegt. Warte, bis sie fertig ist, und versuche es erneut.',
+    'release_catalog_expired': 'Der signierte Paketkatalog ist abgelaufen. Die Installation bleibt gesperrt. Wähle „Treiberupdates prüfen“, um nach einem neuen Katalog zu suchen.',
     'signed_updates_check': 'Treiberupdates prüfen',
     'signed_updates_cancel': 'Updateprüfung abbrechen',
     'signed_updates_checking': 'Signierte Paketfreigaben werden geprüft. Noch keine Installation.',
@@ -338,6 +343,11 @@ DE.update({
     'signed_updates_failed': 'Updateprüfung fehlgeschlagen. Keine Pakete geändert',
 })
 EN.update({
+    'matching_headers_required': 'Kernel headers are missing or do not match the running kernel. Install matching headers and select “Refresh status”.',
+    'header_package_hint': 'Matching package',
+    'package_retry': 'Select “Refresh status” to check the package manager again.',
+    'package_database_locked': 'The package manager is busy. Wait until it finishes and try again.',
+    'release_catalog_expired': 'The signed package catalog has expired. Installation stays disabled. Use “Check driver updates” to look for a new catalog.',
     'signed_updates_check': 'Check driver updates',
     'signed_updates_cancel': 'Cancel update check',
     'signed_updates_checking': 'Checking signed package approvals. No installation yet.',

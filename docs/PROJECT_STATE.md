@@ -1,4 +1,41 @@
+# Compact Control Center · 21 December 2026
+
+The public release is [PRE-ALPHA.5](RELEASE_PRE_ALPHA_5.md) with the
+manual `-20.1` driver. The last public app is alpha2. Its catalog expired.
+[Alpha18 source preview](COMPACT_UPDATES.md) separates the new public key
+from the legacy app and checks local versions only. It retains the
+checksum-pinned `-25` driver. There is no new release or signed catalog.
+
+## CachyOS hardware follow-up with alpha17
+
+The standard 2.4 GHz receiver stayed plugged in during the `-24` to `-25`
+upgrade. The prepared job ran on the next boot. Both preparation and boot
+used CachyOS 7.3.10-1. The installed package, loaded module and on-disk
+module matched. Powering on the controller restored the native `109c`
+connection. All 50 read-only samples returned both sticks, triggers and
+motion readings. The battery level was readable. These samples do not
+establish calibration accuracy or full-range physical movement.
+
+The change of kernel between approval and boot was exercised in isolated
+guests. The same applies to a later no-reboot handover from `-25` to a
+simulated successor. A clean Garuda hardware run remains outstanding.
+[Scope of the checks](RELEASE_AUDIT.md) · [Desktop setup](DESKTOP_SETUP.md)
+
+# Control Center alpha17 · 21 December 2026
+
+The alpha16 boot approval included the original kernel and full package
+inventory. It correctly stopped before writing files after the host moved
+from CachyOS 7.3.9-2 to 7.3.10-1, leaving revision 24 active. Alpha17 can
+refresh that transaction once after a compatible kernel upgrade. It retains
+the exact local revision 25 archive and requires a newly scheduled job.
+See [desktop setup](DESKTOP_SETUP.md) for the checks and recovery steps.
+
 # Local driver revision 25 · 21 December 2026
+
+Control Center alpha16 bundles revision 25 from 5b9ce70. Its desktop
+profile accepts the two verified local predecessors. Revision 25 repairs
+that replace the module use the new transfer path. See
+[desktop setup](DESKTOP_SETUP.md) for user steps and fallback behavior.
 
 The installed revision 25 guard can now prepare a connected 3537:109c
 receiver for a replacement driver on the same boot. It requires a verified

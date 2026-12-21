@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_service_manager import service, Fake, device
+from test_service_manager import service, Fake, device, exchange_control
 from tmr_native import NativeTmr, REQUEST, STATUS, GET, COMMAND, decode_status
 
 
@@ -90,6 +90,24 @@ class ManagerTmr(unittest.TestCase):
         self.host.open_tmr.assert_not_called()
         self.manager.entries[self.d.port].next_check = 100
         self.manager.tick()
+        self.host.open_tmr.assert_not_called()
+
+    def test_busy_target_does_not_hide_another_port(self):
+        other = device(port='3-1', pid='109c', driver='gs_native')
+        self.host.devices[other.port] = other
+        self.manager.entries[other.port] = service.Entry(other, 'active', kernel_tokens=[12, 23])
+        self.manager.observed[other.port] = other
+        self.host.block.add(self.d.port)
+        query = {'version': 1, 'tmr': 'list'}
+        self.assertEqual(self.manager.command(query)['targets'], [
+            {'port': other.port, 'pid': 0x109c, 'port_token': 12, 'instance_token': 23}])
+        for error in (service.Unsafe('Global scan unavailable'), OSError('Incomplete process scan')):
+            with patch.object(self.host, 'guard', side_effect=error):
+                with self.assertRaises(service.Unsafe):
+                    self.manager.command(query)
+        self.manager.scan_error = 'Incomplete enumeration'
+        with self.assertRaisesRegex(service.Unsafe, 'Incomplete device scan'):
+            self.manager.command(query)
         self.host.open_tmr.assert_not_called()
 
     def test_probe_has_no_command_and_preserves_normal_runtime(self):
@@ -328,17 +346,17 @@ class ManagerTmr(unittest.TestCase):
         conn = Mock()
         conn.getsockopt.return_value = struct.pack('3i', 111, 0, 0)
         conn.recv.side_effect = [data[:2], data[2:]]
-        service.serve_connection(conn, self.manager)
-        self.assertTrue(json.loads(conn.sendall.call_args.args[0])['ok'])
+        exchange_control(conn, self.manager, reads=2)
+        self.assertTrue(json.loads(bytes(conn.send.call_args.args[0]))['ok'])
         for data in (b'{"version":1}\n' + b'x' * 2048, b'{\n}\n', b'{"version": 1}\ntrailing'):
             conn.recv.side_effect = [data]
-            service.serve_connection(conn, self.manager)
-            self.assertFalse(json.loads(conn.sendall.call_args.args[0])['ok'])
+            exchange_control(conn, self.manager)
+            self.assertFalse(json.loads(bytes(conn.send.call_args.args[0]))['ok'])
 
     def test_unprivileged_peer_is_rejected_before_any_request_read(self):
         conn = Mock()
         conn.getsockopt.return_value = struct.pack('3i', 111, 1000, 1000)
-        service.serve_connection(conn, self.manager)
+        exchange_control(conn, self.manager)
         conn.recv.assert_not_called()
         self.host.open_tmr.assert_not_called()
 
@@ -346,9 +364,8 @@ class ManagerTmr(unittest.TestCase):
         conn = Mock()
         conn.getsockopt.return_value = struct.pack('3i', 111, 0, 0)
         conn.recv.return_value = b'{'
-        with patch.object(service.time, 'monotonic', side_effect=[1, 3]):
-            service.serve_connection(conn, self.manager)
-        self.assertFalse(json.loads(conn.sendall.call_args.args[0])['ok'])
+        exchange_control(conn, self.manager, expire=True)
+        self.assertFalse(json.loads(bytes(conn.send.call_args.args[0]))['ok'])
         conn.recv.assert_called_once()
         self.host.open_tmr.assert_not_called()
 
@@ -363,7 +380,7 @@ class NativeAbi(unittest.TestCase):
     def test_shared_c_policy_boundaries_and_packet_candidate(self):
         root = Path(__file__).resolve().parents[1]
         directory = root / 'build/tmr-policy'
-        directory.mkdir(exist_ok=True)
+        directory.mkdir(parents=True, exist_ok=True)
         source = directory / 'policy.c'
         source.write_text(r'''
 #include "gs_tmr.h"

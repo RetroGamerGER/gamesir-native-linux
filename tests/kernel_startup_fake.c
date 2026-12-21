@@ -59,6 +59,13 @@ struct mutex {
 	} while (0)
 #define mutex_lock(p) spin_lock(p)
 #define mutex_unlock(p) spin_unlock(p)
+static bool mutex_trylock(struct mutex *lock)
+{
+	if (lock->held)
+		return false;
+	mutex_lock(lock);
+	return true;
+}
 #define GFP_KERNEL 0
 #define GFP_ATOMIC 0
 #define GSN_USB_TIMEOUT_MS 250
@@ -87,6 +94,7 @@ struct kref {
 	int refs;
 };
 static void kref_init(struct kref *p) { p->refs = 1; }
+#define kref_read(p) ((p)->refs)
 static void kref_get(struct kref *p)
 {
 	assert(p->refs > 0);
@@ -309,9 +317,9 @@ static bool signal_pending(void *p);
 static bool capable(unsigned cap) { return admin; }
 static int usb_submit_urb(struct urb *, int);
 static int gsn_input_control(struct gsn_device *g,unsigned int cmd,void *user) { assert(!"Publication covered by gyro adapter harness");return -ENOTTY; }
-struct power_supply;
+struct power_supply { unsigned int changes; };
 /* Battery registration/reports have their own extracted-code harness. */
-static void power_supply_changed(struct power_supply *p) { (void)p; assert(!"No battery registered in this harness"); }
+static void power_supply_changed(struct power_supply *p) { p->changes++; }
 #include "kernel-startup-functions.h"
 
 static struct usb_device root, hub, replacement_hub, old_usb, new_usb, other_usb;
@@ -324,7 +332,7 @@ static unsigned tx_count, releases, attaches, neutrals, instance;
 static unsigned query_count, query_race;
 static int query_result;
 static u64 query_delay;
-static int fault_tx, attach_error, scenario, submit_error;
+static int fault_tx, fault_tx_status, attach_error, scenario, submit_error;
 static u64 probe_published;
 static bool short_tx, moved, appeared, no_imu, sent_imu, interrupted, found_foreign, all_data,
     direct_probe, direct_native;
@@ -464,7 +472,7 @@ static int usb_interrupt_msg(struct usb_device *d, unsigned ep, void *buf, int l
 	}
 	if ((int)tx_count == fault_tx) {
 		*actual = short_tx ? len - 1 : 0;
-		return short_tx ? 0 : -EPIPE;
+		return short_tx ? 0 : fault_tx_status;
 	}
 	return 0;
 }
@@ -576,7 +584,7 @@ static bool signal_pending(void *p)
 static void disconnect_fake(struct gsn_device *g)
 {
 	g->udev->state = USB_STATE_NOTATTACHED;
-	gsn_quiesce(g, GS_DISCONNECTED, -ENODEV);
+	gsn_quiesce(g, GS_DISCONNECTED, -ENODEV, false);
 	gsn_boot_detach(g);
 	free(g->input);
 	g->input = NULL;
@@ -592,6 +600,14 @@ static void msleep_interruptible(unsigned ms)
 	if (active && active->resuming && !no_imu) {
 		active->sample.sample_number++;
 		active->sample.host_monotonic_ns = clock_us * 1000;
+		if (active->battery) {
+			unsigned long flags;
+			struct gs_frame f = { .kind = GS_IMU, .battery = 75 };
+
+			spin_lock_irqsave(&active->report_lock, flags);
+			gsn_battery(active, &f);
+			spin_unlock_irqrestore(&active->report_lock, flags);
+		}
 	}
 	if (old_g && !old_g->stopping && old_g->service.queued && old_g->service.due <= clock_us) {
 		old_g->service.queued = false;
@@ -617,7 +633,7 @@ static void msleep_interruptible(unsigned ms)
 		if (removal_action == 3) {
 			/* A manual unbind is not a physical re-enumeration callback. */
 			old_usb.state = USB_STATE_CONFIGURED;
-			gsn_quiesce(old_g, GS_DISCONNECTED, -ENODEV);
+			gsn_quiesce(old_g, GS_DISCONNECTED, -ENODEV, false);
 			gsn_boot_detach(old_g);
 		}
 	}
@@ -719,6 +735,7 @@ static void setup(unsigned root_port, unsigned child_port, bool via_hub)
 	tx_count = releases = attaches = neutrals = instance = 0;
 	query_count = query_race = 0; query_result = 20; query_delay = 1000;
 	fault_tx = attach_error = scenario = submit_error = 0;
+	fault_tx_status = -EPIPE;
 	bootstrap_log[0] = '\0';
 	removal_marked_us = removal_delay_us = 0;
 	rx_fault_tx = rx_fault_status = removal_rx_error = 0;
@@ -810,6 +827,8 @@ static int run(unsigned flags)
 }
 static unsigned persistent_cases(void)
 {
+	const int stop_errors[] = {-EIO, -EREMOTEIO, -EPIPE, -ESHUTDOWN};
+	struct power_supply end_battery = {0};
 	unsigned cases = 0, count;
 	struct ff_effect effect = {.type = FF_RUMBLE,
 		.u.rumble = {.strong_magnitude = 65535, .weak_magnitude = 32768}};
@@ -855,15 +874,24 @@ static unsigned persistent_cases(void)
 	effect.u.rumble.strong_magnitude = 65535;
 	effect.u.rumble.weak_magnitude = 32768;
 	mutex_lock(&new_g->io_lock);
+	new_g->battery = &end_battery;
+	new_g->battery_seen = new_g->battery_announced = true;
+	new_g->battery_level = 80;
 	admin = false;
-	assert(gsn_end(new_g) == -EPERM);
+	assert(gsn_end(new_g) == -EPERM && !end_battery.changes && new_g->battery_announced);
 	admin = true;
 	assert(!gsn_end(new_g));
 	count = tx_count;
 	assert(!gsn_end(new_g) && tx_count == count); /* No endless stop retries. */
+	assert(end_battery.changes == 1 && new_g->battery_level == 80);
+	assert(!new_g->battery_announced && !new_g->battery_seen);
+	new_g->battery = NULL;
 	assert(new_g->stopping && new_g->rt.state == GS_QUIESCED);
 	assert(gsn_resume_session(new_g) == -EINVAL); /* END is not PM resume permission. */
 	mutex_unlock(&new_g->io_lock);
+	assert(!gsn_suspend(&new_intf, PMSG_SUSPEND));
+	assert(!gsn_resume(&new_intf));
+	assert(!new_g->pm_quiesced && !new_g->resume_ready);
 	assert(gsn_play_effect(new_g->input, NULL, &effect) == -ENODEV);
 	cleanup();
 	cases++;
@@ -884,25 +912,101 @@ static unsigned persistent_cases(void)
 	cleanup();
 	cases++;
 
-	for (int test = 0; test < 10; test++) {
+	/* A failed final motor STOP is not a clean PM pause, even if the
+	 * transport returned the same -ESHUTDOWN as the internal PM marker.
+	 */
+	for (unsigned int n = 0; n < ARRAY_SIZE(stop_errors); n++) {
+		struct gsn_info info;
+
+		setup(9, 2, true);
+		persistent_mode = true;
+		assert(!run(GSN_BOOT_ALLOW_XPAD_HANDOVER));
+		fd.private_data = &new_g->misc;
+		assert(!gsn_open(NULL, &fd));
+		count = tx_count;
+		fault_tx = tx_count + 1;
+		fault_tx_status = stop_errors[n];
+		short_tx = stop_errors[n] == -EREMOTEIO;
+		for (int cycle = 0; cycle < 2; cycle++) {
+			assert(!gsn_suspend(&new_intf, PMSG_SUSPEND));
+			assert(new_g->stop_sent && new_g->stop_error == stop_errors[n]);
+			assert(!gsn_resume(&new_intf));
+			assert(!new_g->pm_quiesced && !new_g->resume_ready);
+			assert(!gsn_ioctl(&fd, GSN_GET_INFO, (unsigned long)&info));
+			assert(info.state == GS_QUIESCED && info.last_error == stop_errors[n]);
+			assert(!info.output_enabled && !info.session_active);
+			assert(gsn_ioctl(&fd, GSN_RESUME, 0) == -EINVAL);
+			assert(tx_count == count + 1 && new_g->rt.owner);
+		}
+		assert(gsn_ioctl(&fd, GSN_END_SESSION, 0) == stop_errors[n]);
+		assert(!new_g->end_succeeded);
+		assert(tx_count == count + 1); /* Never retry the failed STOP. */
+		disconnect_fake(new_g);
+		assert(!gsn_ioctl(&fd, GSN_GET_INFO, (unsigned long)&info));
+		assert(info.state == GS_DISCONNECTED && info.last_error == -ENODEV);
+		assert(gsn_ioctl(&fd, GSN_RESUME, 0) == -ENODEV);
+		assert(tx_count == count + 1);
+		gsn_release(NULL, &fd);
+		new_g = NULL;
+		cleanup();
+		cases++;
+	}
+
+	for (int test = 0; test < 11; test++) {
+		struct gsn_info info;
+		struct power_supply battery = {0};
+
 		setup(9, 2, true);
 		persistent_mode = true;
 		assert(!run(GSN_BOOT_ALLOW_XPAD_HANDOVER));
 		mutex_lock(&new_g->io_lock);
 		assert(gsn_resume_session(new_g) == -EINVAL);
 		mutex_unlock(&new_g->io_lock);
+		new_g->battery = &battery;
+		new_g->battery_level = 77;
+		new_g->battery_seen = new_g->battery_announced = true;
 		assert(!gsn_suspend(&new_intf, PMSG_SUSPEND));
+		assert(!new_g->battery_seen && !new_g->battery_announced);
+		assert(battery.changes == 1 && new_g->battery_level == 77);
+		new_g->battery = NULL;
 		assert(new_g->pm_quiesced && !new_g->resume_ready && new_g->stopping);
 		assert(gsn_play_effect(new_g->input, NULL, &effect) == -ENODEV);
 		fd.private_data = &new_g->misc;
 		assert(!gsn_open(NULL, &fd)); /* Status/explicit resume remain accessible. */
+		assert(!gsn_ioctl(&fd, GSN_GET_INFO, (unsigned long)&info));
+		assert(info.state == GS_QUIESCED && !info.last_error &&
+		       info.output_enabled && !info.session_active);
+		assert(new_g->rt.error == -ESHUTDOWN); /* Internal stop reason preserved. */
 		mutex_lock(&new_g->io_lock);
 		assert(gsn_resume_session(new_g) == -EAGAIN);
 		mutex_unlock(&new_g->io_lock);
 		assert(!gsn_resume(&new_intf));
 		count = tx_count;
+		if (test == 10) {
+			/* A second sleep/wake precedes userspace's first resume. */
+			assert(!gsn_suspend(&new_intf, PMSG_SUSPEND));
+			assert(gsn_ioctl(&fd, GSN_RESUME, 0) == -EAGAIN);
+			assert(!gsn_resume(&new_intf));
+			assert(new_g->pm_quiesced && new_g->resume_ready && tx_count == count);
+			assert(!gsn_ioctl(&fd, GSN_GET_INFO, (unsigned long)&info));
+			assert(!info.last_error && info.output_enabled && !info.session_active);
+			new_g->rt.error = -EIO;
+			assert(!gsn_ioctl(&fd, GSN_GET_INFO, (unsigned long)&info));
+			assert(info.last_error == -EIO && !info.output_enabled);
+			assert(gsn_ioctl(&fd, GSN_RESUME, 0) == -EINVAL);
+			new_g->rt.error = -ESHUTDOWN;
+			new_g->rt.session_active = 1;
+			assert(!gsn_ioctl(&fd, GSN_GET_INFO, (unsigned long)&info));
+			assert(info.last_error == -ESHUTDOWN && !info.output_enabled);
+			assert(gsn_ioctl(&fd, GSN_RESUME, 0) == -EINVAL);
+			new_g->rt.session_active = 0;
+		}
 		if (test == 1) no_imu = true;
-		if (test == 2) fault_tx = tx_count + 2;
+		if (test == 2) {
+			/* A fresh battery report precedes the second OUT's failure. */
+			new_g->battery = &battery;
+			fault_tx = tx_count + 2;
+		}
 		if (test == 3) submit_error = -EIO;
 		if (test == 4) new_usb.descriptor.idProduct = 0x100a;
 		if (test == 5) new_alt.endpoint[0].desc.bEndpointAddress = 0x83;
@@ -923,9 +1027,14 @@ static unsigned persistent_cases(void)
 		}
 		mutex_lock(&new_g->io_lock);
 		int ret = gsn_resume_session(new_g);
-		assert((test == 0 || test == 8) ? ret == 0 : ret < 0);
+		assert((test == 0 || test == 8 || test == 10) ? ret == 0 : ret < 0);
 		assert(!new_g->pm_quiesced && !new_g->resume_ready && !new_g->resuming);
 		assert(gsn_resume_session(new_g) == -EINVAL); /* No duplicate initialization. */
+		if (test == 2) {
+			assert(battery.changes == 3 && new_g->battery_level == 75);
+			assert(!new_g->battery_seen && !new_g->battery_announced);
+			new_g->battery = NULL;
+		}
 		if (!ret) {
 			assert(new_g->rt.session_active && new_g->rt.persistent && !new_g->stopping);
 			assert(tx_count == count + 6 && new_g->sample.sample_number);
@@ -940,6 +1049,12 @@ static unsigned persistent_cases(void)
 			assert(!gsn_pre_reset(&new_intf));
 			assert(new_g->pm_quiesced && !new_g->resume_ready);
 			gsn_shutdown(&new_intf);
+			fd.private_data = &new_g->misc;
+			assert(!gsn_open(NULL, &fd));
+			assert(!gsn_ioctl(&fd, GSN_GET_INFO, (unsigned long)&info));
+			assert(info.last_error == -ESHUTDOWN && !info.output_enabled);
+			assert(gsn_ioctl(&fd, GSN_RESUME, 0) == -EINVAL);
+			gsn_release(NULL, &fd);
 		}
 		cleanup();
 		cases++;
@@ -1048,6 +1163,7 @@ static unsigned failed_boot_end_cases(void)
 		assert(!gsn_ioctl(&fd, GSN_END_SESSION, 0)); /* Idempotent; no transfer or retry. */
 		assert(!gsn_ioctl(&fd, GSN_GET_INFO, (unsigned long)&info));
 		assert(info.pid == 0x109c && info.state == GS_QUIESCED && !info.session_active);
+		assert(!info.last_error && !info.output_enabled);
 		assert(!gsn_ioctl(&fd, GSN_GET_BOOT_STATUS, (unsigned long)&after));
 		assert(!memcmp(&after, &new_status, sizeof(after))); /* Failure remains visible. */
 		assert(gsn_ioctl(&fd, GSN_RESUME, 0) == -EINVAL);
@@ -1127,6 +1243,55 @@ static unsigned failed_boot_end_cases(void)
 	gsn_release(NULL, &fd);
 	cleanup();
 	return cases + 1;
+}
+
+/* Exercise END and the final control-open barrier with the actual startup
+ * object, both after a transition and on an initially native 109c.
+ */
+static unsigned upgrade_cases(void)
+{
+	for (unsigned int n = 0; n < 4; n++) {
+		struct gsn_device *g;
+		struct gsn_boot_status status;
+		struct file control;
+		unsigned count;
+
+		if (n & 1)
+			setup_native(0x109c, true);
+		else
+			setup(4, 6, true);
+		persistent_mode = true;
+		receiver_wait = no_imu = n >= 2;
+		assert(!run(n & 1 ? 0 : GSN_BOOT_ALLOW_XPAD_HANDOVER));
+		g = n & 1 ? old_g : new_g;
+		assert(!gsn_boot_status(g, &status));
+		struct gsn_claim claim = {.intf = g->intf, .port_token = status.port_token,
+			.instance_token = status.instance_token};
+		if (g == old_g) {
+			control = old_fd;
+		} else {
+			control.private_data = &g->misc;
+			assert(!gsn_open(NULL, &control));
+		}
+		assert(!g->end_succeeded && !gsn_upgrade_prepare(&claim));
+		count = tx_count;
+		assert(!gsn_ioctl(&control, GSN_END_SESSION, 0));
+		assert(g->end_succeeded && !gsn_upgrade_prepare(&claim));
+		gsn_release(NULL, &control);
+		if (g != old_g) {
+			assert(!gsn_upgrade_prepare(&claim)); /* Retained old 100a FD. */
+			gsn_release(NULL, &old_fd);
+			old_g = NULL;
+		}
+		assert(gsn_upgrade_prepare(&claim) && !gsn_upgrade_prepare(&claim));
+		control.private_data = &g->misc;
+		assert(gsn_open(NULL, &control) == -ENODEV);
+		disconnect_fake(g);
+		assert(tx_count == count + (n < 2)); /* At most one final motor stop. */
+		assert(old_intf.refs == 1 && new_intf.refs == 1 && hub.refs == 1 && root.refs == 1);
+		old_g = new_g = NULL;
+	}
+	return 4;
 }
 
 static unsigned direct_native_cases(unsigned int pid)
@@ -1749,7 +1914,7 @@ static unsigned tmr_adapter_cases(void)
 					clock_us += 2000000;
 					assert(gsn_ioctl(&old_fd, GSN_TMR_COMMAND, (unsigned long)&q) == -ESTALE);
 				} else if (scenario_tmr == 5) {
-					gsn_quiesce(old_g, GS_QUIESCED, -ESHUTDOWN);
+					gsn_quiesce(old_g, GS_QUIESCED, -ESHUTDOWN, false);
 					assert(old_g->tmr.phase == 5 && !old_g->tmr.number);
 					assert(gsn_ioctl(&old_fd, GSN_TMR_COMMAND, (unsigned long)&q) == -ENODEV);
 				} else if (scenario_tmr == 6) {
@@ -1900,6 +2065,7 @@ int main(int argc, char **argv)
 	cleanup();
 	cases++;
 	cases += persistent_cases();
+	cases += upgrade_cases();
 	private_bridge_case();
 	cases++;
 	cases += failed_boot_end_cases();
@@ -1909,7 +2075,7 @@ int main(int argc, char **argv)
 	    "PASS: %u actual-kernel adapter scenarios; captured 15-TX bootstrap, arbitrary "
 	    "root/hub ports, handover permission/race, signal/disconnect/deadline/transfer "
 	    "failures, parallel reservation isolation, balanced refs, finite/persistent runtime, "
-	    "atomic bounded FF, explicit END, one-shot checked PM resume, "
+	    "atomic bounded FF, explicit END, failed suspend STOP, one-shot checked PM resume, "
 	    "one-shot captured 100a control-IN query and post-transfer gates, actual-ioctl failed-bootstrap attestation and local END, direct109c/experimental105e/PM/same-instance rejection, "
 	    "delayed USB removal/RX completion/resubmit ordering with strict final OUT/deadline/ownership gates, "
 	    "immutable first RX cause, narrow post-OUT9 EPIPE/EPROTO wait, logical RX retirement, READY and supervisor-signal fault races\n",

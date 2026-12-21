@@ -1,0 +1,17 @@
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 56 56">
+ <defs>
+ <radialGradient id="gs-rubber" cx=".35" cy=".2" r=".8">
+  <stop stop-color="#52585c"/><stop offset=".57" stop-color="#35393d"/><stop offset=".94" stop-color="#151a20"/><stop offset="1" stop-color="#0b1014"/>
+ </radialGradient>
+ <pattern id="gs-dots" width="3.5" height="3.5" patternUnits="userSpaceOnUse" patternTransform="rotate(22)">
+  <circle cx="1" cy="1" r=".77" fill="#060b11" opacity=".8"/><circle cx="1.25" cy="1.8" r=".6" fill="#c1cbd2" opacity=".23"/>
+ </pattern>
+ </defs>
+ <g transform="translate(28 29)">
+  <circle cy="-3.2" r="24" fill="url(#gs-rubber)" stroke="#0a0c0e" stroke-width="1.8"/>
+  <circle cy="-4" r="22.7" fill="none" stroke="#6b7176" stroke-width="2.4" stroke-dasharray="1.25 1.85"/>
+  <circle cy="-4" r="18.6" stroke="#55595d" stroke-width="1.2" fill="#23282b"/>
+  <circle cy="-4" r="16.5" fill="url(#gs-dots)"/>
+ </g>
+</svg>

@@ -1,0 +1,58 @@
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 360 228">
+ <defs>
+ <linearGradient id="gs-shell" x1=".15" y1="0" x2=".7" y2="1">
+  <stop stop-color="#60676c"/><stop offset=".18" stop-color="#3b4248"/><stop offset=".6" stop-color="#252b32"/><stop offset="1" stop-color="#101418"/>
+ </linearGradient>
+ <linearGradient id="gs-edge" x1="0" x2=".69" y1="0" y2="1">
+  <stop stop-color="#81888b"/><stop offset=".44" stop-color="#454a50"/><stop offset="1" stop-color="#171b20"/>
+ </linearGradient>
+ <radialGradient id="gs-rubber" cx=".35" cy=".2" r=".8">
+  <stop stop-color="#52585c"/><stop offset=".57" stop-color="#35393d"/><stop offset=".94" stop-color="#151a20"/><stop offset="1" stop-color="#0b1014"/>
+ </radialGradient>
+ <linearGradient id="gs-cap" x1=".4" y1="0" x2=".5" y2="1">
+  <stop stop-color="#747b80"/><stop offset=".1" stop-color="#343c41"/><stop offset=".82" stop-color="#15191e"/><stop offset="1" stop-color="#0c1015"/>
+ </linearGradient>
+ <pattern id="gs-dots" width="3.5" height="3.5" patternUnits="userSpaceOnUse" patternTransform="rotate(22)">
+  <circle cx="1" cy="1" r=".77" fill="#060b11" opacity=".8"/><circle cx="1.25" cy="1.8" r=".6" fill="#c1cbd2" opacity=".23"/>
+ </pattern>
+ <g id="gs-thumb">
+  <circle r="33" fill="#070a0d" stroke="#61696f" stroke-width="1.6"/><circle r="30" fill="#191f22" stroke="#f08e48" stroke-width="2.8"/>
+  <circle r="27.5" fill="#0c1116" stroke="#33373a"/>
+ </g>
+ <g id="gs-padhalf">
+  <path d="M54 31Q56 16 67 13L103 9Q119 9 124 23Z" fill="#191e24" stroke="#070a0d" stroke-width="2"/>
+  <path d="M57 28Q63 16 72 16L100 13Q115 12 117 20" fill="none" stroke="#75787e" stroke-width="2.5"/>
+  <path d="M75 26Q47 27 33 67L14 150C3 213 30 228 54 207L89 162Q99 150 111 149C98 133 65 134 63 94Z" fill="url(#gs-rubber)"/>
+  <path d="M76 28C50 46 58 79 82 106L104 148Q91 153 85 165L53 208Q39 217 27 213Q6 203 13 155L33 71Q44 35 76 28Z" fill="url(#gs-dots)" opacity=".86"/>
+ </g>
+ <g id="gs-facebutton"><circle r="12.7" fill="#080b0f" stroke="#697074" stroke-width=".8"/><circle cy="-1.6" r="11.1" fill="url(#gs-cap)" stroke="#090c10" stroke-width=".8"/></g>
+ </defs>
+  <path d="M180 31Q127 31 92 20Q49 12 30 73L11 156Q3 208 26 215Q45 221 58 207L90 165Q97 157 109 155L251 155Q263 157 270 165L302 207Q315 221 334 215Q357 208 349 156L330 73Q311 12 268 20Q233 31 180 31Z" fill="#10151b" stroke="#080f13" stroke-width="3"/>
+  <use xlink:href="#gs-padhalf"/><use xlink:href="#gs-padhalf" transform="translate(360 0) scale(-1 1)"/>
+  <path d="M180 30C129 30 120 18 87 18C53 18 37 42 39 74Q40 108 69 121L101 144Q112 151 126 151H234Q248 151 259 144L291 121Q320 108 321 74C323 42 307 18 273 18C240 18 231 30 180 30Z" fill="url(#gs-shell)" stroke="#13191e" stroke-width="2"/>
+  <path d="M45 51Q59 13 106 23Q180 42 254 23Q301 13 315 51" fill="none" stroke="#899092" stroke-width="1.6" opacity=".69"/>
+  <path d="M37 68Q30 105 59 123L76 136M323 68Q330 105 301 123L284 136" fill="none" stroke="#d57a40" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M121 26 146 48Q157 61 180 62Q203 61 214 48L239 26" fill="#262b31" stroke="#14191e" stroke-width="1.2"/>
+  <path d="M148 34Q180 38 212 34" fill="none" stroke="#6c7278" stroke-linecap="round"/>
+  <path d="M174 116h12m-16 7h20m-16 7h12" fill="none" stroke="#070a0e" stroke-dasharray="1 3" stroke-width="2.2" stroke-linecap="round"/>
+  <g transform="translate(86 70) scale(1.02)"><use xlink:href="#gs-thumb"/></g>
+  <g transform="translate(226 117) scale(.9)"><use xlink:href="#gs-thumb"/></g>
+  <g transform="translate(134 116) rotate(-5)">
+   <circle r="29" fill="#11161b" stroke="#535962" stroke-width="1.25"/>
+   <path d="M-9-24H9V-10H23V9H9V23H-9V9H-23V-10H-9Z" fill="url(#gs-edge)" stroke="#050a10" stroke-linejoin="round" stroke-width="3.5"/>
+   <path d="M-9-24H9L5-6H-5ZM-23-10V9L-6 5V-6ZM23-10V9L6 5V-6Z" fill="#71767b" opacity=".66"/>
+   <path d="M-4-17 0-21 4-17M-17-4-21 0-17 4M17-4 21 0 17 4M-4 17 0 21 4 17" stroke="#24282c" fill="none" stroke-width="1.7"/>
+  </g>
+  <g transform="translate(275 70)">
+   <use xlink:href="#gs-facebutton" y="-25"/><use xlink:href="#gs-facebutton" x="-25"/><use xlink:href="#gs-facebutton" x="25"/><use xlink:href="#gs-facebutton" y="25"/>
+   <g font-family="sans-serif" font-size="12.6" font-weight="700" text-anchor="middle" fill="#dde2e4">
+    <text y="-22">Y</text><text x="-25" y="3">X</text><text x="25" y="3">B</text><text y="28">A</text>
+   </g>
+  </g>
+  <circle cx="180" cy="78" r="14" fill="#101419" stroke="#676e72" stroke-width="1.3"/>
+  <path d="M187 72a9 9 0 1 0 1 11v-5h-9" fill="none" stroke="#ee9b56" stroke-width="3" stroke-linecap="round"/>
+  <g fill="#191e23" stroke="#51575c" stroke-width="1.2"><rect x="133" y="61" width="23" height="15" rx="7"/><rect x="204" y="61" width="23" height="15" rx="7"/><circle cx="180" cy="104" r="6.5"/></g>
+  <path d="M143 66h5v5h-5zM141 69v-5h5M212 66h7m-7 2.5h7m-7 2.5h7" fill="none" stroke="#abb1b5" stroke-width="1.25" stroke-linecap="round"/>
+  <circle cx="180" cy="104" r="2.3" fill="#aeb6bb"/><rect x="171" y="45" width="18" height="3.4" rx="1.7" fill="#cbffea"/>
+</svg>

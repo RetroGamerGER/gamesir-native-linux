@@ -1,0 +1,50 @@
+name: Installation, updates or removal
+description: Report a problem opening the AppImage, managing the driver or starting Linux after a change.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Du kannst auf Deutsch antworten.** This report will be public.
+        Leave out names, passwords, device serial numbers, file paths and raw logs.
+        Describe what you already saw. There is no need to retry a failed operation or reboot.
+  - type: dropdown
+    id: operation
+    attributes:
+      label: What were you trying to do?
+      options:
+        - Open the AppImage
+        - Install the driver
+        - Check for updates
+        - Update the driver
+        - Repair an installation
+        - Remove the driver
+        - Start Linux after a change
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: method
+    attributes:
+      label: How did you set up the driver?
+      options:
+        - Control Center (AppImage)
+        - Manual package installation
+        - Built from source
+        - Other or unsure
+  - type: input
+    id: system
+    attributes:
+      label: Which Linux distribution and desktop or gaming mode were you using?
+      placeholder: CachyOS with KDE Plasma
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Where did things go wrong?
+      description: Describe your last steps, what you expected and what happened instead. Summarize any message in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: changes
+    attributes:
+      label: What changed around that time?
+      description: If known, mention the app and driver versions, whether the USB receiver stayed plugged in, and any kernel update or restart.

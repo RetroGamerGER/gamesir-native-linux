@@ -40,8 +40,16 @@ struct gsn_device {
     u8 sequence;
     int lock, service, stop_error;
     bool stopping, output_used, stop_sent, boot_handoff;
+    bool battery_seen, battery_announced;
+    struct power_supply *battery;
     struct gsn_boot *boot;
 };
+
+static void power_supply_changed(struct power_supply *p)
+{
+    (void)p;
+    assert(0 && "no battery registered in the motor-only fixture");
+}
 
 static void gs_boot_abort(int *core, int error)
 {
@@ -166,6 +174,32 @@ int main(int argc, char **argv)
         finish(&g, names[motor]);
     }
 
+    setup(&g, GS_RT, 315000);
+    struct gsn_pulse lt = { .abi_version = 1, .motor = GS_LT, .percent = 25, .duration_ms = 10 };
+    assert(!gs_runtime_pulse(&g.rt, &lt, 1000));
+    assert(!gsn_flush_motors(&g) && usb_calls == 1);
+    assert(usb_bytes[0][6] == 25 && usb_bytes[0][7] == 100 && usb_bytes[0][10] == 1);
+    clock_reads = 0; clock_values[0] = clock_values[1] = 1010;
+    assert(!gsn_flush_motors(&g) && usb_calls == 2);
+    expect_motor(1, 2, GS_RT, 99);
+    finish(&g, "10-ms and 1000-ms motors share only the shortest wire lease");
+
+    setup(&g, GS_RT, 315000);
+    lt.duration_ms = 211;
+    assert(!gs_runtime_pulse(&g.rt, &lt, 1000));
+    assert(!gsn_flush_motors(&g) && usb_calls == 1 && usb_bytes[0][10] == 10);
+    clock_reads = 0; clock_values[0] = clock_values[1] = 1049;
+    assert(!gsn_flush_motors(&g) && usb_calls == 1);
+    clock_reads = 0; clock_values[0] = clock_values[1] = 1050;
+    assert(!gsn_flush_motors(&g) && usb_calls == 2 && usb_bytes[1][10] == 10);
+    assert(usb_bytes[1][6] == 25 && usb_bytes[1][7] == 100);
+    clock_reads = 0; clock_values[0] = clock_values[1] = 1200;
+    assert(!gsn_flush_motors(&g) && usb_calls == 3 && usb_bytes[2][10] == 2);
+    clock_reads = 0; clock_values[0] = clock_values[1] = 1211;
+    assert(!gsn_flush_motors(&g) && usb_calls == 4);
+    expect_motor(3, 4, GS_RT, 79);
+    finish(&g, "unchanged mixed motor levels refresh; delayed service honors absolute deadlines");
+
     setup(&g, 2, 315000);
     clock_values[0] = clock_values[1] = 1500;
     assert(gsn_flush_motors(&g) == 0 && usb_calls == 1);
@@ -284,7 +318,7 @@ def main():
     for pid in ("109c", "105e"):
         tested = subprocess.run([str(binary), pid], capture_output=True, text=True, check=True, timeout=20)
         lines = tested.stdout.splitlines()
-        assert len(lines) == 16 and all(line.startswith("PASS: ") for line in lines)
+        assert len(lines) == 18 and all(line.startswith("PASS: ") for line in lines)
         cases.extend(pid + ": " + line.removeprefix("PASS: ") for line in lines)
         logs += tested.stdout + tested.stderr
     report = {"passed": True, "hardware_access": False, "sanitizers": ["address", "undefined"],

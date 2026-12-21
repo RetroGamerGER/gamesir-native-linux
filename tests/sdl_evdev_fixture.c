@@ -25,12 +25,12 @@ static _Atomic unsigned opens[4], reads[4], requests[4], writes_blocked;
 /* Test-thread injection only, never a hardware device or event writer. */
 static int sensor_override;
 static int sensor_values[3];
-static int32_t sensor_tick = 16000;
-void gs_fixture_push_sensor(const int values[3], int32_t tick)
+void gs_fixture_push_sensor(const int values[3])
 {
-    if (!values || tick < 0) abort();
+    if (!values) abort();
+    /* Unchanged ABS values produce no evdev frame. */
+    if (sensor_override && !memcmp(sensor_values, values, sizeof(sensor_values))) return;
     memcpy(sensor_values, values, sizeof(sensor_values));
-    sensor_tick = tick;
     sensor_override = 1;
     for (unsigned fd = 0; fd < FD_LIMIT; fd++)
         if (kinds[fd] == 2) sent[fd] = 0;
@@ -176,7 +176,7 @@ int ioctl(int fd, unsigned long req, ...)
         switch (n - 0x20) {
         case 0:
             bit(arg, size, EV_SYN); bit(arg, size, EV_ABS);
-            bit(arg, size, k == 1 ? EV_KEY : EV_MSC);
+            if (k == 1) bit(arg, size, EV_KEY);
             break;
         case EV_KEY:
             if (k == 1) {
@@ -193,7 +193,6 @@ int ioctl(int fd, unsigned long req, ...)
             }
             if (k == 1) { bit(arg, size, ABS_HAT0X); bit(arg, size, ABS_HAT0Y); }
             break;
-        case EV_MSC: if (k == 2) bit(arg, size, MSC_TIMESTAMP); break;
         }
         return (int)size;
     }
@@ -233,7 +232,6 @@ ssize_t read(int fd, void *buf, size_t size)
         e[count++] = (struct input_event){.type = EV_ABS, .code = i, .value = raw(i)};
     }
     /* Omitted axes must not leave zero entries: those are SYN_REPORT events. */
-    e[count++] = (struct input_event){.type = EV_MSC, .code = MSC_TIMESTAMP, .value = sensor_tick};
     e[count++] = (struct input_event){.type = EV_SYN, .code = SYN_REPORT};
     struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
     for (unsigned i = 0; i < count; i++) {

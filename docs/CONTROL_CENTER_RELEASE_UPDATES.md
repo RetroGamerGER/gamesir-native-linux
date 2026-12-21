@@ -1,3 +1,11 @@
+# Legacy online installer · alpha2
+
+For the CachyOS and Garuda preview, see [compact updates](COMPACT_UPDATES.md).
+The public alpha2 catalog remains at revision 2 and is expired. A locally
+prepared revision 4 did not replace it. The procedures below describe the
+older channel and its maintenance history. They do not activate compact
+updates or authorize new signatures.
+
 # Signed driver updates without replacing the Control Center
 
 See [the distribution review](CONTROL_CENTER_DISTRIBUTION.md) for the
@@ -10,8 +18,8 @@ Revision 4 references the immutable public DKMS build `0.1.0.alpha3-20.1`
 from `c16610f`. It retains the component history through revision 3, allows
 upgrades from revisions 16 through 20, and includes the removal guards for
 20.1. The three optional archives remain unchanged. The release key and
-the Garuda target of alpha2 are unchanged. The local package recipe for
-20.2 has separate, unpublished code and is outside this catalog.
+the Garuda target of alpha2 are unchanged. The earlier local 20.2 recipe and the subsequent
+compact builds are outside this catalog.
 
 The signed window ends on 19 January 2027 at 07:32:13 UTC. Before publishing
 any feed, review the client and helper versions together. The original alpha2
@@ -22,10 +30,9 @@ catalog alone does not replace that helper or publish any files.
 
 PRE-ALPHA.4 catalog revision 2 expired on 21 November 2026 at 13:11:43 UTC.
 The published GUI rejects it for installations and updates. Renewals for the
-same reviewed packages require the original authorized Ed25519 signer. Once
-enabled on the default branch, the daily read-only workflow checks the
-signature and fails when seven days or less remain. Its notification
-depends on the repository's Actions settings.
+same reviewed packages require the original authorized Ed25519 signer. The offline maintenance command checks the
+signature and fails when seven days or less remain. This snapshot retains
+the archived feed, so an expiry failure is expected.
 
 From the source checkout on the signing workstation, check the current feed
 and prepare a new unsigned candidate close to the intended publication time:

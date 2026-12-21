@@ -170,15 +170,17 @@ class Inspection:
     owner: object
     request: object = None
     cancellation: object = field(default_factory=threading.Event)
+    refresh_current: bool = False
 
     def run(self):
         # No Qt mutation in the worker. Errors are codes, not raw process output.
         try:
             o = self.owner
-            bundle = o.loader(o.directory) if self.request is None else o.bundle
-            if self.request is None:
-                bundle = o.cached_bundle(bundle)
-            transport = o.transport_factory(bundle.pins) if self.request is None else o.transport
+            if self.request is None and not self.refresh_current:
+                bundle = o.cached_bundle(o.loader(o.directory))
+                transport = o.transport_factory(bundle.pins)
+            else:
+                bundle, transport = o.bundle, o.transport
             bundle.attest(transport.auditor)
             request = self.request or Request('install', ('core',))
             host = o.reader(request).collect()
@@ -248,9 +250,31 @@ class AppImageTransactions(ExecutionTransactions):
                 bundle = signed_bundle(bundle, data, now=self.wall_clock(), allow_expired=True)
         return bundle
 
+    def catalog_expired(self):
+        release = self.bundle.signed_release if self.bundle is not None else None
+        return release is not None and (release.expired or self.wall_clock() >= release.expires_at)
+
     def can_check_updates(self):
         return (self.bundle is not None and self.bundle.trust.release_policy is not None
-                and self.state == 'idle' and self.pending is None and not self.uncertain)
+                and self.transport is not None and self.state in ('idle', 'cancelled', 'done')
+                and self.pending is None and not self.uncertain)
+
+    def retry_inspection(self):
+        """Passive refresh after a failed read, never after possible changes."""
+        if self.pending is not None or self.uncertain:
+            return None
+        if self.state == 'blocked':
+            if self.error not in ('package_database_locked', 'package_database_changed',
+                                  'matching_headers_required', 'host_changed'):
+                return None
+        elif self.state != 'cancelled' or self.port.host is not None:
+            return None
+        self.state, self.error = 'loading', ''
+        if self.bundle is None or self.transport is None:
+            return self.initial_inspection()
+        # Keep the latest accepted revision even without an on-disk cache.
+        self.pending = Inspection(self, refresh_current=True)
+        return self.pending
 
     def begin_update_check(self):
         if not self.can_check_updates(): return None
@@ -321,7 +345,7 @@ class AppImageTransactions(ExecutionTransactions):
             approved = {(r.component, r.version) for r in self.bundle.trust.installed}
             return tuple(c for c, (name, _) in COMPONENTS.items() if (c, installed.get(name)) in approved)
         if self.bundle.trust.release_policy is not None and (
-                self.bundle.signed_release is None or self.bundle.signed_release.expired):
+                self.bundle.signed_release is None or self.catalog_expired()):
             return ()
         return installable(self.bundle.trust, self.port.host)
 

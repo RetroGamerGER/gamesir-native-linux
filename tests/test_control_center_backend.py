@@ -347,7 +347,7 @@ class Contracts(unittest.TestCase):
         self.assertEqual(result.state, 'simulated_success')
         self.assertEqual(port.hook_calls, 1)
         changes = [call for call in port.cleanup.calls if call[:2] != ('/usr/bin/systemctl', 'show')]
-        self.assertEqual(changes, [('/usr/bin/gamesir-native', 'release'),
+        self.assertEqual(changes, [('/usr/bin/gamesir-native', 'release-upgrade'),
                                    ('/usr/bin/systemctl', 'stop', 'gamesir-native.service'),
                                    ('/usr/bin/rmmod', 'gs_native')])
         self.assertEqual(len(port.cleanup.calls) - len(changes), 2)
@@ -531,7 +531,7 @@ class ExistingPackagingIntegration(unittest.TestCase):
             recipe = (ROOT / folder / ('arch/PKGBUILD.in' if component == 'core' else 'PKGBUILD.in')).read_text()
             cls.assert_recipe = re.search(r'^pkgname=(.+)$', recipe, re.M)[1]
             assert cls.assert_recipe == COMPONENTS[component][0]
-            version = (ROOT / folder / 'VERSION').read_text().strip() + '-' + re.search(r'^pkgrel=(\d+)$', recipe, re.M)[1]
+            version = (ROOT / folder / 'VERSION').read_text().strip() + '-' + re.search(r'^pkgrel=([0-9]+(?:\.[0-9]+)?)$', recipe, re.M)[1]
             dependencies = tuple(shlex.split(re.search(r'^depends=\((.*?)\)', recipe, re.M | re.S)[1]))
             metadata = (f'pkgname = {COMPONENTS[component][0]}\npkgver = {version}\n'
                         f'arch = {COMPONENTS[component][1]}\nlicense = GPL-2.0-only\n' +

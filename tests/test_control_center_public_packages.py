@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/control_center'))
 from artifacts import BackendError, COMPONENTS, PUBLIC_BINARIES
 from app_packages import load_bundle
-from package_catalog import CATALOG, parse_catalog
+from package_catalog import CATALOG, parse_catalog, verified_catalog_payload, verify_signed_catalog
+from package_execution import ExecutionTrust
 from package_client import FILES
 from release_download import parse_assets
 
@@ -24,6 +25,34 @@ class PublicPackagePins(unittest.TestCase):
         self.data = (REVIEW / 'REVIEWED_PACKAGES.json').read_bytes()
         self.trust = parse_catalog(self.data)
         self.assets = parse_assets((REVIEW / 'release-assets.json').read_bytes(), self.trust.catalog)
+
+    def test_published_legacy_catalog_is_archived_unchanged(self):
+        policy = json.loads((ROOT / 'packaging/control-center/release-signing-policy.json').read_bytes())
+        anchor = ExecutionTrust(self.trust.catalog, self.trust.installed, policy)
+        feed = (ROOT / 'updates/pre-alpha.json').read_bytes()
+        # Historical evidence only. Never accept the expired catalog at runtime.
+        _, header = verified_catalog_payload(feed, policy)
+        release = verify_signed_catalog(feed, anchor, now=header['issued_at'])
+        self.assertEqual(hashlib.sha256(feed).hexdigest(),
+                         '2a9b8eee1ca9888eca239d2577cbc3b18d7f714f0973081969c37d91e37a9eaa')
+        self.assertEqual(release.revision, 2)
+        core = next(r for r in release.trust.catalog.records if r.component == 'core')
+        self.assertEqual(core.version, '0.1.0.alpha3-20')
+        self.assertEqual(core.digest, '8f59637e147d1f165ba6d83a5083d3c0e8b25ad2b4fa42dc0bc8919ec1e25e22')
+        self.assertEqual(core.tag, 'v0.1.0-pre-alpha.4')
+        self.assertEqual(core.source_commit, '48f2387d439171cd137bacd324bbbab5752c687a')
+        self.assertEqual(core.guards, release.trust.installed_record('core', core.version).guards)
+        self.assertEqual(core.upgrade_from, tuple(f'0.1.0.alpha3-{n}' for n in range(16, 20)))
+        with self.assertRaisesRegex(BackendError, 'release_catalog_expired'):
+            verify_signed_catalog(feed, anchor, now=release.expires_at)
+
+    def test_compact_key_does_not_authorize_legacy_feed(self):
+        policy = json.loads((ROOT / 'packaging/control-center/compact-signing-policy.json').read_bytes())
+        self.assertEqual(policy['minimum_revision'], 5)
+        self.assertEqual([row['id'] for row in policy['keys']],
+                         ['8e636f45c6384da13039ff5a0df8fc2576a5935974331a122ae731995b067b80'])
+        with self.assertRaisesRegex(BackendError, 'release_key_untrusted'):
+            verified_catalog_payload((ROOT / 'updates/pre-alpha.json').read_bytes(), policy)
 
     def test_exact_four_components_have_public_source_provenance(self):
         self.assertEqual({r.component for r in self.trust.catalog.records}, set(COMPONENTS))

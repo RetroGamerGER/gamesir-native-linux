@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -246,6 +247,48 @@ class KernelToolchainTests(unittest.TestCase):
         self.assertNotIn(self.env['TOOLCHAIN_SECRET_SENTINEL'], result.stdout + result.stderr)
         report = json.loads(result.stdout)
         self.assertEqual(report['family'], 'gcc')
+
+    def test_local_builder_stages_only_reviewed_files_through_analysis(self):
+        spec = importlib.util.spec_from_file_location('local_builder', ROOT / 'scripts/build_kernel.py')
+        builder = importlib.util.module_from_spec(spec)
+        inputs = ('kernel/Kbuild', 'kernel/driver.c', 'src/common.h')
+        for relative in (*inputs, 'private.txt'):
+            path = self.source / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(relative)
+        package = SimpleNamespace(DKMS_SOURCE_FILES=inputs)
+        snapshots = []
+
+        def build(*, source, build):
+            self.assertNotIn(' ', str(source))
+            self.assertEqual(build.parent, source)
+            self.assertFalse((source / 'private.txt').exists())
+            for relative in inputs:
+                self.assertEqual((source / relative).read_text(), relative)
+            snapshots.append(source)
+            build.mkdir()
+            (build / 'gs_native.ko').write_bytes(b'module')
+            return 23 if len(snapshots) == 1 else 0
+
+        def analyze(source, build):
+            self.assertEqual(source, snapshots[-1])
+            self.assertTrue((source / 'src/common.h').is_file())
+            self.assertTrue((build / 'gs_native.ko').exists())
+            return 17
+
+        with patch.dict(sys.modules, {'kernel_toolchain': toolchain, 'package_alpha': package}):
+            spec.loader.exec_module(builder)
+            builder.ROOT, builder.BUILD = self.source, self.output
+            with patch.object(builder, 'main', side_effect=build):
+                self.assertEqual(builder.run_local(analyze), 23)
+                self.assertFalse(self.output.exists())
+                self.assertEqual(builder.run_local(analyze), 17)
+                self.assertEqual((self.output / 'gs_native.ko').read_bytes(), b'module')
+                self.assertTrue(all(not path.exists() for path in snapshots))
+                (self.source / 'src/common.h').unlink()
+                (self.source / 'src/common.h').symlink_to(self.source / 'private.txt')
+                with self.assertRaisesRegex(ValueError, 'regular kernel source'):
+                    builder.run_local(analyze)
 
     def test_local_builder_uses_header_selection_and_sanitized_environment(self):
         # Follow the actual local-builder entry point through the same fake

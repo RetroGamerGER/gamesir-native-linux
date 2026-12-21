@@ -172,6 +172,22 @@ static void timed_packets_and_remaining_deadlines(void)
 	state.value[GS_RT] = 80; state.expiry_ms[GS_RT] = 1600;
 	assert(gs_haptic_packet(out, 4, &state, 1600) == 13);
 	assert(out[6] == 100 && out[7] == 0 && out[10] == 40);
+	for (unsigned int motor = 0; motor < GS_MOTORS; motor++) {
+		gs_haptic_clear(&state);
+		state.value[motor] = 1;
+		state.value[(motor + 1) % GS_MOTORS] = 100;
+		state.expiry_ms[(motor + 1) % GS_MOTORS] = 2000;
+		for (unsigned int ms = 1; ms < 1000; ms++) {
+			gs_u64 refresh = 0;
+			unsigned int duration = ms < 100 ? ms : 100;
+
+			state.expiry_ms[motor] = 1000 + ms;
+			assert(gs_haptic_packet_schedule(out, 7, &state, 1000, &refresh) == 13);
+			assert(out[6 + motor] == 1 && out[6 + (motor + 1) % GS_MOTORS] == 100);
+			assert(out[10] == (duration + 9) / 10);
+			assert(refresh == (ms > 100 ? 1050u : 0u));
+		}
+	}
 	assert(gs_motor_packet_timed(out, 5, zero, 0) == 13 && out[10] == 0);
 	memset(out, 0xa5, 13);
 	assert(gs_haptic_packet(out, 6, &state, 998) == -1);

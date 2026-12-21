@@ -517,6 +517,7 @@ static void buffer_cases(void)
 static void pm_and_lifetime_cases(void)
 {
 	struct gsn_device *g = new_device();
+	int val, val2;
 	struct gs_frame f = { .kind = GS_IMU, .accel = {0, 0, 8192}, .gyro = {1, 2, 3} };
 	receive(g, &f);
 	assert(!gsn_iio_preenable(g->iio) && !gsn_iio_postenable(g->iio));
@@ -533,11 +534,22 @@ static void pm_and_lifetime_cases(void)
 	 * reconnect an old calibration stream; explicit buffer cycling is needed.
 	 */
 	g->stopping = false;
+	g->resuming = true;
 	g->rt.state = GS_RUNNING;
 	g->rx_urb->active = true;
+
+	assert(gsn_iio_raw(g->iio, &gsn_channels[0], &val, &val2,
+			   IIO_CHAN_INFO_RAW) == -EAGAIN);
+	assert(gsn_iio_preenable(g->iio) == -EAGAIN);
+	assert(gsn_iio_postenable(g->iio) == -EAGAIN);
+	assert(!g->iio_buffer_active);
 	now_ns += 1000000;
 	receive(g, &f);
 	assert(g->imu_packets == sequence + 1 && pushes == before && !g->iio_buffer_active); tests++;
+	assert(gsn_iio_preenable(g->iio) == -EAGAIN);
+	g->resuming = false; /* Manager confirmed the new sample. */
+	assert(gsn_iio_raw(g->iio, &gsn_channels[2], &val, &val2,
+			   IIO_CHAN_INFO_RAW) == IIO_VAL_INT && val == f.accel[2]);
 	assert(!gsn_iio_predisable(g->iio));
 	assert(!gsn_iio_preenable(g->iio) && !gsn_iio_postenable(g->iio));
 	verify_stream_active(g, true);
@@ -570,7 +582,7 @@ static void pm_and_lifetime_cases(void)
 	iio_device_put(retained_iio);
 	assert(iio_frees == freed_iio + 1 && buffer_frees == freed_buffers + 1); tests++;
 	free(u); free(i);
-	gsn_quiesce(NULL, GS_DISCONNECTED, -ENODEV); tests++;
+	gsn_quiesce(NULL, GS_DISCONNECTED, -ENODEV, false); tests++;
 }
 static void partial_probe_cleanup_cases(void)
 {

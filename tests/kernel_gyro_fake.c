@@ -40,7 +40,7 @@ struct input_dev {
     unsigned long propbit[1];
     int keys[KEY_CNT], abs[ABS_CNT], res[ABS_CNT], lo[ABS_CNT], hi[ABS_CNT];
     bool key_capabilities[KEY_CNT];
-    unsigned reports, syncs, timestamp;
+    unsigned reports, syncs;
     u64 host_ns;
     bool registered, has_timestamp, has_ff;
 };
@@ -51,7 +51,6 @@ struct gsn_device {
     struct usb_interface *intf;
     struct gs_runtime rt;
     struct { unsigned long long instance, port; } identity;
-    struct gs_gyro_clock gyro_clock;
     struct gs_accel_experimental_scale accel_scale;
     char phys[96], gyro_phys[96], sensor_uniq[112];
     bool input_registered, gyro_registered, input_deferred, boot_handoff, stopping, resuming, pm_quiesced, publication_cancelled;
@@ -85,7 +84,6 @@ static void input_set_capability(struct input_dev *d, int t, int c) {
 }
 static void input_set_timestamp(struct input_dev *d, u64 t) { d->host_ns=t; }
 static void input_report_abs(struct input_dev *d, int a, int v) { assert(d->registered); d->abs[a]=v; d->reports++; }
-static void input_event(struct input_dev *d, int t, int c, int v) { assert(t==EV_MSC && c==MSC_TIMESTAMP); d->timestamp=v; }
 static void input_report_key(struct input_dev *d,int key,int value) { assert(d->registered); d->keys[key]=value; }
 static void gsn_neutral_locked(struct gsn_device *g) { assert(g->input_registered); }
 static void input_sync(struct input_dev *d) { assert(d->registered); d->syncs++; }
@@ -112,7 +110,7 @@ static void run_profile(unsigned pid, bool zzz) {
     assert(a.input->uniq[0] && a.input->uniq==a.gyro_input->uniq);
     for(unsigned c=704;c<=707;c++)assert(a.input->key_capabilities[c]);
     assert(a.gyro_input->propbit[0] & (1UL<<INPUT_PROP_ACCELEROMETER));
-    assert(a.gyro_input->has_timestamp && !a.gyro_input->res[ABS_X]);
+    assert(!a.gyro_input->has_timestamp && !a.gyro_input->res[ABS_X]);
     for(int i=ABS_RX;i<=ABS_RZ;i++) {
         assert(a.gyro_input->res[i]==100 && a.gyro_input->lo[i]==-229376 && a.gyro_input->hi[i]==229369);
     }
@@ -127,13 +125,19 @@ static void run_profile(unsigned pid, bool zzz) {
     fail_register=true; assert(gsn_gyro_register(&c)==-EIO && !c.gyro_registered); fail_register=false;
     gs_s16 raw[3]={-32768,32767,-1};
     gsn_gyro_report(&a,raw,NULL,1000000); gsn_gyro_report(&a,raw,NULL,17000000);
-    assert(a.gyro_input->syncs==2 && a.gyro_input->timestamp==16001);
+    assert(a.gyro_input->syncs==2);
     assert(a.gyro_input->host_ns==17000000 && a.gyro_input->abs[ABS_RZ]==-7);
-    gs_s16 zero[3]={0}; gsn_gyro_report(&a,zero,NULL,18000000); gs_gyro_pause(&a.gyro_clock);
+    gs_s16 zero[3]={0}; gsn_gyro_report(&a,zero,NULL,18000000);
     assert(!a.gyro_input->abs[ABS_RX] && !a.gyro_input->abs[ABS_RY]);
-    gsn_gyro_report(&a,raw,NULL,60000000000ULL); assert(a.gyro_input->timestamp==17002);
+    gsn_gyro_report(&a,raw,NULL,60000000000ULL); assert(a.gyro_input->host_ns==60000000000ULL);
+    /* The former 31-bit microsecond wrap is an ordinary 1 us host step. */
+    const u64 edge_ns = (1ULL << 31) * 1000;
+    gsn_gyro_report(&a,zero,NULL,edge_ns-1000);
+    assert(a.gyro_input->host_ns==edge_ns-1000);
+    gsn_gyro_report(&a,raw,NULL,edge_ns);
+    assert(a.gyro_input->host_ns==edge_ns && !a.gyro_input->has_timestamp);
     gsn_gyro_report(&c,raw,NULL,100); assert(!c.gyro_input->syncs);
-    experimental_gyro=false; gsn_gyro_report(&a,raw,NULL,70000000000ULL); assert(a.gyro_input->syncs==4);
+    experimental_gyro=false; gsn_gyro_report(&a,raw,NULL,edge_ns+1000); assert(a.gyro_input->syncs==6);
     /* Real acceleration is separately opt-in; no default/partial axis map. */
     experimental_accel=true;
     assert(gsn_sensor_options()==-EINVAL);
@@ -156,7 +160,7 @@ static void run_profile(unsigned pid, bool zzz) {
     gsn_gyro_report(&d,raw,acceleration,1000000);
     assert(d.gyro_input->syncs==1 && d.gyro_input->reports==6);
     assert(d.gyro_input->abs[ABS_X]==32768 && d.gyro_input->abs[ABS_Y]==8192 && d.gyro_input->abs[ABS_Z]==0);
-    assert(d.gyro_input->abs[ABS_RX]==-229376 && d.gyro_input->timestamp==1);
+    assert(d.gyro_input->abs[ABS_RX]==-229376 && d.gyro_input->host_ns==1000000);
     gsn_gyro_report(&d,zero,NULL,2000000);
     assert(d.gyro_input->syncs==2 && d.gyro_input->reports==9);
     assert(d.gyro_input->abs[ABS_X]==32768 && !d.gyro_input->abs[ABS_RX]);
@@ -241,7 +245,7 @@ static void run_profile(unsigned pid, bool zzz) {
     puts("PASS: actual deferred publication: exact tokens/binding, legacy path, permission/copy/STOP/PM/fault guards, one-shot registration and held input/paddles replay");
     free(d.gyro_input); free(d.input);
     free(a.gyro_input); free(a.input); free(b.gyro_input); free(b.input); free(c.gyro_input); free(c.input);
-    puts("PASS: actual gyro/accel registration/emission; explicit map/scale gates, coherent six-axis report, neutral retains real accel, opt-in/model guards, seat metadata, unique pairing, arbitrary ports, failed allocations/registration, full-range units, unchanged samples, neutral/pause clock, independent FF and paddle capabilities");
+    puts("PASS: actual gyro/accel registration/emission; explicit map/scale gates, coherent six-axis report, neutral retains real accel, opt-in/model guards, seat metadata, unique pairing, arbitrary ports, failed allocations/registration, full-range units, host reception timestamps across neutralization, no device clock, independent FF and paddle capabilities");
 }
 
 /* Exact model/gate matrix, including simultaneous standard + ZZZ pairing. */

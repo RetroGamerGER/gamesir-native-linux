@@ -1,0 +1,459 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Artificial USB metadata and an in-memory evdev adapter. No real device I/O."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools/control_center'))
+import desktop_inputs as inputs
+import desktop_vibration as vibration
+
+
+class FakeNodes(dict):
+    def __truediv__(self, name):
+        return self[name]
+
+
+class InputTests(unittest.TestCase):
+    def setUp(self):
+        tree = tempfile.TemporaryDirectory()
+        self.addCleanup(tree.cleanup)
+        root = Path(tree.name)
+        self.usb = root / 'usb'
+        self.driver = root / 'driver'
+        self.driver.mkdir()
+        self.boot = root / 'boot_id'
+        self.boot.write_text('89007cf0-14c3-4ad0-9822-aa988d8b023e\n')
+        self.nodes = FakeNodes()
+        self.fds = {}
+        self.opened = []
+        self.denied = set()
+        self.now = 1
+        self.uid = 1000
+        self.failed_node = None
+        self.os = SimpleNamespace(**vars(os))
+        self.os.geteuid = lambda: self.uid
+        self.os.open = self.open
+        self.os.fstat = lambda fd: self.fds[fd].info
+        self.os.close = self.fds.pop
+        self.os.access = lambda node, mode: node.name not in self.denied and mode == os.R_OK
+        adapter = patch.multiple(inputs, USB=self.usb, DRIVER=self.driver, INPUT=self.nodes, BOOT_ID=self.boot,
+                                 os=self.os, fcntl=SimpleNamespace(ioctl=self.ioctl),
+                                 time=SimpleNamespace(monotonic=lambda: self.now))
+        adapter.start()
+        self.addCleanup(adapter.stop)
+        self.reader = inputs.LiveReader()
+        self.addCleanup(self.reader.close)
+        self.buttons = set()
+        self.axes = [0, -1, 0, 0, -1, 0] + [None] * 10 + [0, 0]
+        self.gyro = [7, -229376, 229369]
+
+    def bind(self, port='2-1.3', pid='109c', n=4, motion=True):
+        usb = self.usb / port
+        interface = usb / (port + ':1.0')
+        interface.mkdir(parents=True)
+        (usb / 'idVendor').write_text('3537\n')
+        (usb / 'idProduct').write_text(pid)
+        (usb / 'busnum').write_text('2\n')
+        (usb / 'devnum').write_text(str(n))
+        (interface / 'driver').symlink_to(self.driver)
+        (self.driver / interface.name).symlink_to(interface)
+        supply = interface / 'power_supply' / ('gsnative-battery-' + interface.name)
+        supply.mkdir(parents=True)
+        (supply / 'capacity').write_text('67\n')
+        (supply / 'online').write_text('1\n')
+        uniq = 'gsn-' + interface.name + '-15' if motion else ''
+        for index in range(1 + int(motion)):
+            number = n + index
+            event = 'event' + str(number)
+            device = interface / 'input' / ('input' + str(number))
+            (device / event).mkdir(parents=True)
+            (device / event / 'dev').write_text(f'13:{64 + number}')
+            name = 'GameSir G7 Pro' + (' Motion Sensors' if index else '')
+            phys = 'usb-0000:03:00.0-' + port + '/input' + str(index)
+            (device / 'name').write_text(name + '\n')
+            (device / 'phys').write_text(phys + '\n')
+            (device / 'uniq').write_text(uniq + '\n')
+            info = SimpleNamespace(st_mode=stat.S_IFCHR, st_dev=7, st_ino=number,
+                                   st_rdev=os.makedev(13, 64 + number))
+            node = SimpleNamespace(name=event, info=info, path=device, motion=index, pid=pid,
+                                   strings={6: name, 7: phys, 8: uniq})
+            node.lstat = lambda node=node: node.info
+            self.nodes[event] = node
+        return interface, supply
+
+    def open(self, node, flags):
+        self.assertEqual(flags, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+        if node.name in self.denied:
+            raise PermissionError
+        self.opened.append(node.name)
+        fd = len(self.opened) + 10
+        self.fds[fd] = node
+        return fd
+
+    def ioctl(self, fd, request, buf):
+        node = self.fds[fd]
+        if self.failed_node == node.name:
+            raise OSError
+        self.assertEqual(buf, bytes((request >> 16) & 0x3fff))
+        if request == 0x80084502:
+            return struct.pack('=4H', 3, 0x3537, int(node.pid, 16), 0x100)
+        if request in (0x81004506, 0x81004507, 0x81004508):
+            return node.strings[request & 255].encode('ascii').ljust(256, b'\0')
+        if request == 0x80604518:
+            self.assertFalse(node.motion)
+            return sum(1 << key for key in self.buttons).to_bytes(96, 'little')
+        self.assertEqual(request & ~31, 0x80184540)
+        axis = request & 31
+        if node.motion:
+            self.assertIn(axis, (3, 4, 5))
+            return struct.pack('=6i', self.gyro[axis - 3], -229376, 229369, 0, 0, 100)
+        self.assertIn(axis, (0, 1, 2, 3, 4, 5, 16, 17))
+        low, high = (0, 1023) if axis in (2, 5) else (-1, 1) if axis >= 16 else (-32768, 32767)
+        return struct.pack('=6i', self.axes[axis], low, high, 0, 0, 0)
+
+    def inactive(self, reason):
+        result = self.reader.sample()
+        self.assertEqual(result['error'], reason)
+        self.assertFalse(result['connected'])
+        self.assertEqual(result['battery'], -1)
+        self.assertEqual(result['buttons'], [])
+        self.assertEqual(result['gyro'], [])
+        self.assertFalse(any(result[name] for name in ('lx', 'ly', 'rx', 'ry', 'lt', 'rt')))
+        self.assertFalse(self.fds)
+        self.now += 1
+
+    def test_native_axes_buttons_sensor_and_close(self):
+        interface, _ = self.bind()
+        usb = interface.parent.resolve()
+        info = usb.stat()
+        identity = f'{self.boot.read_text().strip()}:{usb}:{info.st_dev}:{info.st_ino}:2:4:109c'
+        self.axes[:6] = [-32768, -32768, 1023, 32767, 32767, 511]
+        self.axes[16:] = [1, -1]
+        self.buttons = {304, 314, 316, 704, 707}
+        self.assertEqual(self.reader.sample(), dict(
+            connected=True, port='2-1.3', pid='109c', error='', battery=67,
+            instance=hashlib.sha256(identity.encode()).hexdigest(),
+            lx=-1., ly=1., rx=1., ry=-1., lt=1., rt=511 / 1023,
+            buttons=['A', 'Select', 'Home', 'L4', 'R5', 'Right', 'Up'],
+            gyro=[0.07, -2293.76, 2293.69]))
+        self.axes[:6] = [0, -1, 0, 0, -1, 0]
+        self.axes[16:] = [-1, 1]
+        self.buttons.clear()
+        centered = self.reader.sample()
+        self.assertEqual(centered['buttons'], ['Left', 'Down'])
+        for key in ('lx', 'ly', 'rx', 'ry', 'lt', 'rt'):
+            self.assertEqual(centered[key], 0.)
+        self.now += 1
+        self.assertEqual(self.reader.sample(), centered)
+        self.assertEqual(self.opened, ['event4', 'event5'])
+        self.reader.close()
+        self.reader.close()
+        self.assertFalse(self.fds)
+
+    def test_all_paddle_combinations_independent_on_105e_without_motion(self):
+        self.bind(pid='105e', motion=False)
+        for mask in range(16):
+            indices = [i for i in range(4) if mask & (1 << i)]
+            self.buttons = {307} | {704 + i for i in indices}
+            value = self.reader.sample()
+            self.assertEqual(value['pid'], '105e')
+            self.assertEqual(value['gyro'], [])
+            self.assertEqual(value['buttons'], ['X'] + [('L4', 'R4', 'L5', 'R5')[i] for i in indices])
+        self.assertEqual(self.opened, ['event4'])
+
+    def test_held_keys_and_release(self):
+        self.bind()
+        self.buttons = {167, 304, 305, 307, 308, 310, 311, 314, 315, 316, 317, 318, 708}
+        self.assertCountEqual(self.reader.sample()['buttons'],
+                              'Share A B X Y LB RB Select Start Home L3 R3 M'.split())
+        self.buttons.clear()
+        self.assertEqual(self.reader.sample()['buttons'], [])
+
+    def test_wrong_parent_driver_vid_pid_or_name(self):
+        interface, _ = self.bind(pid='100a')
+        self.inactive('absent')
+        (interface.parent / 'idProduct').write_text('109c')
+        (interface.parent / 'idVendor').write_text('dead')
+        self.inactive('absent')
+        (interface.parent / 'idVendor').write_text('3537')
+        (interface / 'driver').unlink()
+        (interface / 'driver').symlink_to(self.usb)
+        self.inactive('absent')
+        (interface / 'driver').unlink()
+        (interface / 'driver').symlink_to(self.driver)
+        (self.nodes['event4'].path / 'name').write_text('Other pad')
+        self.inactive('unavailable')
+        self.assertFalse(self.opened)
+
+    def test_no_ambiguous_controller_selection(self):
+        self.inactive('absent')
+        self.bind()
+        self.bind(port='2-3', pid='105e', n=7)
+        self.inactive('multiple')
+        self.assertFalse(self.opened)
+        self.reader = inputs.LiveReader(port='2-3')
+        self.assertEqual(self.reader.sample()['pid'], '105e')
+        self.assertEqual(self.opened, ['event7', 'event8'])
+        self.reader.close()
+
+    def test_loss_of_access_revokes_display_and_supported_user_can_retry(self):
+        self.bind()
+        self.uid = 0
+        self.inactive('permission')
+        self.uid = 1000
+        self.denied.add('event4')
+        self.inactive('permission')
+        self.assertFalse(self.opened)
+        self.denied.clear()
+        self.assertTrue(self.reader.sample()['connected'])
+        self.denied.add('event4')
+        self.failed_node = 'event4'  # A query after revocation would incorrectly yield 'unavailable'.
+        self.inactive('permission')
+
+    def test_offline_capacity_never_shown_and_optional_supply(self):
+        _, supply = self.bind()
+        self.buttons = {707}
+        self.assertTrue(self.reader.sample()['connected'])
+        (supply / 'online').write_text('0')
+        self.inactive('offline')
+        (supply / 'online').write_text('1')
+        for level, expected in (('0', 0), ('100', 100), ('101', -1), ('?', -1)):
+            (supply / 'capacity').write_text(level)
+            self.assertEqual(self.reader.sample()['battery'], expected)
+        supply.rename(supply.parent / 'unrelated')
+        self.assertTrue(self.reader.sample()['connected'])
+        self.assertEqual(self.reader.sample()['battery'], -1)
+
+    def test_mismatch_or_denial_of_sensor_keeps_gamepad_usable(self):
+        self.bind()
+        sensor = self.nodes['event5']
+        (sensor.path / 'uniq').write_text('gsn-2-1.3:1.0-16')
+        self.assertEqual(self.reader.sample()['gyro'], [])
+        self.assertEqual(self.opened, ['event4'])
+        (sensor.path / 'uniq').write_text(sensor.strings[8])
+        self.denied.add('event5')
+        self.now += 1
+        self.assertTrue(self.reader.sample()['connected'])
+        self.assertEqual(self.reader.sample()['gyro'], [])
+        self.denied.clear()
+        self.now += 1
+        self.assertTrue(self.reader.sample()['gyro'])
+        self.failed_node = 'event5'
+        self.assertEqual(self.reader.sample()['gyro'], [])
+        self.assertEqual(len(self.fds), 1)
+
+    def test_wrong_node_and_open_race(self):
+        self.bind()
+        node = self.nodes['event4']
+        node.info.st_mode = stat.S_IFLNK
+        self.inactive('unavailable')
+        node.info.st_mode = stat.S_IFCHR
+        node.info.st_rdev = os.makedev(13, 101)
+        self.inactive('unavailable')
+        self.assertFalse(self.opened)
+        node.info.st_rdev = os.makedev(13, 68)
+        self.os.fstat = lambda fd: self.nodes['event5'].info
+        self.inactive('unavailable')
+
+    def test_fd_identity_checks_precede_control_queries(self):
+        self.bind()
+        node = self.nodes['event4']
+        node.pid = '105e'
+        self.inactive('unavailable')
+        node.pid = '109c'
+        for key in (6, 7, 8):
+            with patch.dict(node.strings, {key: 'mismatch'}):
+                self.inactive('unavailable')
+
+    def test_device_replacement_and_io_failure_clear_old_readings(self):
+        self.bind()
+        self.axes[0] = 8192
+        self.assertGreater(self.reader.sample()['lx'], 0)
+        node = self.nodes['event4']
+        node.info = SimpleNamespace(**vars(node.info))
+        node.info.st_ino += 20
+        self.inactive('unavailable')
+        self.assertTrue(self.reader.sample()['connected'])
+        self.failed_node = 'event4'
+        self.inactive('unavailable')
+        self.failed_node = None
+        self.axes[2] = 1024
+        self.inactive('unavailable')
+
+    def broker(self):
+        interface, _ = self.bind()
+        self.sample = self.reader.sample()
+        self.target = dict(name='GameSir G7 Pro', port=self.sample['port'],
+                           instance=self.sample['instance'], busy=False)
+        self.factory = MagicMock()
+        self.client = self.factory.return_value.__enter__.return_value
+        self.client.devices.return_value = [self.target]
+        self.client.set_motor.return_value = self.client.stop.return_value = dict(accepted=True)
+        self.timer = MagicMock()
+        self.timer.monotonic.return_value = 10
+        self.os.getuid = self.os.getegid = lambda: 1000
+        self.os.getgroups = lambda: [1000, 998]
+        self.members = set()
+        self.process = MagicMock()
+        self.process.SubprocessError = subprocess.SubprocessError
+        for module in vibration.MODULES:
+            (self.usb.parent / module).write_text('# simulated application module')
+        for stub in (patch.dict(sys.modules, gamesir_haptics=SimpleNamespace(Client=self.factory)),
+                     patch.object(vibration, '__file__', str(self.usb.parent / 'desktop_vibration.py')),
+                     patch('desktop_haptics.local_identity', return_value=(
+                         'tester', 1000, 952, self.members, {1000, 998, 952})),
+                     patch.object(vibration, 'subprocess', self.process),
+                     patch('package_host.checked_executable', return_value=Path('/usr/bin/newgrp')),
+                     patch.multiple(vibration, os=self.os, time=self.timer)):
+            stub.start()
+            self.addCleanup(stub.stop)
+        return interface
+
+    def test_explicit_single_channel_broker_pulses_stop_and_close(self):
+        self.broker()
+        for channel in range(4):
+            self.assertEqual(vibration.pulse(self.sample, channel), 'ok')
+            self.client.set_motor.assert_called_once_with(self.target['instance'], channel, 40, 350)
+            self.timer.sleep.assert_called_once_with(.35)
+            self.client.stop.assert_called_once_with(self.target['instance'], mask=1 << channel)
+            self.factory.return_value.__exit__.assert_called_once()
+            self.assertEqual(len(self.fds), 2)
+            self.timer.reset_mock()
+            self.factory.reset_mock()
+
+    def test_pulse_requires_unprivileged_access_and_known_instance(self):
+        self.broker()
+        self.uid = 0
+        self.assertEqual(vibration.pulse(self.sample, 1), 'permission')
+        self.uid = 1000
+        for bad in (-1, 4, True, 0.0, '0'):
+            self.assertEqual(vibration.pulse(self.sample, bad), 'error')
+        for bad in (dict(self.sample, connected=False), dict(self.sample, instance=''), None):
+            self.assertEqual(vibration.pulse(bad, 0), 'unavailable')
+        self.factory.assert_not_called()
+        for failure, outcome in ((PermissionError, 'permission'), (FileNotFoundError, 'unavailable'),
+                                 (ConnectionRefusedError, 'unavailable'), (RuntimeError, 'error')):
+            self.factory.side_effect = failure
+            self.assertEqual(vibration.pulse(self.sample, 0), outcome)
+        self.client.set_motor.assert_not_called()
+        self.process.run.assert_not_called()
+
+    def test_denied_before_connect_can_use_new_membership_once(self):
+        self.broker()
+        self.factory.side_effect = PermissionError
+        self.members.add('tester')
+        def verify_private_child(*args, **kwargs):
+            folder = Path(kwargs['cwd'])
+            self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700)
+            self.assertEqual({p.name for p in folder.iterdir()}, set(vibration.MODULES))
+            self.assertEqual(kwargs['env']['HOME'], str(folder))
+            return SimpleNamespace(returncode=0, stdout=b'ok\n')
+        self.process.run.side_effect = verify_private_child
+        self.assertEqual(vibration.pulse(self.sample, 1), 'ok')
+        self.process.run.assert_called_once()
+        args, opts = self.process.run.call_args
+        self.assertEqual(args[0], ['/usr/bin/newgrp', 'gamesir-native-haptics', '-c', vibration.COMMAND])
+        self.assertTrue(opts['start_new_session'])
+        self.assertFalse(opts.get('shell'))
+        self.assertNotIn(self.sample['instance'], vibration.COMMAND)
+        uid, gid, deadline, data, motor = json.loads(opts['input'])
+        self.assertEqual((uid, gid, deadline, motor), (1000, 952, 12, 1))
+        self.assertFalse(Path(opts['cwd']).exists())
+        self.assertEqual(data, {k: self.sample[k] for k in ('connected', 'instance', 'port', 'pid')})
+        self.client.set_motor.assert_not_called()
+
+    def test_active_group_or_nested_failure_never_reenters(self):
+        self.broker()
+        self.factory.side_effect = PermissionError
+        self.members.add('tester')
+        self.assertEqual(vibration.pulse(self.sample, 2, _renew=False), 'permission')
+        self.os.getgroups = lambda: [1000, 952]
+        self.assertEqual(vibration.pulse(self.sample, 2), 'permission')
+        self.process.run.assert_not_called()
+
+    def test_denied_after_connect_never_replays_pulse(self):
+        self.broker()
+        self.members.add('tester')
+        self.client.stop.side_effect = PermissionError
+        self.assertEqual(vibration.pulse(self.sample, 2), 'permission')
+        self.client.set_motor.assert_called_once()
+        self.process.run.assert_not_called()
+
+    def test_child_cannot_claim_success_after_error_or_timeout(self):
+        self.broker()
+        self.factory.side_effect = PermissionError
+        self.members.add('tester')
+        for failure in (FileNotFoundError, subprocess.TimeoutExpired('newgrp', 5),
+                        SimpleNamespace(returncode=1, stdout=b'ok'),
+                        SimpleNamespace(returncode=0, stdout=b'untrusted')):
+            self.process.run.reset_mock()
+            self.process.run.side_effect = [failure]
+            self.assertEqual(vibration.pulse(self.sample, 0), 'relogin')
+            self.process.run.assert_called_once()
+        self.client.set_motor.assert_not_called()
+
+    def test_pulse_refuses_busy_changed_or_ambiguous_broker_and_stale_sample(self):
+        interface = self.broker()
+        for devices in ([], [self.target, self.target], [dict(self.target, instance='f' * 64)],
+                        [dict(self.target, port='2-1.4')], [dict(self.target, name='Other')]):
+            self.client.devices.return_value = devices
+            self.assertEqual(vibration.pulse(self.sample, 0), 'changed')
+        self.client.devices.return_value = [dict(self.target, busy=True)]
+        self.assertEqual(vibration.pulse(self.sample, 0), 'unavailable')
+        self.client.devices.return_value = [self.target]
+        (interface.parent / 'devnum').write_text('12')
+        self.assertEqual(vibration.pulse(self.sample, 0), 'changed')
+        (interface.parent / 'devnum').write_text('4')
+        self.bind(port='2-3', n=7)
+        self.assertEqual(vibration.pulse(self.sample, 0), 'changed')
+        self.client.set_motor.assert_not_called()
+
+    def test_pulse_interrupt_still_stops_selected_motor_and_closes(self):
+        self.broker()
+        self.timer.sleep.side_effect = OSError
+        self.assertEqual(vibration.pulse(self.sample, 2), 'error')
+        self.client.stop.assert_called_once_with(self.target['instance'], mask=4)
+        self.factory.return_value.__exit__.assert_called_once()
+
+    def test_real_client_and_broker_protocol_with_memory_transport(self):
+        with patch.object(sys, 'path', [str(ROOT / 'tools/haptics'), str(ROOT / 'tools/service'), *sys.path]):
+            import gamesir_haptics
+            from haptics_broker import Broker
+        self.bind()
+        sample = self.reader.sample()
+        instance = sample['instance']
+        backend = MagicMock()
+        backend.devices.return_value = {instance: dict(name='GameSir G7 Pro', port='2-1.3', busy=False)}
+        broker = Broker(backend, clock=lambda: 0.)
+        peer = broker.connect(1000)
+        transport = MagicMock()
+        stream = transport.socket.return_value
+
+        def send(data):
+            reply = broker.request(peer, json.loads(data))
+            stream.recv.return_value = (json.dumps(dict(version=1, ok=True, **reply)) + '\n').encode()
+            broker.tick()
+
+        stream.sendall.side_effect = send
+        with patch.object(gamesir_haptics, 'socket', transport), patch.multiple(vibration, os=self.os, time=MagicMock()):
+            self.assertEqual(vibration.pulse(sample, 3), 'ok')
+        self.assertEqual([call.args for call in backend.apply.call_args_list],
+                         [(instance, [(3, 40, 350, False)]), (instance, [(3, 0, 0, True)])])
+        self.assertFalse(broker.effects)
+        stream.close.assert_called_once()
+
+
+if __name__ == '__main__':
+    unittest.main()

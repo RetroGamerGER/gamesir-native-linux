@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Actual driver claim functions, with no device nodes or real USB operations. */
 #include "../src/gs_startup.h"
+#include "../src/gs_runtime.h"
 #include <assert.h>
 #include <errno.h>
 #include <stdbool.h>
@@ -15,6 +16,8 @@ typedef uint64_t u64;
 #define ERESTARTSYS 512
 #define READ_ONCE(a) (a)
 #define USB_STATE_CONFIGURED 1
+#define USB_STATE_NOTATTACHED 0
+#define USB_INTERFACE_UNBOUND 0
 #define USB_INTERFACE_BOUND 1
 #define USB_INTERFACE_BINDING 2
 #define le16_to_cpu(a) (a)
@@ -35,18 +38,31 @@ static int mutex_lock_interruptible(struct mutex *lock)
 	return 0;
 }
 static void mutex_unlock(struct mutex *lock) { assert(lock->held); lock->held = false; }
+static bool mutex_trylock(struct mutex *lock)
+{
+	if (lock->held)
+		return false;
+	lock->held = true;
+	return true;
+}
+#define spin_lock(p) assert(mutex_trylock(p))
+#define spin_unlock(p) mutex_unlock(p)
 #define spin_lock_irqsave(lock, flags) do { (flags) = 0; assert(!(lock)->held); (lock)->held = true; } while (0)
 #define spin_unlock_irqrestore(lock, flags) do { (void)(flags); assert((lock)->held); (lock)->held = false; } while (0)
-struct kernfs_node { u64 id; } device_node, parent_node;
-struct device_driver { const char *name; };
+struct kernfs_node { u64 id; } device_node, parent_node, interface_node;
+struct module { unsigned int refs; bool unloading; } xpad_module;
+struct device_driver { const char *name; struct module *owner; };
+struct device;
+struct bus_type { int (*match)(struct device *, const struct device_driver *); };
 struct device {
 	struct device_driver *driver;
+	const struct bus_type *bus;
 	struct { struct kernfs_node *sd; } kobj;
 	bool registered;
 	const char *name;
 };
 struct usb_driver { struct device_driver driver; } gsn_driver = { .driver = { .name = "gs_native" } };
-struct device_driver xpad = { .name = "xpad" }, foreign_driver = { .name = "usbfs" };
+struct device_driver xpad = { .name = "xpad", .owner = &xpad_module }, foreign_driver = { .name = "usbfs" };
 struct usb_bus { unsigned busnum; } bus;
 struct usb_endpoint_descriptor {
 	unsigned bEndpointAddress, bmAttributes, wMaxPacketSize, bInterval;
@@ -61,7 +77,7 @@ struct usb_interface;
 struct usb_device {
 	struct usb_device *parent;
 	struct usb_bus *bus;
-	unsigned devnum, state;
+	unsigned devnum, state, portnum;
 	struct { unsigned idVendor, idProduct; } descriptor;
 	struct usb_host_config *actconfig;
 	struct device dev;
@@ -73,7 +89,43 @@ struct usb_interface {
 	struct device dev;
 	unsigned refs, condition;
 	bool authorized;
+	struct gsn_device *data;
 } target_intf, foreign_intf;
+#define usb_get_intfdata(i) ((i)->data)
+struct kref { unsigned int refs; };
+#define kref_read(p) ((p)->refs)
+struct gsn_boot {
+	struct kref ref;
+	spinlock_t lock;
+	struct gs_startup core;
+	struct usb_device *origin, *root, *parent;
+	unsigned int portnum;
+} boot;
+struct gsn_device {
+	struct kref ref;
+	struct usb_device *udev;
+	struct usb_interface *intf;
+	struct mutex io_lock;
+	spinlock_t lock;
+	struct gs_boot_device identity;
+	struct gsn_boot *boot;
+	struct gs_runtime rt;
+	struct gs_tmr tmr;
+	bool end_succeeded, upgrade_releasing, stopping, pm_quiesced, resume_ready, resuming;
+	bool output_used, stop_sent;
+	int stop_error;
+} session;
+static struct mutex interface_lock;
+static bool device_trylock(struct device *device)
+{
+	assert(target_usb.locked && device == &target_intf.dev);
+	return mutex_trylock(&interface_lock);
+}
+static void device_unlock(struct device *device)
+{
+	assert(target_usb.locked && device == &target_intf.dev);
+	mutex_unlock(&interface_lock);
+}
 #define interface_to_usbdev(i) ((i)->udev)
 #define usb_endpoint_type(e) ((e)->bmAttributes & 3)
 #define usb_endpoint_maxp(e) ((e)->wMaxPacketSize)
@@ -92,23 +144,89 @@ static int kstrtou64(const char *value, int base, u64 *number)
 }
 static void usb_lock_device(struct usb_device *device) { assert(!device->locked); device->locked = true; }
 static void usb_unlock_device(struct usb_device *device) { assert(device->locked); device->locked = false; }
+static bool interface_replaced;
 static struct usb_interface *usb_ifnum_to_if(struct usb_device *device, unsigned number)
 {
 	assert(device->locked && device == &target_usb && number == 0);
-	return &target_intf;
+	return interface_replaced ? &foreign_intf : &target_intf;
 }
 static struct usb_interface *usb_get_intf(struct usb_interface *intf) { intf->refs++; return intf; }
 static void usb_put_intf(struct usb_interface *intf) { assert(intf->refs > 1); intf->refs--; }
 static unsigned enumerations, attaches, releases, requested_pid;
 static bool acquire;
 static int mutation;
+enum return_event { RETURN_NORMAL, RETURN_REMOVE, RETURN_XPAD_BOUND, RETURN_OTHER_BOUND,
+	RETURN_PROBE_ERROR, RETURN_IF_CHANGED };
+static enum return_event return_event;
+static bool return_mode, upgrade_mode, xpad_present;
+static int xpad_match_result;
+static unsigned return_attaches;
+
+static bool try_module_get(struct module *module)
+{
+	if (module && module->unloading)
+		return false;
+	if (module)
+		module->refs++;
+	return true;
+}
+
+static void module_put(struct module *module)
+{
+	if (module) {
+		assert(module->refs);
+		module->refs--;
+	}
+}
+
+static int match_xpad(struct device *device, const struct device_driver *driver)
+{
+	assert(device == &target_intf.dev && driver == &xpad && target_usb.locked);
+	assert(xpad_module.refs == 1 && target_intf.refs == 2);
+	return xpad_match_result;
+}
+
+static const struct bus_type usb_bus_type = { .match = match_xpad };
+
+static int bus_for_each_drv(const struct bus_type *b, struct device_driver *start,
+			    void *context, int (*visit)(struct device_driver *, void *))
+{
+	struct device_driver *drivers[] = {&foreign_driver, &xpad, &gsn_driver.driver};
+
+	assert(b == &usb_bus_type && !start && !target_usb.locked && return_mode);
+	assert(target_intf.refs == 2 && claim_lock.held && !claim_gate_lock.held);
+	if (return_event == RETURN_IF_CHANGED)
+		interface_replaced = true;
+	for (unsigned int i = 0; i < ARRAY_SIZE(drivers); i++) {
+		if (drivers[i] == &xpad && !xpad_present)
+			continue;
+		int ret = visit(drivers[i], context);
+		if (ret)
+			return ret;
+	}
+	return 0;
+}
 static void device_release_driver(struct device *device)
 {
-	assert(target_usb.locked && claim_lock.held);
-	assert(device == &target_intf.dev && device->driver == &xpad);
+	assert(target_usb.locked && claim_lock.held && !claim_gate_lock.held);
+	assert(device == &target_intf.dev);
+	if (upgrade_mode) {
+		assert(!interface_lock.held && !session.io_lock.held && !session.lock.held);
+		assert(!boot.lock.held && session.upgrade_releasing);
+		assert(device->driver == &gsn_driver.driver && !xpad_module.refs);
+		target_intf.condition = USB_INTERFACE_UNBOUND;
+		target_intf.data = NULL;
+	} else if (return_mode)
+		assert(device->driver == &gsn_driver.driver && xpad_module.refs == 1);
+	else
+		assert(claim_lock.held && device->driver == &xpad);
 	assert(target_intf.refs == 2); /* Pinned before optional detach. */
 	releases++;
 	device->driver = NULL;
+	if (upgrade_mode && mutation == 1)
+		target_usb.state = USB_STATE_NOTATTACHED;
+	if (upgrade_mode && mutation == 2)
+		device->driver = &foreign_driver;
 }
 static int usb_for_each_dev(void *data, int (*callback)(struct usb_device *, void *))
 {
@@ -123,6 +241,38 @@ static int device_driver_attach(const struct device_driver *, struct device *);
 
 static int device_driver_attach(const struct device_driver *driver, struct device *device)
 {
+	/* USB's driver core takes the parent before the interface for this API. */
+	assert(!target_usb.locked);
+	if (return_mode) {
+		assert(driver == &xpad && device == &target_intf.dev);
+		assert(xpad_module.refs == 1 && target_intf.refs == 2);
+		assert(!device->driver);
+		return_attaches++;
+		usb_lock_device(&target_usb);
+		int ret = 0;
+		switch (return_event) {
+		case RETURN_REMOVE:
+			target_usb.state = 0;
+			device->registered = false;
+			ret = -ENODEV;
+			break;
+		case RETURN_OTHER_BOUND:
+			device->driver = &foreign_driver;
+			ret = -EBUSY;
+			break;
+		case RETURN_XPAD_BOUND:
+			device->driver = &xpad;
+			ret = -EBUSY;
+			break;
+		case RETURN_PROBE_ERROR:
+			ret = -EIO;
+			break;
+		default:
+			device->driver = &xpad;
+		}
+		usb_unlock_device(&target_usb);
+		return ret;
+	}
 	assert(driver == &gsn_driver.driver && device == &target_intf.dev && pending_claim);
 	attaches++;
 	/* A concurrent automatic probe cannot consume this synchronous authorization. */
@@ -160,6 +310,15 @@ static void reset(void)
 	admin = persistent_mode = bootstrap_mode = enable_output = true;
 	lock_interrupted = false;
 	mutation = 0;
+	assert(!xpad_module.refs);
+	xpad_module.unloading = false;
+	return_mode = upgrade_mode = interface_replaced = false;
+	interface_lock.held = false;
+	return_event = RETURN_NORMAL;
+	return_attaches = 0;
+	xpad_present = true;
+	xpad_match_result = 1;
+	interface_node.id = 30003;
 	boot_pending = false;
 	enumerations = attaches = releases = 0;
 	acquire = false;
@@ -176,7 +335,7 @@ static void reset(void)
 		.endpoint = {{{0x82, 3, 32, 1}}, {{2, 3, 32, 1}}}};
 	config.desc.bConfigurationValue = 1;
 	target_intf = (struct usb_interface){.udev = &target_usb, .cur_altsetting = &alt,
-		.dev = {.registered = true, .name = "4-3.1:1.0"}, .refs = 1, .authorized = true};
+		.dev = {.registered = true, .name = "4-3.1:1.0", .kobj.sd = &interface_node, .bus = &usb_bus_type}, .refs = 1, .authorized = true};
 	foreign_intf = target_intf;
 }
 
@@ -195,6 +354,221 @@ static ssize_t run(const char *request)
 	assert(target_intf.refs == 1 && !target_usb.locked);
 	assert(!gsn_claim_consume(&target_intf)); /* No reusable right after return. */
 	return result;
+}
+
+static ssize_t run_return(unsigned int pid, const char *request)
+{
+	ssize_t ret;
+
+	return_mode = true;
+	if (pid == 0x100a)
+		ret = return_xpad_100a_store(&gsn_driver.driver, request, strlen(request));
+	else
+		ret = return_xpad_105e_store(&gsn_driver.driver, request, strlen(request));
+	assert(!target_usb.locked && !claim_lock.held && !claim_gate_lock.held);
+	assert(!pending_claim && target_intf.refs == 1 && !xpad_module.refs);
+	return ret;
+}
+
+static void native_descriptor(unsigned int pid)
+{
+	target_usb.descriptor.idProduct = pid;
+	alt.desc.bInterfaceSubClass = 0x47;
+	alt.desc.bInterfaceProtocol = 0xd0;
+	alt.endpoint[0].desc.wMaxPacketSize = 64;
+	alt.endpoint[1].desc.wMaxPacketSize = 64;
+}
+
+static const char release_request[] =
+	"1 4-3.1:1.0 4 42 10001 20002 30003 4000000000000000004 4000000000000000004\n";
+
+static void setup_upgrade(void)
+{
+	reset();
+	upgrade_mode = true;
+	native_descriptor(0x109c);
+	target_usb.portnum = 1;
+	target_intf.dev.driver = &gsn_driver.driver;
+	target_intf.condition = USB_INTERFACE_BOUND;
+	target_intf.data = &session;
+	session = (struct gsn_device){.ref.refs = 1, .udev = &target_usb, .intf = &target_intf, .boot = &boot,
+		.rt = {.state = GS_QUIESCED, .pid = 0x109c}, .end_succeeded = true, .stopping = true,
+		.output_used = true, .stop_sent = true};
+	session.identity.port = session.identity.instance = 4000000000000000004ULL;
+	assert(!gsn_describe(&target_intf, &session.identity));
+	boot = (struct gsn_boot){.origin = &target_usb, .root = &root_usb, .parent = &root_usb,
+		.ref.refs = 1, .portnum = 1, .core.device = session.identity};
+}
+
+static ssize_t run_upgrade(const char *request)
+{
+	ssize_t ret = release_upgrade_109c_store(&gsn_driver.driver, request, strlen(request));
+
+	assert(!pending_claim && target_intf.refs == 1 && !xpad_module.refs);
+	assert(!target_usb.locked && !claim_lock.held && !claim_gate_lock.held);
+	assert(!attaches && !return_attaches && !session.lock.held && !boot.lock.held);
+	return ret;
+}
+
+static unsigned int upgrade_cases(void)
+{
+	const char *invalid[] = {valid, "1 4-3.1:1.0 4 42 10001 20002 30003 2",
+		"1 4-3.1:1.0 4 42 10001 20002 30003 0 2", "1 4-3.1:1.0 4 42 10001 20002 30003 1 0",
+		"1 4-3.1:1.0 4 42 10001 20002 30003 2 3 4"};
+	unsigned int checks = 0;
+
+	for (unsigned int n = 0; n < ARRAY_SIZE(invalid); n++) {
+		setup_upgrade();
+		assert(run_upgrade(invalid[n]) == -EINVAL && !enumerations && !releases);
+		checks++;
+	}
+	for (unsigned int n = 0; n < 38; n++) {
+		setup_upgrade();
+		switch (n) {
+		case 0: admin = false; break;
+		case 1: persistent_mode = false; break;
+		case 2: bootstrap_mode = false; break;
+		case 3: enable_output = false; break;
+		case 4: lock_interrupted = true; break;
+		case 5: parent_node.id++; break;
+		case 6: device_node.id++; break;
+		case 7: interface_node.id++; break;
+		case 8: target_intf.dev.driver = &xpad; break;
+		case 9: target_intf.dev.driver = NULL; break;
+		case 10: target_intf.authorized = false; break;
+		case 11: target_intf.condition = USB_INTERFACE_BINDING; break;
+		case 12: target_usb.descriptor.idProduct = 0x105e; break;
+		case 13: target_usb.devnum++; break;
+		case 14: target_intf.data = NULL; break;
+		case 15: session.identity.instance++; break;
+		case 16: session.identity.port++; break;
+		case 17: boot.core.device.port++; break;
+		case 18: boot.core.device.instance++; break;
+		case 19: session.boot = NULL; break;
+		case 20: boot.portnum++; break;
+		case 21: session.end_succeeded = false; break;
+		case 22: session.rt.owner = 1; break;
+		case 23: session.tmr.handle = 1; break;
+		case 24: session.tmr.held = 1; break;
+		case 25: session.pm_quiesced = true; break;
+		case 26: session.stop_error = -EPIPE; break;
+		case 27: session.stop_sent = false; break;
+		case 28: session.rt.session_active = 1; break;
+		case 29: session.rt.state = GS_RUNNING; break;
+		case 30: session.rt.error = -EIO; break;
+		case 31: session.stopping = false; break;
+		case 32: session.io_lock.held = true; break;
+		case 33: interface_lock.held = true; break;
+		case 34: target_intf.dev.name = "4-3.1:1.1"; break;
+		case 35: alt.endpoint[1].desc.wMaxPacketSize = 32; break;
+		case 36: session.ref.refs++; break;
+		case 37: boot.ref.refs++; break;
+		}
+		assert(run_upgrade(release_request) < 0 && !releases && !session.upgrade_releasing);
+		assert(session.io_lock.held == (n == 32) && interface_lock.held == (n == 33));
+		checks++;
+	}
+	for (int n = 1; n <= 2; n++) {
+		setup_upgrade();
+		mutation = n;
+		assert(run_upgrade(release_request) < 0 && releases == 1);
+		assert(target_intf.dev.driver == (n == 1 ? NULL : &foreign_driver));
+		checks++;
+	}
+	for (unsigned int waiting = 0; waiting < 2; waiting++) {
+		setup_upgrade();
+		session.output_used = session.stop_sent = !waiting;
+		assert(run_upgrade(release_request) == (ssize_t)strlen(release_request));
+		assert(releases == 1 && !target_intf.dev.driver && !target_intf.data);
+		assert(run_upgrade(release_request) < 0 && releases == 1);
+		/* A fresh probe still needs a new, explicit direct 109c acquisition. */
+		upgrade_mode = false;
+		acquire = true;
+		requested_pid = 0x109c;
+		assert(run(valid) == (ssize_t)strlen(valid) && attaches == 1 && releases == 1);
+		assert(target_intf.dev.driver == &gsn_driver.driver);
+		checks++;
+	}
+	return checks;
+}
+
+static unsigned int return_cases(void)
+{
+	const char free_request[] = "1 4-3.1:1.0 4 42 10001 20002 30003 1\n";
+	const char owned_request[] = "1 4-3.1:1.0 4 42 10001 20002 30003 2\n";
+	unsigned int checks = 0;
+
+	for (unsigned int p = 0; p < 2; p++) {
+		unsigned int pid = p ? 0x105e : 0x100a;
+
+		for (unsigned int owned = 0; owned <= 1; owned++) {
+			const char *request = owned ? owned_request : free_request;
+			reset();
+			if (p)
+				native_descriptor(pid);
+			target_intf.dev.driver = owned ? &gsn_driver.driver : NULL;
+			assert(run_return(pid, request) == (ssize_t)strlen(request));
+			assert(target_intf.dev.driver == &xpad && return_attaches == 1);
+			assert(releases == owned);
+			checks++;
+		}
+	}
+
+	for (unsigned int n = 0; n < 12; n++) {
+		reset();
+		target_intf.dev.driver = &gsn_driver.driver;
+		if (n == 0) interface_node.id++;
+		if (n == 1) parent_node.id++;
+		if (n == 2) device_node.id++;
+		if (n == 3) target_intf.dev.registered = false;
+		if (n == 4) target_intf.dev.driver = &foreign_driver;
+		if (n == 5) target_intf.dev.driver = NULL;
+		if (n == 6) xpad_present = false;
+		if (n == 7) xpad_match_result = 0;
+		if (n == 8) xpad_match_result = -EAGAIN;
+		if (n == 9) xpad_module.unloading = true;
+		if (n == 10) admin = false;
+		if (n == 11) target_intf.authorized = false;
+		assert(run_return(0x100a, owned_request) < 0);
+		assert(!releases && !return_attaches);
+		checks++;
+	}
+	reset(); /* A free-interface request cannot release a bound interface. */
+	target_intf.dev.driver = &gsn_driver.driver;
+	assert(run_return(0x100a, free_request) < 0 && !releases && !return_attaches);
+	checks++;
+	reset(); /* Disconnect while the core takes its locks. */
+	target_intf.dev.driver = &gsn_driver.driver;
+	return_event = RETURN_REMOVE;
+	assert(run_return(0x100a, owned_request) < 0 && releases == 1 && return_attaches == 1);
+	assert(!target_intf.dev.driver);
+	checks++;
+	reset(); /* A reset can replace IF0 before the driver callback starts. */
+	target_intf.dev.driver = &gsn_driver.driver;
+	return_event = RETURN_IF_CHANGED;
+	assert(run_return(0x100a, owned_request) < 0 && !releases && !return_attaches);
+	assert(foreign_intf.refs == 1 && !foreign_intf.dev.driver);
+	checks++;
+	reset(); /* A competing bind of the same driver satisfies the postcondition. */
+	return_event = RETURN_XPAD_BOUND;
+	assert(run_return(0x100a, free_request) == (ssize_t)strlen(free_request));
+	assert(target_intf.dev.driver == &xpad && !releases && return_attaches == 1);
+	checks++;
+	reset(); /* Respect another driver which won the binding. */
+	return_event = RETURN_OTHER_BOUND;
+	assert(run_return(0x100a, free_request) == -EBUSY);
+	assert(target_intf.dev.driver == &foreign_driver && !releases && return_attaches == 1);
+	checks++;
+	reset();
+	return_event = RETURN_PROBE_ERROR;
+	assert(run_return(0x100a, free_request) == -EIO && !target_intf.dev.driver);
+	checks++;
+	reset();
+	assert(run_return(0x100a, valid) == -EINVAL && !enumerations);
+	assert(run_return(0x100a, "1 4-3.1:1.0 4 42 10001 20002 0 2") == -EINVAL);
+	assert(run_return(0x100a, "1 4-3.1:1.0 4 42 10001 20002 30003 3") == -EINVAL);
+	assert(!enumerations);
+	return checks + 3;
 }
 
 int main(void)
@@ -311,7 +685,9 @@ int main(void)
 		target_intf.dev.driver = &xpad; mutation = n;
 		assert(run(valid) < 0 && releases == 1 && attaches == 1); cases++;
 	}
-	printf("PASS: %u actual-kernel claim/acquire scenarios; optional xpad, exact instance/inodes, auto/manual gate, "
+	cases += return_cases();
+	cases += upgrade_cases();
+	printf("PASS: %u actual-kernel claim/acquire/return scenarios; upgrade detach and direct re-acquire, optional xpad, exact instance/inodes, auto/manual gate, "
 		"concurrent task, single consume, malformed input, disconnect/replacement/attach failure, "
 		"balanced refs and no surviving permission\n", cases);
 	return 0;

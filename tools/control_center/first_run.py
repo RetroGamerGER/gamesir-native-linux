@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from artifacts import BackendError
+from artifacts import BackendError, COMPONENTS
 from backend import Request
 from app_packages import AppImageTransactions
 from helper_setup import load_payload, SetupInspector, SetupSession
@@ -22,6 +22,9 @@ class FirstInspection:
             review = o.inspector.inspect(payload)
             host = o.reader(Request('install', ('core',))).collect()
             bundle.check_host(host, o.clock())
+            if (review is not None and host.headers_release != host.kernel
+                    and COMPONENTS['core'][0] not in dict(host.installed)):
+                raise BackendError('matching_headers_required')
             transport = o.transport_factory(bundle.pins)
             if review is None: bundle.attest(transport.auditor)
             return bundle, payload, review, host, transport, ''

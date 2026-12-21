@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Compact desktop tests. No real input, broker, network or authorization."""
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+from test_desktop_ui import Controller, fixture, ROOT
+from compact import CompactModel, EMPTY
+from desktop_client import DesktopController
+from desktop_plan import PREVIOUS, TARGET
+from desktop_ui import create_desktop
+from stick_calibration import Calibration
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtTest import QTest
+
+
+class Compact(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QGuiApplication.instance() or QGuiApplication([])
+        cls.app.setQuitOnLastWindowClosed(False)
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.settings = Path(directory.name) / 'settings.ini'
+        self.controller = Controller()
+        self.reader = Mock()
+        self.reader.sample.return_value = dict(EMPTY, connected=True, lx=-.25, ly=.37, battery=82,
+                                              error='', gyro=[1, 0, -.5], buttons=['L4'], lt=.5)
+        self.vibrate = Mock(return_value='ok')
+        self.calibrate = Mock()
+        self.update = Mock(return_value='0.1.0.alpha3-20.1')
+
+    def open(self, initial=None, auto=True):
+        self.controller.initial = initial or fixture('ready', tmr=True)
+        self.engine = create_desktop(self.controller, self.settings, auto_install=auto,
+            compact_factory=lambda setup: CompactModel(setup, self.reader, self.calibrate,
+                                                       update=self.update, vibrate=self.vibrate))
+        self.model = self.engine.desktop_model
+        self.panel = self.model.compact
+        self.window = self.engine.window
+        self.addCleanup(self.close)
+        self.window.resize(938, 604)
+        self.model.setLanguage('de')
+        self.wait(lambda: self.model.job is None and self.model.snapshot['state'] != 'checking')
+
+    def close(self):
+        self.model.shutdown()
+        self.window.close()
+        self.engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertFalse(self.engine.qml_errors, self.engine.qml_errors[:2])
+
+    def wait(self, check):
+        until = time.monotonic() + 4
+        while not check():
+            self.assertLess(time.monotonic(), until, self.engine.qml_errors[:3])
+            QTest.qWait(8)
+        QTest.qWait(20)
+
+    def test_authorize_one_update_for_verified_previous_only(self):
+        self.controller.result = fixture('ready', tmr=True)
+        self.open(fixture('repair', installed=PREVIOUS, auto_update=True, tmr=True))
+        self.assertEqual(self.model.snapshot['installed'], TARGET)
+        self.assertFalse(self.calibrate.called or self.update.called)
+        self.model.refresh()
+        self.wait(lambda: self.model.job is None)
+        self.assertEqual([(a, f) for a, f, _ in self.controller.writes], [('repair', 'a' * 64)])
+
+    def test_cancelled_upgrade_stays_manual_after_refresh(self):
+        self.controller.result = fixture('cancelled')
+        self.open(fixture('repair', installed=PREVIOUS, auto_update=True, distribution='garuda'))
+        self.assertEqual(self.model.view['state'], 'cancelled')
+        self.model.refresh()
+        self.wait(lambda: self.model.job is None)
+        self.model.request('repair')
+        self.assertEqual(self.model.review, 'repair')
+        self.assertIn('aktualisieren', self.model.view['title'])
+        self.model.cancel()
+        self.assertEqual([x[0] for x in self.controller.writes], ['repair'])
+
+    def test_unverified_or_wrong_version_never_prompts(self):
+        self.open(fixture('repair', installed=PREVIOUS, auto_update=False))
+        self.assertFalse(self.controller.writes)
+        for changes in (dict(installed=TARGET), dict(installed='0.1.0.alpha3-26'),
+                        dict(installed='0.1.0.alpha3-20.2'), dict(distribution='arch'),
+                        dict(error='host_changed'), dict(actions=[]), dict(fingerprint='')):
+            self.model.auto_install = True
+            self.model.receive(dict(fixture('repair', installed=PREVIOUS, auto_update=True), **changes))
+            self.assertIsNone(self.model.job)
+        self.assertFalse(self.controller.writes)
+
+    def test_upgrade_revision_and_existing_integrations_must_be_verified(self):
+        previous = fixture('repair', installed=PREVIOUS, auto_update=True, tmr=True, steam=True)
+        target = fixture('ready', installed=TARGET, auto_update=False, tmr=True, steam=True)
+        for changes, expected in (({}, 'ready'), ({'steam': False}, 'uncertain'), ({'tmr': False}, 'uncertain'),
+                                  ({'installed': PREVIOUS}, 'uncertain'), ({'state': 'repair'}, 'uncertain')):
+            snapshots = iter((previous, previous, dict(target, **changes)))
+            payload = Mock()
+            payload.invoke.return_value = ('ready', '', 'verifying')
+            client = DesktopController(payload, inspect=lambda uid: (next(snapshots),), uid=1000)
+            result = client.execute('repair', client.inspect()['fingerprint'], Mock())
+            self.assertEqual(result['state'], expected)
+            payload.invoke.assert_called_once()
+
+    def test_auto_only_once_even_after_uninstall(self):
+        self.open(fixture())
+        self.assertEqual([x[0] for x in self.controller.writes], ['install'])
+        self.controller.result = fixture('removed')
+        self.model.request('remove')
+        self.assertEqual(self.model.review, 'remove')
+        self.model.confirm()
+        self.wait(lambda: self.model.job is None)
+        self.model.refresh()
+        self.wait(lambda: self.model.job is None)
+        self.assertEqual(self.model.snapshot['state'], 'available')
+        self.assertEqual([x[0] for x in self.controller.writes], ['install', 'remove'])
+
+    def test_cancellation_consumes_automatic_request(self):
+        self.controller.result = fixture('cancelled')
+        self.open(fixture(distribution='garuda'))
+        self.assertEqual(self.model.view['state'], 'cancelled')
+        self.model.refresh()
+        self.wait(lambda: self.model.job is None)
+        self.assertTrue(self.model.view['canInstall'])
+        self.assertEqual(len(self.controller.writes), 1)
+
+    def test_first_locked_does_not_prompt_later(self):
+        self.open(fixture('busy', installed=''))
+        self.controller.initial = fixture()
+        self.model.refresh()
+        self.wait(lambda: self.model.job is None)
+        self.assertFalse(self.controller.writes)
+
+    def test_incomplete_plan_is_not_automatic(self):
+        self.open(fixture(fingerprint=''))
+        self.assertFalse(self.controller.writes)
+        self.assertFalse(self.model.view['canInstall'])
+
+    def test_newer_is_read_only_even_with_bogus_actions(self):
+        self.open(fixture('newer', installed='0.1.0.alpha3-26', tmr=True, actions=['remove', 'repair', 'pause']))
+        self.wait(lambda: self.panel.view['connected'])
+        for action in ('calibrate', 'vibration', 'pause', 'resume', 'steam', 'gamescope'):
+            self.panel.action(action)
+        self.model.request('remove')
+        self.assertFalse(self.model.review or self.controller.writes or self.calibrate.called or self.vibrate.called)
+
+    @patch('compact.open_library')
+    def test_steam_button_runs_once_off_thread_and_reports_failure(self, launch):
+        self.open()
+        self.panel.openSteam()
+        launch.assert_not_called()
+        self.panel.action('paddles')
+        button = self.window.findChild(QObject, 'compactOpenSteam')
+        notice = self.window.findChild(QObject, 'compactSteamNotice')
+        self.wait(lambda: button.isVisible() and button.isEnabled())
+        self.assertFalse(notice.isVisible())
+        release = threading.Event()
+        threads = []
+        def delayed():
+            threads.append(threading.get_ident())
+            release.wait(3)
+            return 'error'
+        launch.side_effect = delayed
+        try:
+            point = button.mapToScene(QPointF(button.width()/2, button.height()/2)).toPoint()
+            QTest.mouseClick(self.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
+            self.wait(lambda: threads and not button.isEnabled())
+            self.assertNotEqual(threads[0], threading.get_ident())
+            self.panel.openSteam()
+            self.assertTrue(self.panel.view['running'])
+            launch.assert_called_once_with()
+        finally:
+            release.set()
+        self.wait(lambda: button.isEnabled() and notice.isVisible())
+        self.assertIn('nicht geöffnet', notice.property('text'))
+        self.model.setLanguage('en')
+        self.assertIn('Could not open Steam', notice.property('text'))
+        launch.side_effect = ['pending', 'ok']
+        self.panel.openSteam()
+        self.wait(lambda: self.panel.result == 'pending')
+        self.assertIn('taking longer', notice.property('text'))
+        self.panel.openSteam()
+        self.wait(lambda: self.panel.result == 'ok')
+        self.assertFalse(notice.isVisible())
+        self.assertFalse(self.controller.writes or self.calibrate.called or self.vibrate.called)
+        self.assertEqual(launch.call_count, 3)
+
+    @patch('compact.open_library')
+    def test_late_steam_reply_after_closing_dialog_does_not_leak(self, launch):
+        self.open()
+        self.panel.action('paddles')
+        self.wait(lambda: self.window.findChild(QObject, 'compactOpenSteam').isVisible())
+        launch.return_value = 'error'
+        self.panel.openSteam()
+        self.window.findChild(QObject, 'compactDialog').close()
+        self.wait(lambda: not self.panel.reserved())
+        self.panel.action('inputs')
+        self.panel.openSteam()
+        self.assertEqual(self.panel.view['result'], '')
+        launch.assert_called_once()
+
+    def test_four_live_panels_and_disconnection(self):
+        self.open()
+        self.wait(lambda: self.panel.view['connected'])
+        self.assertFalse(self.controller.writes or self.calibrate.called or self.update.called)
+        self.assertEqual(self.panel.view['lx'], -.25)
+        for name in ('inputs', 'gyro', 'paddles', 'vibration', 'updates'):
+            self.panel.action(name)
+            popup = self.window.findChild(QObject, 'compactDialog')
+            self.wait(lambda: popup.property('visible') and not self.panel.task)
+            self.model.request('remove')
+            self.assertFalse(self.model.review)
+            if name == 'updates':
+                self.assertEqual(self.panel.view['updateStatus'], 'current')
+            if name == 'inputs':
+                def active(item):
+                    if item.objectName() == 'testButtonL4' and item.property('down'):
+                        return True
+                    return any(active(child) for child in item.childItems())
+                self.wait(lambda: active(self.window.contentItem()))
+            if name == 'vibration':
+                for motor in range(4):
+                    self.panel.motor(motor)
+                    self.panel.motor(motor)
+                    self.wait(lambda: not self.panel.task)
+                self.assertEqual(self.vibrate.call_count, 4)
+            self.assertFalse(self.window.grabWindow().isNull())
+            popup.close()
+            self.wait(lambda: not self.panel.reserved())
+        self.assertEqual(self.update.call_count, 1)
+        self.reader.sample.return_value = EMPTY
+        self.wait(lambda: not self.panel.view['connected'])
+        self.assertEqual(self.panel.view['lx'], 0)
+        self.assertFalse(self.panel.view['canCalibrate'])
+
+    def test_calibration_excludes_package_ops_and_no_replay(self):
+        view = Calibration().snapshot()
+        calls = []
+        def call(op, **fields):
+            calls.append(op)
+            if op == 'list':
+                return {'targets': [{'pid': 0x109c, 'port': '1-1'}]}
+            if op == 'select':
+                view.update(phase='ready', running=True, canStart=True)
+            elif op == 'prepare':
+                view.update(phase='measuring', canStart=False)
+            elif op == 'poll' and view['phase'] == 'measuring':
+                view.update(phase='ready_to_finish', canFinish=True)
+            elif op == 'finish':
+                view.update(phase='completed', canFinish=False, running=False)
+            return {'view': dict(view)}
+        self.calibrate.return_value.call.side_effect = call
+        self.open()
+        self.wait(lambda: self.panel.view['canCalibrate'])
+        bridge = self.panel.live
+        self.model.request('repair')
+        self.assertFalse(bridge.open())
+        self.model.cancel()
+        self.wait(lambda: self.panel.view['canCalibrate'])
+        self.panel.action('calibrate')
+        self.wait(lambda: bridge.view['phase'] == 'selecting')
+        self.assertEqual(calls, ['list'])
+        self.model.request('remove')
+        self.assertFalse(self.model.review)
+        bridge.select(0)
+        self.wait(lambda: bridge.view['canStart'])
+        bridge.finish()
+        bridge.start()
+        self.wait(lambda: bridge.view['canFinish'])
+        bridge.finish()
+        bridge.finish()
+        self.wait(lambda: not bridge.inUse and bridge.view['phase'] == 'completed')
+        self.assertEqual(calls.count('prepare'), 1)
+        self.assertEqual(calls.count('finish'), 1)
+        self.window.findChild(QObject, 'calibrationDialog').close()
+        self.wait(lambda: not self.panel.reserved())
+        self.assertFalse(self.controller.writes)
+
+    def test_unknown_calibration_completion_locks_changes_without_preventing_exit(self):
+        self.calibrate.side_effect = ValueError()
+        self.open()
+        self.wait(lambda: self.panel.view['canCalibrate'])
+        self.panel.action('calibrate')
+        self.wait(lambda: self.panel.live.blocked and not self.panel.live.session_active)
+        self.window.findChild(QObject, 'calibrationDialog').close()
+        self.wait(lambda: not self.panel.dialog)
+        self.model.request('repair')
+        self.assertFalse(self.model.review or self.panel.view['busy'])
+        self.assertTrue(self.panel.view['hint'])
+        for name in ('Inputs', 'Paddles', 'Repair', 'Remove', 'Gyro', 'Updates'):
+            self.assertFalse(self.window.findChild(QObject, 'compact' + name).property('enabled'))
+
+    def test_pause_resume_clears_previous_pause(self):
+        current = fixture('active', actions=['pause', 'resume'])
+        payload = Mock()
+        payload.invoke.side_effect = [('paused', '', 'verifying'), ('active', '', 'verifying')]
+        client = DesktopController(payload, inspect=lambda uid: (current,), uid=1000)
+        for command, expected in (('pause', 'paused'), ('resume', 'active')):
+            plan = client.inspect()
+            self.assertEqual(client.execute(command, plan['fingerprint'], Mock())['state'], expected)
+        self.assertEqual(client.inspect()['state'], 'active')
+
+    def test_toggle_requires_fresh_package_result(self):
+        current = fixture('active', actions=['steam_on'], steam=False)
+        payload = Mock()
+        payload.invoke.return_value = ('active', '', 'verifying')
+        client = DesktopController(payload, inspect=lambda uid: (current,), uid=1000)
+        result = client.execute('steam_on', client.inspect()['fingerprint'], Mock())
+        self.assertEqual(result['state'], 'uncertain')
+        self.assertFalse(result['actions'])
+
+    def test_compact_preview_checks_only_local_version(self):
+        self.update = None
+        self.open()
+        with patch('release_download.ReleaseDownloader.fetch_catalog') as remote:
+            for language, phrase in (('de', 'Online-Prüfung'), ('en', 'Online checks')):
+                self.model.setLanguage(language)
+                self.panel.action('updates')
+                self.wait(lambda: not self.panel.task)
+                self.assertEqual(self.panel.view['result'], 'offline')
+                self.assertEqual(self.panel.view['updateStatus'], '')
+                label = self.window.findChild(QObject, 'compactUpdateSource')
+                self.assertIn(phrase, label.property('text'))
+                self.window.findChild(QObject, 'compactDialog').close()
+                self.wait(lambda: not self.panel.reserved())
+            remote.assert_not_called()
+        self.assertFalse(self.controller.writes)
+
+    def test_older_install_has_actionable_local_update(self):
+        self.update = None
+        self.open(fixture('repair', installed='0.1.0.alpha3-20.1', tmr=True))
+        self.panel.action('updates')
+        self.wait(lambda: not self.panel.task)
+        self.assertEqual(self.panel.view['result'], 'offline')
+        self.assertEqual(self.panel.view['updateStatus'], 'bundled')
+        self.assertFalse(self.controller.writes)
+
+
+if __name__ == '__main__':
+    unittest.main()

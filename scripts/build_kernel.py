@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 import platform
 import re
+import shutil
 import subprocess
+import tempfile
 import sys
 from kernel_toolchain import build_plan
 
@@ -51,7 +53,9 @@ def classify_warnings(output, compiler_family):
             "unclassified_warnings": unclassified}
 
 
-def main():
+def main(*, source=None, build=None):
+    source = ROOT if source is None else source
+    build = BUILD if build is None else build
     release = platform.release()
     headers = Path("/lib/modules") / release / "build"
     if not headers.is_dir() or not (headers / "Module.symvers").is_file():
@@ -59,9 +63,9 @@ def main():
     uts = (headers / "include/generated/utsrelease.h").read_text()
     if f'"{release}"' not in uts:
         raise SystemExit("Kernel/header release mismatch")
-    BUILD.mkdir(parents=True, exist_ok=True)
+    build.mkdir(parents=True, exist_ok=True)
     REPORT.mkdir(parents=True, exist_ok=True)
-    plan = build_plan(headers, ROOT / 'kernel', output=BUILD)
+    plan = build_plan(headers, source / 'kernel', output=build)
     result = subprocess.run(plan['argv'], env=plan['env'], text=True,
                             capture_output=True, timeout=120)
     output = result.stdout + result.stderr
@@ -74,7 +78,7 @@ def main():
         (REPORT / "kernel-build.json").write_text(json.dumps(report, indent=2) + "\n")
         print(output)
         return result.returncode
-    module = BUILD / "gs_native.ko"
+    module = build / "gs_native.ko"
     meta = subprocess.check_output(["modinfo", str(module)], text=True)
     (REPORT / "kernel-modinfo.txt").write_text(meta)
     vermagic = subprocess.check_output(["modinfo", "-F", "vermagic", str(module)], text=True).strip()
@@ -106,5 +110,32 @@ def main():
     return 1 if errors else 0
 
 
+def run_local(analyze=None):
+    """Use a private build tree when make cannot represent the checkout path."""
+    if re.fullmatch(r'[A-Za-z0-9_./+-]+', str(ROOT)):
+        result = main()
+        return result if result or analyze is None else analyze(ROOT, BUILD)
+
+    # Kbuild splits M= and MO= on whitespace even with one argv element.
+    # Keep both the source snapshot and its .cmd files alive through analysis.
+    from package_alpha import DKMS_SOURCE_FILES
+    with tempfile.TemporaryDirectory(prefix='gs-kbuild-', dir='/tmp') as tmp:
+        source = Path(tmp)
+        for relative in DKMS_SOURCE_FILES:
+            original = ROOT / relative
+            if original.is_symlink() or not original.is_file():
+                raise ValueError(f'Expected regular kernel source: {relative}')
+            target = source / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(original, target)
+        build = source / 'out'
+        result = main(source=source, build=build)
+        if result:
+            return result
+        BUILD.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(build / 'gs_native.ko', BUILD / 'gs_native.ko')
+        return analyze(source, build) if analyze else 0
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run_local())

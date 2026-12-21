@@ -82,6 +82,18 @@ class Reconnect(unittest.TestCase):
         self.host.complete("info", output=HEALTHY)
         self.assert_reclaimed(fresh)
 
+    def test_disconnect_waits_for_a_complete_replacement_scan(self):
+        native, _ = self.pending_info()
+        result = proof(native).splitlines()[0] + "\npid=109c state=4 error=-19 OUT=1 session=0"
+        self.host.complete("info", rc=1, output=result)
+        fresh = self.replacement()
+        self.scan_sequence([dict(self.host.devices), self.partial()])
+        before = list(self.host.calls)
+        self.tick()
+        self.assertEqual(self.manager.entries[PORT].pending_status, (1, result))
+        self.assertEqual(self.host.calls, before)
+        self.assert_reclaimed(fresh)
+
     def test_reconnect_between_tick_snapshot_and_passive_completion_is_fresh_start(self):
         self.pending_info()
         self.host.complete("info", output=HEALTHY)
@@ -811,7 +823,7 @@ class StartBudgetRecovery(unittest.TestCase):
                     self.host.input_error = ''
                 elif event == 'pm':
                     self.tick()
-                    self.host.complete('info', output=HEALTHY.replace('state=1', 'state=3'))
+                    self.host.complete('info', output=HEALTHY.replace('state=1', 'state=3').replace('session=1', 'session=0'))
                     self.tick(2)
                     self.host.complete('resume')
                     self.tick()

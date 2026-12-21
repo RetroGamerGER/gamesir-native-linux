@@ -12,9 +12,12 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
+import tempfile
+import zipfile
 
 from package_alpha import safe_destination, real_effective_uid
 
@@ -96,7 +99,7 @@ def tree(source, target, *, recursive=True, skip=()):
     for folder, dirs, files in os.walk(source, followlinks=False):
         dirs[:] = sorted(d for d in dirs if d not in skip and not (Path(folder) / d).is_symlink()) if recursive else []
         for name in sorted(files):
-            if name.endswith(('.pyc', '.pyo')):
+            if name in skip or name.endswith(('.pyc', '.pyo')):
                 continue
             path = Path(folder) / name
             if path.is_file():
@@ -168,7 +171,6 @@ def package_notices(appdir, sources):
 def stage_reviewed_packages(directory, target):
     # Explicit build-only profile. Never derive trust from a package, host probe
     # or a generated staging manifest; no helper invocation or authentication.
-    import sys
     sys.path.insert(0, str(ROOT / 'tools/control_center'))
     from app_packages import load_bundle, bounded_file
     from package_catalog import CATALOG
@@ -223,12 +225,71 @@ def stage_calibration_helper(directory, app):
     copy(source / 'tmr-helper.json', app / 'tmr-helper.json')
 
 
-def stage(destination, *, reviewed_packages=None, reviewed_helper=None, reviewed_tmr=None):
-    if reviewed_helper is not None and reviewed_packages is None:
-        raise ValueError('Helper payload requires an independently reviewed package bundle')
-    dest = safe_output(destination)
-    if os.uname().machine != 'x86_64' or sys.platform != 'linux':
-        raise ValueError('Current local build profile requires Linux x86_64')
+def stage_desktop(driver, app):
+    """Stage a checksum-pinned desktop installer without signing or installation."""
+    sys.path.insert(0, str(ROOT / 'tools/control_center'))
+    from desktop_plan import check_core, REVIEW
+    from desktop_tmr import ARCHIVES, HELPER_FILES, check_archive
+    from tmr_wire import FILES, encode
+    import io
+    import tarfile
+    driver = Path(driver)
+    if driver.is_symlink() or not driver.is_file() or driver.stat().st_size != REVIEW.size:
+        raise ValueError('Expected the reviewed local DKMS build')
+    package = driver.read_bytes()
+    check_core(package)
+    extras = {}
+    for filename, (_, _, size, _) in ARCHIVES.items():
+        path = driver.with_name(filename)
+        if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
+            raise ValueError('Missing or invalid desktop companion: ' + filename)
+        extras[filename] = path.read_bytes()
+        check_archive(filename, extras[filename])
+    with tarfile.open(fileobj=io.BytesIO(extras['tmr.pkg.tar.gz']), mode='r:gz') as archive:
+        pins = {name: sha(archive.extractfile(name.lstrip('/')).read()) for name in FILES}
+    if pins != HELPER_FILES:
+        raise ValueError('Calibration companion does not match the reviewed files')
+    (app / 'tmr-helper.json').write_bytes(encode({'schema': 1, 'files': pins}))
+    # The compact preview has no signed baseline yet. Never ship the legacy feed.
+    from package_catalog import parse_policy
+    from package_wire import decode
+    policy_name = 'compact-signing-policy.json'
+    policy_data = (ASSETS / policy_name).read_bytes()
+    policy = parse_policy(decode(policy_data))
+    if (len(policy['keys']) != 1 or policy['minimum_revision'] < 5
+            or policy['keys'][0]['id'] != '8e636f45c6384da13039ff5a0df8fc2576a5935974331a122ae731995b067b80'):
+        raise ValueError('Unexpected compact update policy')
+    (app / policy_name).write_bytes(policy_data)
+    copy(ROOT / 'tools/haptics/gamesir_haptics.py', app / 'app/gamesir_haptics.py')
+    members = ('artifacts.py', 'backend.py', 'package_host.py', 'package_alpm.py',
+               'desktop_plan.py', 'desktop_worker.py', 'desktop_runtime.py', 'desktop_packages.py',
+               'desktop_tmr.py', 'desktop_haptics.py', 'desktop_receiver.py')
+    target = app / 'desktop.zip'
+    with tempfile.TemporaryDirectory(prefix='gs-alpm-') as tmp:
+        bridge = Path(tmp) / 'alpm_bridge.so'
+        run(['/usr/bin/cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-O2', '-march=x86-64', '-mtune=generic',
+             '-fPIC', '-shared',
+             '-Wl,-z,relro,-z,now', str(app / 'app/alpm_bridge.c'), '-o', str(bridge), '-lalpm'])
+        with zipfile.ZipFile(target, 'x') as archive:
+            for name in members:
+                archive.writestr(zipfile.ZipInfo(name), (app / 'app' / name).read_bytes())
+            archive.writestr(zipfile.ZipInfo('alpm_bridge.so'), bridge.read_bytes())
+            archive.writestr(zipfile.ZipInfo('core.pkg.tar.gz'), package)
+            for name, data in sorted(extras.items()):
+                archive.writestr(zipfile.ZipInfo(name), data)
+    payload = sha(target.read_bytes())
+    loader = sha((app / 'app/desktop_loader.py').read_bytes())
+    (app / 'app/desktop_pins.py').write_text(
+        '# SPDX-License-Identifier: GPL-2.0-only\n'
+        f'PAYLOAD = {payload!r}\nLOADER = {loader!r}\n')
+    return {'mode': 'desktop', 'targets': ['cachyos', 'garuda'], 'arch': 'x86_64',
+            'driver': REVIEW.version, 'driver_sha256': REVIEW.digest, 'source': REVIEW.source_commit,
+            'update_key_id': policy['keys'][0]['id'], 'online_updates': False,
+            'companions': {name: sha(data) for name, data in extras.items()},
+            'payload_sha256': payload, 'loader_sha256': loader, 'installed': False}
+
+
+def stage_host_sdk(appdir):
     import sysconfig
     import PySide6
     import shiboken6
@@ -239,8 +300,6 @@ def stage(destination, *, reviewed_packages=None, reviewed_helper=None, reviewed
     shiboken = Path(shiboken6.__file__).parent
     qml = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.QmlImportsPath))
     plugins = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))
-    appdir = dest / 'GameSir-Control-Center.AppDir'
-    appdir.mkdir(parents=True)
     copy(Path(sys.executable).resolve(), appdir / 'usr/bin/python3', 0o755)
     tree(stdlib, appdir / 'usr/lib' / prefix, skip=SKIP_DIRS)
     remove_unused_stdlib_extensions(appdir / 'usr/lib' / prefix / 'lib-dynload')
@@ -262,6 +321,45 @@ def stage(destination, *, reviewed_packages=None, reviewed_helper=None, reviewed
     for folder in PLUGIN_TREES:
         if (plugins / folder).is_dir():
             tree(plugins / folder, appdir / 'usr/lib/qt6/plugins' / folder)
+    sources, external, glibc = bundle_libraries(appdir)
+    sources.update((pyside / '__init__.py', shiboken / '__init__.py', Path(sys.executable).resolve()))
+    packages, absent_notices = package_notices(appdir, sources)
+    licenses = appdir / 'usr/share/licenses' / APP_ID
+    copy(stdlib / 'LICENSE.txt', licenses / 'PYTHON-LICENSE.txt')
+    for name, path in (
+            ('QtCore-header.h', '/usr/include/qt6/QtCore/qobject.h'),
+            ('QtQuick-header.h', '/usr/include/qt6/QtQuick/qquickitem.h'),
+            ('QtControls-header.h', '/usr/include/qt6/QtQuickControls2/qquickstyle.h'),
+            ('PySide6-header.h', '/usr/include/PySide6/pyside.h'),
+            ('Shiboken6-header.h', '/usr/include/shiboken6/sbkpython.h')):
+        copy(path, licenses / 'selected-license-evidence' / name)
+    return {'python': sys.version.split()[0], 'pyside': PySide6.__version__,
+            'qt': QLibraryInfo.version().toString(), 'architecture': 'x86_64',
+            'required_glibc': glibc, 'host_libraries': external,
+            'packages': packages, 'packages_without_local_notices': absent_notices}
+
+
+def stage_asset_sources(destination, *, compact):
+    """Keep the other profile's update policy out of bundled source copies too."""
+    excluded = 'release-signing-policy.json' if compact else 'compact-signing-policy.json'
+    tree(ASSETS, destination, skip=(excluded,))
+
+
+def stage(destination, *, reviewed_packages=None, reviewed_helper=None, reviewed_tmr=None,
+          desktop_driver=None):
+    if desktop_driver is not None and any(x is not None for x in (reviewed_packages, reviewed_helper, reviewed_tmr)):
+        raise ValueError('Select one package management path')
+    if reviewed_helper is not None and reviewed_packages is None:
+        raise ValueError('Helper payload requires an independently reviewed package bundle')
+    dest = safe_output(destination)
+    if os.uname().machine != 'x86_64' or sys.platform != 'linux':
+        raise ValueError('Current local build profile requires Linux x86_64')
+    appdir = dest / 'GameSir-Control-Center.AppDir'
+    appdir.mkdir(parents=True)
+    # Desktop builds are a project overlay. The distribution tool supplies the
+    # audited baseline instead of shipping the build host's CPU-specific SDK.
+    runtime = stage_host_sdk(appdir) if desktop_driver is None else {'project_only': True}
+    (appdir / 'usr/bin').mkdir(parents=True, exist_ok=True)
     app = appdir / 'usr/share' / APP_ID
     tree(ROOT / 'tools/control_center', app / 'app')
     copy(ASSETS / 'entry.py', app / 'entry.py')
@@ -269,6 +367,8 @@ def stage(destination, *, reviewed_packages=None, reviewed_helper=None, reviewed
         stage_calibration_helper(reviewed_tmr, app)
     binding = (stage_reviewed_packages(reviewed_packages, app / 'reviewed-packages')
                if reviewed_packages is not None else None)
+    if desktop_driver is not None:
+        binding = stage_desktop(desktop_driver, app)
     if reviewed_helper is not None:
         binding['helper_setup_included'] = True
         binding['helper_setup'] = stage_reviewed_helper(reviewed_helper, reviewed_packages, app / 'helper-payload')
@@ -282,6 +382,11 @@ def stage(destination, *, reviewed_packages=None, reviewed_helper=None, reviewed
                 'Review GameSir package installation and removal (PRE-ALPHA)').replace(
                 'GameSir Native Linux Statusanzeige (PRE-ALPHA, nur lesend)',
                 'GameSir-Pakete prüfen, installieren und entfernen (PRE-ALPHA)')
+            if desktop_driver is not None:
+                text = text.replace('Review GameSir package installation and removal',
+                                    'Set up, repair and remove the GameSir driver').replace(
+                    'GameSir-Pakete prüfen, installieren und entfernen',
+                    'GameSir-Treiber einrichten, reparieren und entfernen')
             desktop.write_text(text)
     copy(ASSETS / f'{APP_ID}.svg', appdir / f'{APP_ID}.svg')
     copy(ASSETS / f'{APP_ID}.svg', appdir / 'usr/share/icons/hicolor/scalable/apps' / f'{APP_ID}.svg')
@@ -291,29 +396,18 @@ def stage(destination, *, reviewed_packages=None, reviewed_helper=None, reviewed
         'base=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)\nexec "$base/AppRun" "$@"\n')
     (appdir / 'usr/bin' / APP_ID).chmod(0o755)
     (appdir / 'usr/bin/qt.conf').write_text('[Paths]\nPrefix=..\nPlugins=lib/qt6/plugins\nQmlImports=lib/qt6/qml\n')
-    sources, external, glibc = bundle_libraries(appdir)
-    sources.update((pyside / '__init__.py', shiboken / '__init__.py', Path(sys.executable).resolve()))
-    packages, absent_notices = package_notices(appdir, sources)
-    licenses = appdir / 'usr/share/licenses' / APP_ID
-    copy(ROOT / 'COPYING', licenses / 'COPYING')
-    copy(stdlib / 'LICENSE.txt', licenses / 'PYTHON-LICENSE.txt')
-    for name, path in (
-            ('QtCore-header.h', '/usr/include/qt6/QtCore/qobject.h'),
-            ('QtQuick-header.h', '/usr/include/qt6/QtQuick/qquickitem.h'),
-            ('QtControls-header.h', '/usr/include/qt6/QtQuickControls2/qquickstyle.h'),
-            ('PySide6-header.h', '/usr/include/PySide6/pyside.h'),
-            ('Shiboken6-header.h', '/usr/include/shiboken6/sbkpython.h')):
-        copy(path, licenses / 'selected-license-evidence' / name)
+    copy(ROOT / 'COPYING', appdir / 'usr/share/licenses' / APP_ID / 'COPYING')
     # Include build/launcher sources alongside readable application sources.
     docs = appdir / 'usr/share/doc' / APP_ID
     copy(Path(__file__), docs / 'source/scripts/package_control_center.py')
     copy(ROOT / 'scripts/package_alpha.py', docs / 'source/scripts/package_alpha.py')
-    tree(ASSETS, docs / 'source/packaging/control-center')
+    if desktop_driver is not None:
+        for name in ('desktop_driver.py', 'desktop_companion.py', 'package_tmr_helper.py'):
+            copy(ROOT / 'scripts' / name, docs / 'source/scripts' / name)
+        copy(ROOT / 'docs/DESKTOP_SETUP.md', docs / 'DESKTOP_SETUP.md')
+    stage_asset_sources(docs / 'source/packaging/control-center', compact=desktop_driver is not None)
     manifest = {'schema': 1, 'name': APP_ID, 'version': version(),
-                'python': sys.version.split()[0], 'pyside': PySide6.__version__,
-                'qt': QLibraryInfo.version().toString(), 'architecture': 'x86_64',
-                'required_glibc': glibc, 'host_libraries': external,
-                'packages': packages, 'packages_without_local_notices': absent_notices,
+                **runtime,
                 'release_ready': False, 'corresponding_source_review': 'pending',
                 'runtime_provenance_review': 'pending', 'installed': False,
                 'package_binding': binding,
@@ -324,14 +418,30 @@ def stage(destination, *, reviewed_packages=None, reviewed_helper=None, reviewed
     return appdir
 
 
+MAX_RUNTIME_BYTES = 64 * 1024 * 1024
+
+
 def runtime_from_appimage(path, expected):
     if not re.fullmatch(r'[0-9a-f]{64}', expected):
         raise ValueError('Explicit SHA256 pin required for local runtime container')
-    with Path(path).open('rb') as stream:
-        data = stream.read(64 * 1024 * 1024 + 1)
-    if len(data) > 64 * 1024 * 1024:
-        raise ValueError('Runtime container exceeds local profile size limit')
-    if sha(data) != expected or len(data) < 64 or data[:11] != b'\x7fELF\x02\x01\x01\x00AI\x02':
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError('Expected a regular local runtime container')
+        # Keep the ELF and the first four SquashFS bytes. Hash the entire
+        # pinned donor, including any larger payload, on the same open FD.
+        data = stream.read(min(info.st_size, MAX_RUNTIME_BYTES + 4))
+        digest = hashlib.sha256(data)
+        remaining = info.st_size - len(data)
+        while remaining:
+            block = stream.read(min(remaining, 1024 * 1024))
+            if not block:
+                raise ValueError('Runtime container became shorter during verification')
+            digest.update(block)
+            remaining -= len(block)
+        if stream.read(1):
+            raise ValueError('Runtime container grew during verification')
+    if digest.hexdigest() != expected or len(data) < 64 or data[:11] != b'\x7fELF\x02\x01\x01\x00AI\x02':
         raise ValueError('Runtime container hash or type-2 ELF identity differs')
     if struct.unpack_from('<H', data, 18)[0] != 62:
         raise ValueError('Runtime must be x86_64')
@@ -348,7 +458,7 @@ def runtime_from_appimage(path, expected):
     return data[:end]
 
 
-def image(appdir, destination, runtime_container, container_sha, *, epoch=0):
+def image(appdir, destination, runtime_container, container_sha, *, epoch=0, squash_tool='/usr/bin/mksquashfs'):
     dest = safe_output(destination)
     appdir = Path(appdir).resolve()
     if type(epoch) is not int or epoch < 0 or epoch > 0xffffffff:
@@ -358,6 +468,8 @@ def image(appdir, destination, runtime_container, container_sha, *, epoch=0):
     if appdir == dest or appdir in dest.parents:
         raise ValueError('Image output cannot be inside its AppDir')
     manifest = json.loads((appdir / 'BUILD_INPUTS.json').read_text())
+    if manifest.get('project_only'):
+        raise ValueError('Prepare the desktop overlay with the verified distribution runtime first')
     recorded = manifest.get('files', {})
     actual = {p.relative_to(appdir).as_posix(): sha(p.read_bytes()) for p in appdir.rglob('*')
               if p.is_file() and not p.is_symlink() and p != appdir / 'BUILD_INPUTS.json'}
@@ -366,9 +478,11 @@ def image(appdir, destination, runtime_container, container_sha, *, epoch=0):
     if any(p.is_symlink() and p != appdir / '.DirIcon' for p in appdir.rglob('*')):
         raise ValueError('Unexpected redirected AppDir content')
     runtime = runtime_from_appimage(runtime_container, container_sha)
+    if not Path(squash_tool).is_absolute() or not Path(squash_tool).is_file():
+        raise ValueError('An absolute path to the local mksquashfs build tool is required')
     dest.mkdir(parents=True)
     squash = dest / 'payload.squashfs'
-    run(['/usr/bin/mksquashfs', str(appdir), str(squash), '-noappend', '-all-root',
+    run([str(squash_tool), str(appdir), str(squash), '-noappend', '-all-root',
          '-no-xattrs', '-comp', 'gzip', '-processors', '1', '-mkfs-time', str(epoch),
          '-all-time', str(epoch), '-no-progress', '-quiet'], timeout=300)
     target = dest / f'GameSir-Control-Center-PRE-ALPHA-{version()}-x86_64.AppImage'
@@ -394,7 +508,7 @@ def quote_exec(path):
     return '"' + escaped.replace('\\', '\\\\') + '"'
 
 
-def desktop_payload(appimage, destination):
+def desktop_payload(appimage, destination, *, extract_and_run=False):
     dest = safe_output(destination)
     path = Path(appimage).absolute()
     if not path.name.endswith('.AppImage'):
@@ -403,7 +517,16 @@ def desktop_payload(appimage, destination):
     content = (ASSETS / f'{APP_ID}.desktop').read_text()
     # GIO resolves the first token before expanding %% field codes. A fixed env
     # exec trampoline keeps a literal % in the AppImage filename usable too.
-    content = re.sub(r'^Exec=.*$', lambda _: 'Exec=/usr/bin/env -- ' + quoted, content, flags=re.M)
+    options = 'APPIMAGE_EXTRACT_AND_RUN=1 ' if extract_and_run else ''
+    content = re.sub(r'^Exec=.*$', lambda _: 'Exec=/usr/bin/env -- ' + options + quoted, content, flags=re.M)
+    if extract_and_run:
+        content = content.replace('Name=GameSir Control Center\nComment=',
+                                  'Name=GameSir Control Center (without FUSE)\n'
+                                  'Name[de]=GameSir Control Center (ohne FUSE)\nComment=')
+        content = content.replace('Read-only GameSir Native Linux status', 'Launch GameSir Control Center')
+        content = content.replace('GameSir Native Linux Statusanzeige (PRE-ALPHA, nur lesend)',
+                                  'GameSir Control Center starten (PRE-ALPHA)')
+        content = content.replace('Icon=gamesir-control-center', 'Icon=input-gaming')
     # TryExec is a literal executable path, not a quoted Exec command line.
     literal = str(path).replace('\\', '\\\\')
     content = re.sub(r'^TryExec=.*$', lambda _: 'TryExec=' + literal, content, flags=re.M)
@@ -450,25 +573,29 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest='action', required=True)
     s = sub.add_parser('stage'); s.add_argument('--dest', required=True)
+    s.add_argument('--desktop-driver', help='stage a desktop project overlay with the exact local driver for distribution preparation')
     s.add_argument('--reviewed-packages', help='explicit independently reviewed local bundle directory')
     s.add_argument('--reviewed-helper', help='explicit independently reviewed helper payload directory')
     s.add_argument('--reviewed-tmr', help='reviewed calibration companion; enables the normal app entry without installing it')
     i = sub.add_parser('image')
     i.add_argument('--appdir', required=True); i.add_argument('--dest', required=True)
     i.add_argument('--runtime-container', required=True); i.add_argument('--container-sha256', required=True)
+    i.add_argument('--mksquashfs', default='/usr/bin/mksquashfs', help='absolute local squashfs tool path')
     i.add_argument('--epoch', type=int, default=0)
     d = sub.add_parser('desktop'); d.add_argument('--appimage', required=True); d.add_argument('--dest', required=True)
+    d.add_argument('--extract-and-run', action='store_true', help='stage a launcher for desktops without FUSE')
     r = sub.add_parser('removal-preview'); r.add_argument('--payload', required=True)
     args = p.parse_args()
     if real_effective_uid() == 0:
         p.error('Build and stage as the ordinary user, never as root')
     if args.action == 'stage':
         print(stage(args.dest, reviewed_packages=args.reviewed_packages, reviewed_helper=args.reviewed_helper,
-                    reviewed_tmr=args.reviewed_tmr))
+                    reviewed_tmr=args.reviewed_tmr, desktop_driver=args.desktop_driver))
     elif args.action == 'image':
-        print(image(args.appdir, args.dest, args.runtime_container, args.container_sha256, epoch=args.epoch))
+        print(image(args.appdir, args.dest, args.runtime_container, args.container_sha256, epoch=args.epoch,
+                    squash_tool=args.mksquashfs))
     elif args.action == 'desktop':
-        print(json.dumps(desktop_payload(args.appimage, args.dest), sort_keys=True))
+        print(json.dumps(desktop_payload(args.appimage, args.dest, extract_and_run=args.extract_and_run), sort_keys=True))
     else:
         print(json.dumps(removal_preview(args.payload), sort_keys=True))
 

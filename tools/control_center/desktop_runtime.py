@@ -1,0 +1,552 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""Desktop driver health and post-transaction activation.
+
+The normal process reads public metadata only. The authorized operation verifies
+the service identity and talks to the manager on its private socket. Neither
+path opens controller devices or forces a module unload.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import stat
+import struct
+import subprocess
+import time
+
+from artifacts import BackendError
+from desktop_tmr import INTEGRATIONS
+from package_host import ENV, MODINFO, checked_executable, command, protected, read
+
+
+UNIT = 'gamesir-native.service'
+VENDOR = Path('/usr/lib/systemd/system') / UNIT
+UNIT_SHA256 = '83a9c0f8f6dead298904e338ba5b45cc1bc1865ac1622229d4660c0d7db89238'
+SYSTEMCTL = '/usr/bin/systemctl'
+DKMS = '/usr/bin/dkms'
+MODULE = Path('/sys/module/gs_native')
+DRIVER = Path('/sys/bus/usb/drivers/gs_native')
+USB = Path('/sys/bus/usb/devices')
+STATE = Path('/var/lib/gamesir-native/state.json')
+BOOT_ID = Path('/proc/sys/kernel/random/boot_id')
+BOOT_FORMAT = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
+SOCKET = Path('/run/gamesir-native/control.sock')
+PIDS = ('100a', '109c', '105e')
+PROPERTIES = ('LoadState', 'ActiveState', 'SubState', 'MainPID', 'ControlPID',
+              'UnitFileState', 'FragmentPath', 'DropInPaths', 'NeedDaemonReload')
+ERRORS = (OSError, ValueError, RecursionError, subprocess.SubprocessError)
+
+
+def _require(ok, code='runtime_conflict'):
+    if not ok:
+        raise BackendError(code)
+
+
+def _target(kernel, version):
+    host = os.uname()
+    _require(host.machine == 'x86_64' and host.release == kernel
+             and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.+-]{0,159}', kernel)
+             and re.fullmatch(r'[0-9][A-Za-z0-9.]{0,80}-[0-9]+(?:\.[0-9]+)?', version),
+             'host_changed')
+    return version.rsplit('-', 1)[0]
+
+
+def _service():
+    raw = command([SYSTEMCTL, '--system', '--no-pager', 'show', '--all',
+                   '--property=' + ','.join(PROPERTIES), UNIT], acceptable=(0, 4))
+    state = {}
+    for line in raw.splitlines():
+        key, sep, value = line.partition('=')
+        _require(sep and key in PROPERTIES and key not in state, 'unknown_state')
+        state[key] = value
+    _require(state.keys() == set(PROPERTIES), 'unknown_state')
+    active = state['ActiveState'] == 'active'
+    _require(state['ControlPID'] == '0' and
+             (re.fullmatch(r'[1-9][0-9]{0,9}', state['MainPID']) if active else state['MainPID'] == '0'))
+    _require(not state['DropInPaths'] and state['NeedDaemonReload'] == 'no')
+    if state['LoadState'] == 'not-found':
+        _require(not state['UnitFileState'] and not state['FragmentPath'] and
+                 not os.path.lexists(VENDOR) and (state['ActiveState'], state['SubState']) == ('inactive', 'dead'))
+    else:
+        _require(state['LoadState'] == 'loaded' and state['FragmentPath'] == str(VENDOR)
+                 and state['UnitFileState'] in ('enabled', 'disabled')
+                 and (state['ActiveState'], state['SubState']) in
+                 (('active', 'running'), ('inactive', 'dead'), ('failed', 'failed')))
+        _require(hashlib.sha256(protected(VENDOR).read_bytes()).hexdigest() == UNIT_SHA256)
+    return state
+
+
+def _module(kernel, base):
+    """Match the running kernel, even when DKMS has other kernels registered."""
+    expected = f'gamesir-native/{base}, {kernel}, x86_64: installed'
+    status = command([DKMS, 'status', '-m', 'gamesir-native']).splitlines()
+    if expected not in status:
+        return None
+    args = [MODINFO, '-k', kernel, '-F']
+    version = command([*args, 'version', 'gs_native'])
+    magic = command([*args, 'vermagic', 'gs_native']).split()
+    if version != base or magic[:1] != [kernel]:
+        return None
+    return command([*args, 'srcversion', 'gs_native'])
+
+
+def _loaded():
+    if not MODULE.is_dir():
+        return None
+    try:
+        version = read(MODULE / 'version', 128)
+        source = read(MODULE / 'srcversion', 128)
+    except FileNotFoundError:
+        return ('', '')
+    return version, source
+
+
+def _matches(loaded, base, source):
+    return (bool(source) and loaded == (base, source) and
+            all((DRIVER / ('acquire_' + pid)).is_file() for pid in PIDS))
+
+
+def _receiver(manager=None):
+    """A fresh native battery report and published input must share a USB parent."""
+    result = 'missing'
+    try:
+        for device in USB.iterdir():
+            if not re.fullmatch(r'[0-9]+-[0-9]+(?:\.[0-9]+)*', device.name):
+                continue
+            stamp = device.stat()
+            if read(device / 'idVendor', 32).lower() != '3537':
+                continue
+            pid = read(device / 'idProduct', 32).lower()
+            if pid not in PIDS:
+                continue
+            result = 'waiting'
+            if pid == '100a':
+                continue
+            if manager is not None:
+                entry = manager['devices'].get(device.name, {})
+                if (manager.get('scan_error') or device.name in manager.get('port_errors', {})
+                        or entry.get('phase') != 'active' or entry.get('present') is not True
+                        or entry.get('observed_pid') != pid or entry.get('observed_driver') != 'gs_native'
+                        or entry.get('error') or entry.get('status_conflict')):
+                    continue
+            for interface in device.glob(device.name + ':*.0'):
+                if not (interface / 'driver').is_symlink() or (interface / 'driver').resolve() != DRIVER:
+                    continue
+                gamepad = any(read(p / 'name', 128) == 'GameSir G7 Pro' and
+                              any(p.glob('event[0-9]*')) for p in (interface / 'input').glob('input[0-9]*'))
+                online = interface / 'power_supply' / ('gsnative-battery-' + interface.name) / 'online'
+                if gamepad and online.is_file() and read(online, 16) == '1' and os.path.samestat(stamp, device.stat()):
+                    return 'connected'
+    except (OSError, ValueError):
+        return 'unknown'
+    return result
+
+
+def _result(state, token='', receiver='unknown', error='', *, unit=True):
+    return dict(state=state, receiver=receiver, error=error, token=token, unit=unit)
+
+
+def _health(kernel, base, manager=None):
+    service, loaded = _service(), _loaded()
+    missing = service['LoadState'] == 'not-found'
+    source = None
+    if not missing:
+        try:
+            source = _module(kernel, base)
+        except (FileNotFoundError, BackendError):
+            pass  # The explicit repair must check again before starting anything.
+    facts = json.dumps([service, loaded, source], sort_keys=True).encode()
+    token = hashlib.sha256(facts).hexdigest()
+    if missing:
+        _require(loaded is None)
+        return _result('missing', token, _receiver(), unit=False)
+    if loaded is not None and not _matches(loaded, base, source):
+        return _result('restart', token)
+    if (loaded is None or service['ActiveState'] != 'active'
+            or service['UnitFileState'] != 'enabled'):
+        return _result('repair', token, _receiver())
+    if manager and manager['paused']:
+        return _result('paused', token)
+    receiver = _receiver(manager)
+    return _result({'connected': 'ready', 'waiting': 'waiting', 'missing': 'missing'}.get(receiver, 'active'),
+                   token, receiver)
+
+
+def inspect_runtime(kernel, version):
+    """No root-only manager requests, activation, or privileged probes here."""
+    try:
+        return _health(kernel, _target(kernel, version))
+    except ERRORS as error:
+        return _result('blocked', error=error.code if isinstance(error, BackendError) else 'unknown_state')
+
+
+def _saved():
+    try:
+        info = STATE.lstat()
+    except FileNotFoundError:
+        return None
+    protected(STATE)
+    _require(not info.st_mode & 0o077 and stat.S_ISREG(info.st_mode))
+    data = json.loads(read(STATE))
+    _require(type(data) is dict and type(data.get('paused')) is bool
+             and type(data.get('leases')) is dict)
+    return data
+
+
+def _prior_boot(saved):
+    previous = saved.get('boot_id')
+    current = read(BOOT_ID, 64)
+    return (isinstance(previous, str) and BOOT_FORMAT.fullmatch(previous)
+            and BOOT_FORMAT.fullmatch(current) and current != previous)
+
+
+def _restore_after_release(saved):
+    """Undo only the guard's pause after a verified removal of an active session.
+
+    The manager writes a known JSON record in a private directory. Preserve
+    its retry budget, tokens and diagnostics. Never touch another format, a
+    pending save, old-boot data, leases or ambiguous ownership.
+    """
+    info = STATE.lstat()
+    if (set(saved) != {'paused', 'leases', 'attempted', 'recent_failures', 'budgets', 'boot_id'}
+            or not saved['paused'] or saved['leases']
+            or not isinstance(saved['boot_id'], str) or not BOOT_FORMAT.fullmatch(saved['boot_id'])
+            or saved['boot_id'] != read(BOOT_ID, 64)
+            or type(saved['recent_failures']) is not list or type(saved['attempted']) is not list
+            or type(saved['budgets']) is not dict or info.st_nlink != 1
+            or stat.S_IMODE(info.st_mode) != 0o600 or stat.S_IMODE(STATE.parent.stat().st_mode) != 0o700
+            or STATE.read_bytes() != json.dumps(saved).encode()):
+        return
+    temporary = STATE.with_name('state.new')
+    try:
+        fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return
+    try:
+        with os.fdopen(fd, 'w') as stream:
+            json.dump(dict(saved, paused=False), stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        current = STATE.lstat()
+        if not os.path.samestat(info, current) or current.st_ctime_ns != info.st_ctime_ns:
+            return
+        os.replace(temporary, STATE)
+        directory = os.open(STATE.parent, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _manager(pid, request='status'):
+    """Only trust a private socket owned by the exact process shown by systemd."""
+    _require(pid > 0 and request in ('status', 'release', 'resume'))
+    protected(SOCKET.parent, directory=True)
+    info = SOCKET.lstat()
+    _require(stat.S_ISSOCK(info.st_mode) and not info.st_uid and not info.st_mode & 0o077)
+    deadline = time.monotonic() + 3
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+        peer.settimeout(3)
+        peer.connect(str(SOCKET))
+        cred = peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+        _require(struct.unpack('3i', cred)[:2] == (pid, 0))
+        peer.sendall(request.encode('ascii') + b'\n')
+        answer = bytearray()
+        while not answer.endswith(b'\n'):
+            left = deadline - time.monotonic()
+            _require(left > 0 and len(answer) < 1024 * 1024, 'activation_failed')
+            peer.settimeout(left)
+            data = peer.recv(min(65536, 1024 * 1024 - len(answer)))
+            _require(data, 'activation_failed')
+            answer.extend(data)
+    _require(answer.count(b'\n') == 1, 'activation_failed')
+    reply = json.loads(answer)
+    _require(type(reply) is dict and reply.get('ok') is True and type(reply.get('paused')) is bool
+             and type(reply.get('devices')) is dict
+             and all(type(entry) is dict for entry in reply['devices'].values()), 'activation_failed')
+    return reply
+
+
+def _live():
+    _require(os.geteuid() == 0 and Path('/proc/1/root').samefile('/')
+             and read('/proc/1/comm', 64) == 'systemd')
+    probe = '/usr/bin/systemd-detect-virt'
+    _require(subprocess.run([probe, '--container', '--quiet'], executable=checked_executable(probe),
+                            stdin=subprocess.DEVNULL, capture_output=True, timeout=5, env=ENV).returncode == 1)
+
+
+def pre_change(action, installed):
+    """False proves an active, unpaused manager; None grants no resume permission."""
+    try:
+        _require(action in ('install', 'repair', 'remove', 'pause', 'resume', *INTEGRATIONS))
+        _live()
+        unit, saved = _service(), _saved()
+        if not installed:
+            _require(unit['LoadState'] == 'not-found' and not MODULE.exists())
+        if unit['ActiveState'] == 'active':
+            reply = _manager(int(unit['MainPID']))
+            _require(not saved or saved['paused'] == reply['paused'])
+            _require(not reply.get('tmr', {}).get('busy_ports'))
+            return reply['paused']
+        _require(action in ('install', 'repair', 'remove'))
+        _require(not os.path.lexists(SOCKET))
+        if saved and saved['leases']:
+            _require(not MODULE.exists() and _prior_boot(saved))
+        return True if saved and saved['paused'] else None
+    except BackendError:
+        raise
+    except ERRORS:
+        raise BackendError('unknown_state') from None
+
+
+def manager_change(action, kernel, version, progress, *, prior_paused):
+    """Verify an integration or explicitly change ownership via the private manager.
+
+    An already-running manager must not receive a redundant resume. That would
+    clear its retry budget. A pause is complete only after verified return.
+    """
+    try:
+        _require(os.geteuid() == 0 and type(prior_paused) is bool
+                 and action in ('pause', 'resume', *INTEGRATIONS))
+        base = _target(kernel, version)
+        unit = _service()
+        _require(unit['ActiveState'] == 'active' and unit['UnitFileState'] == 'enabled')
+        pid = int(unit['MainPID'])
+        reply = _manager(pid)
+        _require(reply['paused'] is prior_paused and not reply.get('tmr', {}).get('busy_ports'))
+        desired = action == 'pause' if action in ('pause', 'resume') else prior_paused
+        if desired != prior_paused:
+            progress('activating')
+            reply = _manager(pid, 'release' if desired else 'resume')
+            _require(reply['paused'] is desired, 'activation_failed')
+        progress('verifying')
+        if action == 'pause':
+            deadline = time.monotonic() + 60
+            while reply.get('returned') is not True:
+                _require(reply['paused'] and time.monotonic() < deadline, 'activation_failed')
+                time.sleep(0.25)
+                reply = _manager(pid)
+        reply = _manager(pid)
+        _require(reply['paused'] is desired and _service()['MainPID'] == str(pid)
+                 and (action != 'pause' or reply.get('returned') is True), 'verification_failed')
+        result = _health(kernel, base, reply)
+        _require(result['state'] in ('ready', 'waiting', 'missing', 'active', 'paused'), 'verification_failed')
+        return result
+    except BackendError:
+        raise
+    except ERRORS:
+        raise BackendError('activation_failed') from None
+
+
+def upgrade_source(kernel, version):
+    """The DKMS name omits pkgrel. Pin the pre-update module build separately."""
+    try:
+        base = _target(kernel, version)
+        source = _module(kernel, base)
+        _require(_matches(_loaded(), base, source), 'host_changed')
+        return source
+    except ERRORS:
+        raise BackendError('host_changed') from None
+
+
+def _change(argv, timeout, failure):
+    try:
+        proc = subprocess.run(argv, executable=checked_executable(argv[0]), stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=timeout, env=ENV)
+    except ERRORS:
+        raise BackendError(failure) from None
+    _require(proc.returncode == 0, failure)
+
+
+def _check_removal(prior_paused):
+    unit = _service()
+    _require(unit['LoadState'] == 'not-found' and not MODULE.exists()
+             and not any(DRIVER.glob('*:*')) and not os.path.lexists(SOCKET)
+             and not command([DKMS, 'status', '-m', 'gamesir-native']), 'removal_failed')
+    saved = _saved()
+    if saved and saved['leases']:
+        _require(_prior_boot(saved), 'removal_failed')
+    elif saved and prior_paused is False:
+        _restore_after_release(saved)
+    return _result('missing', unit=False)
+
+
+def _wait_manager(pid):
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            return _manager(pid)
+        except (FileNotFoundError, ConnectionRefusedError):
+            if time.monotonic() >= deadline:
+                raise BackendError('activation_failed') from None
+            time.sleep(0.2)
+
+
+def _signature_enforced():
+    try:
+        setting = read('/sys/kernel/security/lockdown', 128)
+        if '[integrity]' in setting or '[confidentiality]' in setting:
+            return True
+    except FileNotFoundError:
+        pass
+    try:
+        return read('/sys/module/module/parameters/sig_enforce', 16) in ('Y', '1')
+    except FileNotFoundError:
+        return False
+
+
+def handover_snapshot(prior_paused):
+    """Remember the USB instances under the package lock. The old manager
+    and its installed guard alone have authority to release the interfaces.
+    """
+    if prior_paused is not False:
+        return None
+    pid = int(_service()['MainPID'])
+    reply = _manager(pid)
+    _require(not reply['paused'] and not reply.get('scan_error') and not reply.get('port_errors')
+             and not reply.get('tmr', {}).get('busy_ports'))
+    saved = _saved()
+    targets = {}
+    for port, entry in reply['devices'].items():
+        if entry.get('observed_pid') != '109c' or entry.get('observed_driver') != 'gs_native':
+            continue
+        _require(entry['phase'] in ('active', 'receiver_wait') and not entry.get('status_conflict')
+                 and not entry.get('error') and saved and not saved['paused']
+                 and (DRIVER / 'release_upgrade_109c').is_file())
+        device = saved['leases'].get(port, {}).get('device', {})
+        _require(device.get('port') == port and device.get('pid') == '109c'
+                 and device.get('driver') == 'gs_native' and device.get('token'))
+        targets[port] = device['token']
+    return (pid, targets) if targets else None
+
+
+def _check_receivers(targets):
+    """Rebuild the manager's USB lifetime tokens before authorizing resume."""
+    boot = read(BOOT_ID, 64)
+    _require(BOOT_FORMAT.fullmatch(boot), 'activation_failed')
+    for port, token in targets.items():
+        _require(re.fullmatch(r'[0-9]+-[0-9]+(?:\.[0-9]+)*', port), 'activation_failed')
+        path = USB / port
+        stamp = path.stat()
+        bus, address = int(read(path / 'busnum', 16)), int(read(path / 'devnum', 16))
+        observed = f'{boot}:{path.resolve()}:{stamp.st_dev}:{stamp.st_ino}:{bus}:{address}:109c'
+        _require(observed == token and read(path / 'idVendor', 32).lower() == '3537'
+                 and read(path / 'idProduct', 32).lower() == '109c'
+                 and not os.path.lexists(path / (port + ':1.0') / 'driver')
+                 and os.path.samestat(stamp, path.stat()), 'activation_failed')
+
+
+def _wait_handover(pid, targets):
+    """A running service alone is insufficient. Verify fresh acquisition of
+    every released USB lifetime, including receivers waiting for radio.
+    """
+    deadline = time.monotonic() + 35
+    while True:
+        state = _manager(pid)
+        _require(not state['paused'] and not state.get('scan_error') and not state.get('port_errors'),
+                 'activation_failed')
+        complete = True
+        for port in targets:
+            entry = state['devices'].get(port, {})
+            _require(not entry.get('error') and not entry.get('status_conflict')
+                     and entry.get('phase') not in ('failed', 'blocked', 'cooldown'),
+                     'activation_failed')
+            if not (entry.get('phase') in ('active', 'receiver_wait') and entry.get('present') is True
+                    and entry.get('observed_pid') == '109c' and entry.get('observed_driver') == 'gs_native'):
+                complete = False
+        if complete:
+            saved = _saved()
+            _require(saved and not saved['paused'] and _service()['MainPID'] == str(pid)
+                     and all(saved['leases'].get(port, {}).get('device', {}).get('token') == token
+                             for port, token in targets.items()), 'activation_failed')
+            return state
+        _require(time.monotonic() < deadline, 'activation_failed')
+        time.sleep(0.2)
+
+
+def finish_change(action, kernel, version, progress, *, prior_paused, replaced, previous_source=None, warm=None):
+    """Verify the confirmed operation independently of the package exit status."""
+    failure = 'removal_failed' if action == 'remove' else 'verification_failed'
+    try:
+        _require(action in ('install', 'repair', 'remove') and os.geteuid() == 0)
+        base = _target(kernel, version)
+        if action == 'remove':
+            progress('verifying')
+            return _check_removal(prior_paused)
+        unit, loaded = _service(), _loaded()
+        _require(unit['LoadState'] == 'loaded', 'verification_failed')
+        # On a first installation the post-transaction hook may have already
+        # started the new service. Preflight ruled out a pre-existing module.
+        # An upgrade or reinstall must have released the previous module.
+        if action == 'repair' and replaced and loaded is not None:
+            if previous_source is not None:
+                # A reboot cannot repair a stale on-disk build.
+                disk = _module(kernel, base)
+                _require(disk and disk != previous_source, 'verification_failed')
+            return _result('restart')
+        source = _module(kernel, base)
+        if source is None and loaded is None:
+            # When DKMS itself was just installed the package hook can be absent.
+            # Only fill this exact missing build. No --force or autoinstall.
+            progress('building')
+            protected(Path('/usr/src') / ('gamesir-native-' + base) / 'dkms.conf')
+            _change([DKMS, 'install', '-m', 'gamesir-native', '-v', base, '-k', kernel, '-a', 'x86_64'],
+                    600, 'verification_failed')
+            source = _module(kernel, base)
+        if loaded is not None and not _matches(loaded, base, source):
+            return _result('restart')
+        # A stale DKMS build can still report the same module version and
+        # vermagic after a failed package hook. Never activate that build.
+        _require(source and source != previous_source, 'verification_failed')
+        progress('activating')
+        failure = 'activation_failed'
+        unit = _service()
+        _require(unit['LoadState'] == 'loaded')
+        if unit['ActiveState'] != 'active':
+            _require(not (unit['ActiveState'] == 'failed' and loaded is not None), 'runtime_conflict')
+            _change([SYSTEMCTL, '--system', 'start', UNIT], 120,
+                    'secure_boot' if _signature_enforced() else 'activation_failed')
+            unit = _service()
+        _require(unit['ActiveState'] == 'active', 'activation_failed')
+        pid = int(unit['MainPID'])
+        reply = _wait_manager(pid)
+        _require(_matches(_loaded(), base, source) and
+                 all(read(MODULE / 'parameters' / param, 10) == 'Y'
+                     for param in ('bootstrap_mode', 'persistent_mode', 'enable_output')), 'activation_failed')
+        _require(prior_paused is not True or reply['paused'], 'activation_failed')
+        if warm:
+            _require(action == 'repair' and replaced and prior_paused is False and reply['paused']
+                     and warm[0] != pid and (DRIVER / 'release_upgrade_109c').is_file(), 'activation_failed')
+            _check_receivers(warm[1])
+        if action == 'repair' and replaced and prior_paused is False and reply['paused']:
+            # The verified pre-upgrade hook pauses an existing active session.
+            # A fresh install, inactive service or pre-existing pause never qualifies.
+            saved = _saved()
+            _require(saved and saved['paused'] and not saved['leases'])
+            reply = _manager(pid, 'resume')
+            _require(not reply['paused'], 'activation_failed')
+        if unit['UnitFileState'] != 'enabled':
+            _change([SYSTEMCTL, '--system', 'enable', UNIT], 90, 'activation_failed')
+        progress('verifying')
+        _require(_service()['MainPID'] == str(pid), 'activation_failed')
+        # A previously loaded module cannot adopt a new read-only option.
+        # Never force an unload or reboot. Fresh loads must honor the option.
+        if read(MODULE / 'parameters' / 'experimental_tmr', 10) != 'Y':
+            _require(action != 'install' and loaded is not None, 'runtime_conflict')
+            return _result('restart')
+        observed = _wait_handover(pid, warm[1]) if warm else _manager(pid)
+        result = _health(kernel, base, observed)
+        _require(result['state'] in ('ready', 'waiting', 'missing', 'active', 'paused'), 'verification_failed')
+        return result
+    except BackendError as error:
+        if error.code in ('host_changed', 'runtime_conflict', 'secure_boot', 'activation_failed',
+                          'removal_failed', 'verification_failed'):
+            raise
+        raise BackendError(failure) from None
+    except ERRORS:
+        raise BackendError(failure) from None

@@ -145,6 +145,16 @@ class SnapshotTests(unittest.TestCase):
         self.r.write(f'/usr/lib/modules/{KERNEL}/build/include/generated/utsrelease.h', '#define UTS_RELEASE "old-kernel"')
         self.assertEqual(self.c.collect().facts['headers'], Fact('mismatch', 'old-kernel'))
 
+    def test_missing_header_package_hint_uses_only_validated_pkgbase(self):
+        root = f'/usr/lib/modules/{KERNEL}'
+        self.r.map(root + '/build/Module.symvers').unlink()
+        for name in ('linux', 'linux-cachyos', 'linux-zen', 'linux-cachyos-lts'):
+            self.r.write(root + '/pkgbase', name)
+            self.assertEqual(self.c.collect().facts['header_package'], Fact('ok', name + '-headers'))
+        for invalid in ('linux-../other', 'linux-utils --force', 'linux-evil\nlinux', 'other'):
+            self.r.write(root + '/pkgbase', invalid)
+            self.assertNotIn('header_package', self.c.collect().facts)
+
     def test_prepared_headers_require_symvers_and_unambiguous_compiler(self):
         base = f'/usr/lib/modules/{KERNEL}/build'
         self.r.map(base + '/Module.symvers').unlink()

@@ -1,4 +1,16 @@
-# Next steps after PRE-ALPHA.5 — 20 December 2026
+# Compact Control Center · 21 December 2026
+
+1. Reproduce clean installation, cancellation, repair, removal and restart
+   on physical CachyOS and Garuda desktops. Check a public `-20.1` install
+   separately from the verified local `-23` and `-24` upgrade paths.
+2. Repeat the attached-receiver upgrade across a real kernel change, then
+   verify a future same-boot transfer with `-25` installed. Check long idle,
+   reconnect, every button, calibration and gyro on both model variants.
+3. Validate [the new update channel](COMPACT_UPDATES.md) and its first
+   download. Review the exact driver sources, AppImage, corresponding
+   sources, licenses and checksums before requesting release approval.
+
+## Earlier plans after PRE-ALPHA.5 — 20 December 2026
 
 1. Validate [the local fixes](PROJECT_STATE.md) on real standard and ZZZ
    receivers after standby, rapid replug and prolonged wireless idle. Check

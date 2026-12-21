@@ -23,6 +23,7 @@ BASE = Path('/usr/lib/gamesir-control-center/package-executor')
 CACHE = Path('/var/cache/gamesir-control-center')
 ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
 DEPENDENCIES = ('dkms', 'python', 'systemd', 'kmod', 'clang', 'llvm', 'lld', 'make', 'gcc', 'binutils')
+MODINFO = '/usr/bin/modinfo'
 
 
 def protected(path, *, directory=False):
@@ -47,9 +48,26 @@ def read(path, limit=1024 * 1024):
     return data.decode('utf-8').strip()
 
 
+def checked_executable(name):
+    path = Path(name)
+    if name == MODINFO and path.is_symlink():
+        # Arch's kmod selects the read-only modinfo applet from argv[0]. Only
+        # its fixed alias in the protected bin directory may use this path.
+        protected(path.parent, directory=True)
+        info = path.lstat()
+        target = path.with_name('kmod')
+        if info.st_uid or info.st_gid or os.readlink(path) not in ('kmod', str(target)):
+            raise BackendError('unsafe_package_helper_installation')
+        path = target
+    executable = protected(path)
+    if not os.access(executable, os.X_OK):
+        raise BackendError('package_executable_unavailable')
+    return executable
+
+
 def command(argv, *, acceptable=(0,)):
-    protected(argv[0])
-    result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True,
+    executable = checked_executable(argv[0])
+    result = subprocess.run(argv, executable=executable, stdin=subprocess.DEVNULL, capture_output=True,
                             env=ENV, timeout=30, check=False)
     if result.returncode not in acceptable or len(result.stdout) > 1024 * 1024:
         raise BackendError('system_evidence_unavailable')
@@ -100,11 +118,15 @@ class SystemEvidence:
             base = Path('/usr/lib/modules') / kernel / 'build'
             # Distribution build symlinks are expected; resolved target must be
             # protected. Never execute Makefile/header content.
-            protected(base.resolve(strict=True), directory=True)
-            if read(base / 'include/generated/utsrelease.h') == '#define UTS_RELEASE "' + kernel + '"':
-                for name in ('Module.symvers', 'Makefile', 'include/config/auto.conf'):
-                    protected((base / name).resolve(strict=True))
-                headers = kernel
+            try:
+                protected(base.resolve(strict=True), directory=True)
+                if read(base / 'include/generated/utsrelease.h') == '#define UTS_RELEASE "' + kernel + '"':
+                    for name in ('Module.symvers', 'Makefile', 'include/config/auto.conf'):
+                        protected((base / name).resolve(strict=True))
+                    headers = kernel
+            except (FileNotFoundError, NotADirectoryError):
+                # Report missing headers as a prerequisite. Removal remains possible.
+                pass
         state, enabled = self.service()
         config = self.configuration()
         if config != self.config:
@@ -132,6 +154,8 @@ class SystemPackages(SystemEvidence):
         protected(CACHE, directory=True)
         if stat.S_IMODE(CACHE.stat().st_mode) != 0o700:
             raise BackendError('unsafe_package_cache')
+        if request.operation == 'install' and 'core' in request.components:
+            checked_executable(MODINFO)
         self.config = self.configuration()
         # Query separately below; do not guess multi-value directive boundaries.
         if (command(['/usr/bin/pacman-conf', 'RootDir']) != '/'
@@ -237,8 +261,8 @@ class SystemPackages(SystemEvidence):
                 expected = f'gamesir-native/{version}, {plan.host.kernel}, {plan.host.architecture}: installed'
                 dkms_installed = expected in status.splitlines()
                 dkms_kernel = plan.host.kernel if dkms_installed else ''
-                version = command(['/usr/bin/modinfo', '-k', plan.host.kernel, '-F', 'version', 'gs_native'])
-                vermagic = command(['/usr/bin/modinfo', '-k', plan.host.kernel, '-F', 'vermagic', 'gs_native']).split()[0]
+                version = command([MODINFO, '-k', plan.host.kernel, '-F', 'version', 'gs_native'])
+                vermagic = command([MODINFO, '-k', plan.host.kernel, '-F', 'vermagic', 'gs_native']).split()[0]
         return Verification(installed, core_guard_clear=clear, dkms_kernel=dkms_kernel,
                             module_version=version, vermagic_kernel=vermagic,
                             service_inactive=inactive, module_absent=module_absent,

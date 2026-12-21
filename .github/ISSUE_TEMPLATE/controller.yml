@@ -1,0 +1,49 @@
+name: Controller features
+description: Report issues with connections, inputs, stick calibration, vibration, motion or battery readings.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Du kannst auf Deutsch antworten.** This report will be public.
+        Leave out names, passwords, device serial numbers, file paths and raw logs.
+        Use what you already observed. There is no need to repeat a calibration or test.
+  - type: input
+    id: controller
+    attributes:
+      label: Which controller and connection were you using?
+      description: Include the edition if you know it.
+      placeholder: GameSir G7 Pro with the 2.4 GHz USB receiver
+    validations:
+      required: true
+  - type: dropdown
+    id: feature
+    attributes:
+      label: Which feature is affected?
+      multiple: true
+      options:
+        - Detection or reconnection
+        - Buttons, paddles or triggers
+        - Stick movement or calibration
+        - Vibration
+        - Gyro or motion controls
+        - Battery level
+        - Steam Input or Gamescope
+        - Something else
+  - type: input
+    id: environment
+    attributes:
+      label: Where did you notice it?
+      description: Mention your Linux distribution and the app or game. Add the driver version if you know it.
+      placeholder: Garuda Linux, Steam Input and the Control Center
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What did you expect, and what happened instead?
+      description: Describe what you did just before the problem. If the same control worked elsewhere, tell us where.
+    validations:
+      required: true
+  - type: input
+    id: timing
+    attributes:
+      label: When does it happen?
+      placeholder: Only after waking the PC from sleep

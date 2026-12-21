@@ -1,0 +1,179 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""Compact G7 Pro control center and device-free packaged checks."""
+from pathlib import Path
+import tempfile
+import time
+
+from desktop_client import DesktopController, Payload
+
+
+def load_payload(base):
+    from desktop_pins import LOADER, PAYLOAD
+    return Payload(base, PAYLOAD, LOADER)
+
+
+def run(app, base):
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from main import calibration_factory
+    from desktop_ui import create_desktop
+    from desktop_inputs import LiveReader
+    from desktop_vibration import pulse
+    from compact import CompactModel
+
+    try:
+        payload = load_payload(base)
+        calibration = calibration_factory(base, required=True)
+        from desktop_tmr import HELPER_FILES
+        from tmr_client import load_pins
+        if HELPER_FILES != load_pins(base / 'tmr-helper.json'):
+            raise ValueError('Companion mismatch')
+    except Exception:
+        payload = calibration = None
+
+    def dashboard(model):
+        # No compact catalog is signed yet. Compare only the bundled driver.
+        return CompactModel(model, LiveReader(), calibration, vibrate=pulse)
+
+    engine = create_desktop(DesktopController(payload), compact_factory=dashboard, auto_install=True)
+    try:
+        return app.exec()
+    finally:
+        engine.desktop_model.shutdown()
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def smoke(base):
+    """Run both desktop flows in memory. Probe the sealed payload as a desktop user."""
+    import os
+    from PySide6.QtCore import QCoreApplication, QEvent, QObject
+    from PySide6.QtGui import QGuiApplication
+    from compact import CompactModel, EMPTY
+    from desktop_plan import TARGET, PREVIOUS, CORE, PLATFORMS, plan, require_action
+    from desktop_tmr import TMR, VERSIONS, HELPER_FILES
+    from desktop_ui import create_desktop
+    from stick_calibration import Calibration
+    from tmr_client import load_pins
+    # Ensure all adapters are included without opening devices or a real session.
+    import gamesir_haptics
+    import desktop_inputs
+    import desktop_vibration
+
+    os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+    app = QGuiApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    payload = load_payload(base)
+    payload.probe()
+    if HELPER_FILES != load_pins(base / 'tmr-helper.json'):
+        raise RuntimeError('Invalid packaged calibration pins')
+
+    class Synthetic:
+        def __init__(self, distro, previous=False):
+            self.calls = []
+            initial = {CORE: PREVIOUS, TMR: VERSIONS[TMR]} if previous else {}
+            self.host = dict(distribution=distro, kernel='7.3.9-2-' + distro, inventory=initial, restricted=False)
+
+        def inspect(self):
+            installed = CORE in self.host['inventory']
+            previous = self.host['inventory'].get(CORE) == PREVIOUS
+            return plan(self.host, {'state': 'ready', 'token': 'simulated', 'receiver': 'connected', 'unit': installed},
+                        {'dependencies': [], 'install_error': '', 'remove_error': '', 'helper': installed,
+                         'verified_previous': previous, 'remove': [TMR, CORE] if installed else [],
+                         'reinstall': not installed or previous, 'token': 'local'})
+
+        def execute(self, action, fingerprint, progress):
+            require_action(self.inspect(), action, fingerprint)
+            self.calls.append(action)
+            progress('verifying')
+            self.host['inventory'] = {} if action == 'remove' else {CORE: TARGET, TMR: VERSIONS[TMR]}
+            return self.inspect()
+
+        def sample(self):
+            return dict(EMPTY, connected=True, lx=-.25, ly=.37, battery=82, error='', buttons=['L4'])
+
+        def close(self):
+            pass
+
+    class Session:
+        def __init__(self, cancelled):
+            self.sample = Calibration().snapshot()
+
+        def call(self, operation, **fields):
+            calls.append(operation)
+            if operation == 'list':
+                return {'targets': [{'pid': 0x109c, 'port': '1-1'}]}
+            if operation == 'select':
+                self.sample.update(phase='ready', running=True, canStart=True)
+            elif operation == 'prepare':
+                self.sample.update(phase='measuring', canStart=False)
+            elif operation == 'poll':
+                self.sample.update(phase='ready_to_finish', canFinish=True)
+            elif operation == 'finish':
+                self.sample.update(phase='completed', canFinish=False, running=False)
+            else:
+                raise RuntimeError('Unexpected calibration command')
+            return {'view': dict(self.sample)}
+
+        def close(self):
+            pass
+
+    def wait(check, phase):
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            app.processEvents()
+            if check():
+                return
+            time.sleep(.005)
+        raise RuntimeError('Desktop self-test timed out at ' + phase)
+
+    with tempfile.TemporaryDirectory() as temp:
+        for distro, previous in ((d, p) for d in PLATFORMS for p in (False, True)):
+            controller = Synthetic(distro, previous)
+            calls = []
+            first = 'repair' if previous else 'install'
+            engine = create_desktop(controller, Path(temp) / (distro + '.ini'), auto_install=True,
+                                    compact_factory=lambda model: CompactModel(model, controller, Session))
+            model = engine.desktop_model
+            panel = model.compact
+            bridge = panel.calibration
+            try:
+                wait(lambda: not model.job and panel.view['canCalibrate'], 'first install')
+                if (controller.calls != [first] or calls or panel.view['lx'] != -.25
+                        or model.snapshot['installed'] != TARGET):
+                    raise RuntimeError('Unexpected initial state')
+                if not engine.window.findChild(QObject, 'compactCalibrate') or engine.window.grabWindow().isNull():
+                    raise RuntimeError('Dashboard missing')
+                panel.action('calibrate')
+                wait(lambda: bridge.view['phase'] == 'selecting', 'calibration selection')
+                model.request('remove')
+                if model.review:
+                    raise RuntimeError('Overlapping calibration and package actions')
+                bridge.select(0)
+                wait(lambda: bridge.view['canStart'], 'start')
+                bridge.start()
+                wait(lambda: bridge.view['canFinish'], 'readiness')
+                bridge.finish()
+                wait(lambda: not bridge.inUse and bridge.view['phase'] == 'completed', 'finish')
+                if calls.count('prepare') != 1 or calls.count('finish') != 1:
+                    raise RuntimeError('Repeated calibration')
+                popup = engine.window.findChild(QObject, 'calibrationDialog')
+                if not popup or not popup.property('visible') or engine.qml_errors:
+                    raise RuntimeError('Calibration interface: ' + str(engine.qml_errors[:6]))
+                popup.close()
+                wait(lambda: not panel.reserved(), 'cleanup')
+                for action in ('repair', 'remove'):
+                    model.request(action)
+                    if model.review != action:
+                        raise RuntimeError('Missing confirmation')
+                    model.confirm()
+                    wait(lambda: not model.job, action)
+                if controller.calls != [first, 'repair', 'remove'] or model.snapshot['installed']:
+                    raise RuntimeError('Invalid packaged desktop transaction sequence')
+            finally:
+                model.shutdown()
+                engine.window.close()
+                engine.deleteLater()
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    print('PASS: CachyOS and Garuda auto-install, verified -24 to -25 upgrade, live sticks, calibration, repair and removal '
+          '(synthetic), isolated payload probe, 0 system changes')
+    return 0

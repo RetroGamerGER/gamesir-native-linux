@@ -5,7 +5,9 @@ import ast
 from contextlib import redirect_stderr
 from contextlib import ExitStack
 import io
+import os
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest.mock import patch
@@ -16,6 +18,59 @@ sys.path.insert(0, str(UI))
 from i18n import CATALOGS, choose_language
 from model import Preview, SITUATIONS, LINKS
 import main as launcher
+import desktop_steam
+
+
+class SteamLibrary(unittest.TestCase):
+    def setUp(self):
+        self.start = self.enterContext(patch.object(desktop_steam.subprocess, 'Popen'))
+        self.child = self.start.return_value
+        self.enterContext(patch.object(desktop_steam.os, 'getuid', return_value=1000))
+        self.enterContext(patch.object(desktop_steam.os, 'geteuid', return_value=1000))
+
+    def test_only_user_library_uri_and_clean_session_for_kde_and_x11(self):
+        for desktop, display in [('KDE', 'WAYLAND_DISPLAY'), ('XFCE', 'DISPLAY')]:
+            self.start.reset_mock()
+            keep = {'HOME': '/home/test', 'XDG_CURRENT_DESKTOP': desktop, display: 'test',
+                    'XDG_RUNTIME_DIR': '/run/user/1000', 'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/mock'}
+            bundle = dict.fromkeys(('QT_PLUGIN_PATH', 'QT_QPA_PLATFORM_PLUGIN_PATH', 'QT_QUICK_BACKEND',
+                                    'QT_QPA_PLATFORM', 'QML_IMPORT_PATH', 'QML2_IMPORT_PATH', 'LD_LIBRARY_PATH',
+                                    'LD_PRELOAD', 'PYTHONPATH', 'PYTHONHOME', 'APPDIR', 'APPIMAGE', 'ARGV0',
+                                    'APPIMAGE_EXTRACT_AND_RUN', 'OWD', 'PATH'), '/tmp/.mount_GameSir')
+            self.child.wait.return_value = 0
+            with patch.dict(os.environ, {**keep, **bundle}, clear=True):
+                self.assertEqual(desktop_steam.open_library(), 'ok')
+                self.assertEqual(dict(os.environ), {**keep, **bundle})
+            self.start.assert_called_once_with(['/usr/bin/xdg-open', 'steam://open/games'],
+                env={**keep, 'PATH': '/usr/bin:/bin'}, cwd='/', start_new_session=True,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def test_only_ordinary_user_and_no_retry_on_failure(self):
+        for uid, euid in ((0, 0), (1000, 0), (1000, 1001)):
+            with patch.object(os, 'getuid', return_value=uid), patch.object(os, 'geteuid', return_value=euid):
+                self.assertEqual(desktop_steam.open_library(), 'error')
+        self.start.assert_not_called()
+        for status in (1, 3, -6):
+            self.start.reset_mock()
+            self.child.wait.return_value = status
+            self.assertEqual(desktop_steam.open_library(), 'error')
+            self.start.assert_called_once()
+        for failure in (FileNotFoundError, PermissionError):
+            self.start.reset_mock()
+            self.start.side_effect = failure
+            self.assertEqual(desktop_steam.open_library(), 'error')
+            self.start.assert_called_once()
+
+    def test_long_running_handler_does_not_get_terminated_or_opened_again(self):
+        self.child.wait.side_effect = subprocess.TimeoutExpired('xdg-open', 5)
+        with patch.object(desktop_steam.threading, 'Thread') as watcher:
+            self.assertEqual(desktop_steam.open_library(), 'pending')
+            watcher.assert_called_once_with(target=self.child.wait, daemon=True)
+            watcher.return_value.start.assert_called_once()
+        self.child.wait.assert_called_once_with(timeout=5)
+        self.start.assert_called_once()
+        self.child.kill.assert_not_called()
+        self.child.terminate.assert_not_called()
 
 
 class Languages(unittest.TestCase):
@@ -167,8 +222,7 @@ class PreviewFlow(unittest.TestCase):
             for node in ast.walk(tree):
                 names = [n.name for n in node.names] if isinstance(node, ast.Import) else [node.module or ''] if isinstance(node, ast.ImportFrom) else []
                 for name in names:
-                    # Explicit boundaries only. New package adapters are inert
-                    # on import and are never constructed by normal launch.
+                    # Explicit boundaries only. Importing an adapter is inert.
                     allowed = {
                         'status.py': {'subprocess'}, 'privilege/transport.py': {'subprocess'},
                         'package_client.py': {'subprocess'}, 'package_host.py': {'subprocess'},
@@ -176,6 +230,19 @@ class PreviewFlow(unittest.TestCase):
                         # no shell/config/private key/network on import or startup.
                         'package_catalog.py': {'subprocess'},
                         'package_alpm.py': {'ctypes'},
+                        # Desktop setup checks public metadata first. The client
+                        # launches a one-shot worker only on an explicit action.
+                        # Its only socket is the verified private manager socket.
+                        'desktop_client.py': {'subprocess'},
+                        'desktop_loader.py': {'ctypes'},
+                        'desktop_runtime.py': {'subprocess', 'socket'},
+                        # The authorized account change belongs solely to the
+                        # worker. A stale desktop session can open a fresh group
+                        # context for a single user-initiated test pulse.
+                        'desktop_haptics.py': {'subprocess'},
+                        'desktop_vibration.py': {'subprocess'},
+                        # Fixed user-side Steam library URI, only on button click.
+                        'desktop_steam.py': {'subprocess'},
                         # First-run setup uses validated fixed sudo/mkdir/install
                         # arguments only after its separate GUI confirmation.
                         'helper_setup.py': {'subprocess'},

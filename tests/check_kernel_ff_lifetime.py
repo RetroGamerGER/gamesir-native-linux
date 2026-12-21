@@ -11,7 +11,7 @@ from project_paths import BUILD, PROJECT, RESULTS
 
 source = (PROJECT / "kernel/gs_native_usb.c").read_text()
 names = ["gsn_delete", "gsn_open", "gsn_release", "gsn_play_effect",
-         "gsn_input_register", "gsn_quiesce", "gsn_disconnect"]
+         "gsn_input_register", "gsn_pm_pending", "gsn_quiesce", "gsn_disconnect"]
 
 
 def extract(text):

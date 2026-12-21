@@ -18,7 +18,7 @@ from package_control_center import safe_output, real_effective_uid, ROOT
 
 APP = 'usr/share/gamesir-control-center'
 DOC = 'usr/share/doc/gamesir-control-center'
-ASSETS = {'AppRun', 'gamesir-control-center.desktop', 'gamesir-control-center.svg',
+ASSETS = {DOC + '/DESKTOP_SETUP.md', 'AppRun', 'gamesir-control-center.desktop', 'gamesir-control-center.svg',
           'usr/bin/gamesir-control-center', 'usr/bin/qt.conf',
           'usr/share/applications/gamesir-control-center.desktop',
           'usr/share/icons/hicolor/scalable/apps/gamesir-control-center.svg',
@@ -121,13 +121,15 @@ def prepare(previous, sources, lock_file, current, destination):
     components = copy.deepcopy(old['components'])
     components['project']['version'] = meta['version']
     source_name = 'GameSir-Control-Center-PRE-ALPHA-' + meta['version'] + '-Corresponding-Sources.tar.zst'
+    desktop = (meta.get('package_binding') or {}).get('mode') == 'desktop'
+    platforms = 'CachyOS and Garuda desktops' if desktop else 'Garuda'
     notices = ('# Third-party notices and corresponding sources\n\n'
         'Project-owned sources: GPL-2.0-only; existing UAPI exception retained.\n'
         'Third-party files retain their original licenses and runtime exceptions.\n'
         'Full notices: usr/share/licenses/control-center-distribution/.\n'
         'All dependency bytes and matching sources use the unchanged reviewed alpha1 baseline.\n'
         'Companion source asset: ' + source_name + '\n\n'
-        'Garuda x86_64, host glibc 2.44 or newer; no universal Linux or Gamescope installer claim.\n')
+        + platforms + ' x86_64. This build requires host glibc 2.44 or newer. Gamescope is unsupported.\n')
     (app / DOC / 'THIRD_PARTY_NOTICES.md').write_text(notices)
     save(app / DOC / 'COMPONENTS.json', components)
     save(kit / 'COMPONENTS.json', components)

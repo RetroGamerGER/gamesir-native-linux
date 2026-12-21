@@ -13,7 +13,8 @@ typedef uint8_t u8;
 typedef bool spinlock_t;
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof(*(a)))
 #define container_of(p, type, member) ((type *)((char *)(p) - offsetof(type, member)))
-#define spin_lock_irqsave(x, f) do { (f) = 0; assert(!*(x)); *(x) = true; } while (0)
+static void interrupt_on_stale_lock(void);
+#define spin_lock_irqsave(x, f) do { interrupt_on_stale_lock(); (f) = 0; assert(!*(x)); *(x) = true; } while (0)
 #define spin_unlock_irqrestore(x, f) do { (void)(f); assert(*(x)); *(x) = false; } while (0)
 enum power_supply_property {
 	POWER_SUPPLY_PROP_STATUS, POWER_SUPPLY_PROP_PRESENT, POWER_SUPPLY_PROP_ONLINE,
@@ -85,6 +86,16 @@ static void report(u8 level, u8 charging)
 	data[32] = charging;
 	data[33] = level;
 	event(data, sizeof(data));
+}
+
+static bool inject_report;
+static void interrupt_on_stale_lock(void)
+{
+	if (!inject_report)
+		return;
+	inject_report = false;
+	clock_ms++;
+	report(90, 0);
 }
 
 static void run_work(void)
@@ -227,6 +238,23 @@ int main(void)
 	report(90, 0);
 	assert(supply.changes == 1 && h.announced && h.stale.pending);
 	expect(1, POWER_SUPPLY_STATUS_DISCHARGING, 90);
+
+	/* An IRQ immediately before the watchdog takes the lock advances last_ms.
+	 * The watchdog must re-arm, not underflow and announce a false timeout.
+	 */
+	bind(true);
+	report(90, 0);
+	clock_ms += 1990;
+	report(90, 0);
+	h.stale.delay = 10;
+	inject_report = true;
+	run_work();
+	expect(1, POWER_SUPPLY_STATUS_DISCHARGING, 90);
+	assert(!inject_report && h.announced && h.stale.pending && supply.changes == 1);
+	run_work();
+	expect(0, POWER_SUPPLY_STATUS_UNKNOWN, 90);
+	assert(!h.announced && !h.stale.pending && supply.changes == 2);
+
 	printf("PASS: actual HID battery functions; report 0x10 interface selection, captured "
 	       "1022 report, ignored reports/values, charger/level uevents with 5 s limit, "
 	       "stale timeout and re-arm, resumed stream, reports before publication\n");

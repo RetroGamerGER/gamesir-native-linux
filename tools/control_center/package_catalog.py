@@ -160,11 +160,10 @@ class SignedRelease:
     expired: bool = False
 
 
-def verify_signed_catalog(data, root, *, now=None, previous=None, allow_expired=False):
-    """Both GUI and root call this independently with their local trust anchor."""
-    from artifacts import COMPONENTS, HEX
-    from package_alpm import version_compare
-    policy = parse_policy(root.release_policy)
+def verified_catalog_payload(data, policy):
+    """Authenticate the envelope and its signed header using the local key policy."""
+    from artifacts import HEX
+    policy = parse_policy(policy)
     if type(data) is not bytes or not 0 < len(data) <= CATALOG_LIMIT:
         raise BackendError('release_catalog_limit')
     envelope = decode(data)
@@ -193,6 +192,17 @@ def verify_signed_catalog(data, root, *, now=None, previous=None, allow_expired=
                    for k in ('revision', 'issued_at', 'expires_at'))
             or not 0 < value['expires_at'] - value['issued_at'] <= MAX_VALIDITY):
         raise BackendError('invalid_signed_catalog')
+    if value['revision'] < policy['minimum_revision']:
+        raise BackendError('release_catalog_rollback')
+    return payload, value
+
+
+def verify_signed_catalog(data, root, *, now=None, previous=None, allow_expired=False):
+    """Both GUI and root call this independently with their local trust anchor."""
+    from artifacts import COMPONENTS
+    from package_alpm import version_compare
+    policy = root.release_policy
+    payload, value = verified_catalog_payload(data, policy)
     now = time.time() if now is None else now
     import math
     if type(now) not in (int, float) or not math.isfinite(now):
@@ -202,9 +212,9 @@ def verify_signed_catalog(data, root, *, now=None, previous=None, allow_expired=
     expired = now >= value['expires_at'] or clock_early
     if expired and not allow_expired: raise BackendError('release_catalog_expired')
     digest = hashlib.sha256(payload).hexdigest()
-    if (value['revision'] < policy['minimum_revision'] or previous is not None and
-            (value['revision'] < previous.revision or value['revision'] == previous.revision
-             and digest != previous.payload_digest or value['issued_at'] < previous.issued_at)):
+    if previous is not None and (value['revision'] < previous.revision or
+            value['revision'] == previous.revision and digest != previous.payload_digest or
+            value['issued_at'] < previous.issued_at):
         raise BackendError('release_catalog_rollback')
     incoming = parse_catalog(encode({**EMPTY, 'packages': value['packages'], 'installed': value['installed']}))
     if {r.component for r in incoming.catalog.records} != set(COMPONENTS):

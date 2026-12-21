@@ -13,10 +13,15 @@ alle drei Startwege, jeweils mit und ohne Empfänger-Wartemodus. Der Test
 verwendet keine Geräte. `make test-alpha` muss auch direkt nach dem Entpacken
 ohne vorhandenes `build/` funktionieren.
 
-`make test-control-center` prüft die signierte Paketliste zum Ausgabedatum,
-einschließlich der Entfernung des veröffentlichten Akku-Treibers. Für die
-aktuelle Gültigkeit zusätzlich `python3 -B scripts/maintain_release_catalog.py`
-ausführen. `make test-control-center-ui` deckt die erneute Prüfung nach
+`make test-public-readme` prüft beide Sprachen, die Links und die Trennung
+zwischen öffentlichen Downloads und der Vorschau. `make test-control-center`
+prüft die archivierte, signierte Paketliste aus PRE-ALPHA.4 zum Ausgabezeitpunkt
+und ihre Ablehnung nach Ablauf. Der kompakte Schlüssel muss den alten Katalog
+abweisen. `python3 -B scripts/maintain_release_catalog.py` meldet für diese
+historische Liste erwartungsgemäß einen abgelaufenen Katalog.
+
+`make test-control-center-ui` prüft den lokalen Versionsvergleich ohne
+Online-Abfrage auf Deutsch und Englisch. Weitere Fälle decken die Prüfung nach
 einem Abbruch, eine gesperrte Paketdatenbank, fehlende Kernel-Header und
 die Esc-Taste nach der Helfereinrichtung ab.
 

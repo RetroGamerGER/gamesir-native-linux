@@ -27,34 +27,98 @@ No stability, compatibility or safety guarantees are provided.
 
 </details>
 
-GameSir Native Linux brings the G7 Pro's extra buttons, motion controls and
-vibration features to Linux. It started because I wanted to use my own controller
-without missing out on its features.
+**English** · [Deutsch](README.de.md)　|　[Downloads](#downloads) · [Setup](#setup) · [Report a problem](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new/choose)
 
-The project includes a driver and the **GameSir Control Center**, a desktop app
-for checking status and managing installation, in German and English.
+Use the **GameSir G7 Pro** on Linux with its **2.4 GHz USB receiver**.
+The native driver exposes the four extra buttons separately, reports battery
+level and gives games access to motion data and vibration.
 
-<p align="center">
-  <img src="docs/images/control-center.png" alt="GameSir Control Center showing system status, installation options and the Deadband link" width="640">
-</p>
+The new **GameSir Control Center** brings setup and testing into one window
+on CachyOS and Garuda Linux. Watch both sticks move, test a trigger or start
+guided calibration without leaving the dashboard.
 
-*Control Center with real system status. Available actions depend on your system.*
+![English preview of the G7 Pro dashboard with live stick positions, battery, input tests and driver controls](docs/images/gamesir-alpha17-en.png)
+
+*Preview of alpha17 with simulated input. The compact AppImage is not yet available on GitHub.*
+
+## Downloads
+
+| What you need | Where to find it |
+| --- | --- |
+| Current public driver `-20.1` | [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5) · [Manual installation and verification](docs/INSTALLATION.md) |
+| The compact app shown above, with driver `-25` | [Development preview](docs/DESKTOP_SETUP.md) · No public download yet |
+| Older Garuda app `alpha2` | [PRE-ALPHA.4 archive](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4) · Its signed package list has expired |
+
+**Already using alpha2?** Its online installer cannot use the expired list.
+Keep a working installation in place. The compact app will use a new update
+key, so you will need to download the new AppImage once when it is released.
+[How the transition works](docs/COMPACT_UPDATES.md)
+
+<a id="installation-verification-and-complete-removal"></a>
+<a id="optional-control-center--pre-alpha"></a>
+
+## Setup
+
+These steps apply to the **compact preview**. Use the
+[manual guide](docs/INSTALLATION.md) for the published driver.
+
+1. Close games and controller tools. Open the executable AppImage as your
+   normal user in a local desktop session.
+2. On a supported system with no driver, the app requests permission to set
+   it up. Enter your password only in the system prompt. It also installs
+   the calibration helper and grants apps on your account access to all four motors.
+3. Plug in the receiver and switch on the controller. Check the battery and
+   move both sticks. The driver keeps running after you close the app.
+
+| Already installed? | What happens when you open the preview |
+| --- | --- |
+| Public `-20.1` | If the checks pass, choose **Repair** and review the change. |
+| Verified local `-23` or `-24` | The app offers the update to `-25` automatically. You can cancel. |
+| Current `-25` | Check inputs, pause the driver, **Repair** or **Uninstall**. Removing the AppImage alone leaves the driver installed. |
+
+**Leave the receiver plugged in.** If the old driver cannot release it, the
+app can prepare the update for your next boot. Restart when convenient.
+The app never reboots the PC on its own. [Update and recovery steps](docs/DESKTOP_SETUP.md)
 
 <a id="confirmed-hardware-results"></a>
 
-## Features
+## What you can test
 
-- **Normal gamepad controls** — buttons, sticks, triggers and D-pad.
-- **Four independent extra buttons** — assign L4, R4, L5 and R5 separately.
-- **Motion controls** — use controller movement in Eden and through Steam Input.
-  This feature is experimental and needs separate setup.
-- **Vibration** — grip rumble and independent control of both trigger motors.
-  Trigger effects need additional game support; see the limitations below.
-- **Controller detection** — the driver waits for your wireless controller
-  to connect. Some reconnect problems remain under investigation.
-- **Control Center** — system status, installation, removal and driver-update checks.
-- **Optional stick calibration** — guided calibration for the G7 Pro and ZZZ,
-  with live stick displays. Requires [additional TMR setup](docs/TMR_SETUP.md).
+- **Buttons and sticks** · Check the D-pad, both triggers and both sticks.
+  Guided calibration requires separate confirmation. Viewing the live values
+  leaves calibration untouched.
+- **Extra buttons** · Check L4, R4, L5 and R5 individually. Open the Steam
+  library from the app to assign them for each game in Steam Input.
+- **Vibration** · Test the two grips and two triggers individually.
+  [Trigger effects in games](docs/TRIGGER_BRIDGE.md) depend on game support.
+- **Motion** · Try the experimental gyro with [Steam Input or Eden](docs/SDL_EDEN_GYRO.md).
+  The scale is uncalibrated. Steam may display zero even when motion works in a game.
+
+<a id="project-status-and-supported-scope"></a>
+
+## Compatibility
+
+| Device or system | Tested scope |
+| --- | --- |
+| Standard G7 Pro with 2.4 GHz receiver | Main test device. Wired and Bluetooth operation remain unverified. |
+| G7 Pro Zenless Zone Zero Edition | Experimental support with limited hardware coverage. |
+| CachyOS desktop, x86-64 | Verified `-24` → `-25` with the receiver attached, one restart and live inputs afterward. |
+| Garuda Linux desktop, x86-64 | The compact preview passed isolated checks. A clean hardware installation is still pending. |
+| Gamescope / Gaming Mode | Run setup from the desktop. [Gamescope integration](docs/STEAM_GAMESCOPE.md) is optional. |
+
+A controller may still lose inputs after a long wireless idle period or a
+reconnect. Firmware updates are outside this preview.
+
+## Help and development
+
+[Recovery](docs/INSTALLATION.md#6-release-ownership-and-recover-safely) ·
+[Complete removal](docs/INSTALLATION.md#7-complete-removal) ·
+[Build and tests](docs/TESTING.md) · [Test results](docs/RELEASE_AUDIT.md) ·
+[Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md)
+
+[Report a problem](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new/choose)
+in English or German. Include the controller model, distribution and version
+shown in the app. Remove personal information from screenshots and logs.
 
 ## Acknowledgements / Special Thanks
 
@@ -68,86 +132,7 @@ Thanks also to **[g7ctl](https://github.com/questionablesyntax/g7ctl)** for the 
 research and documentation of GameSir G7 protocols.
 
 These independent projects were technical references for our work.
-
-<a id="project-status-and-supported-scope"></a>
-
-## Supported hardware and systems
-
-Support currently focuses on the **2.4 GHz USB receiver**.
-
-| Hardware / system | Current scope |
-| --- | --- |
-| GameSir G7 Pro | Main development and testing device. |
-| G7 Pro Zenless Zone Zero Edition | Experimental input, motion and stick-calibration support with scoped test results. |
-| Garuda Linux with KDE Plasma | Driver and Control Center tested. |
-| CachyOS Handheld Edition with Gamescope | Driver tested; use the manual installation guide. |
-
-Other controllers, connection modes and distributions have not been validated.
-
-**Battery driver update (manual DKMS):** [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5).
-
-**Control Center release:** [PRE-ALPHA.4](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4),
-with driver `0.1.0.alpha3-20` and Control Center `0.1.0.alpha2`.
-
-The [December fixes](docs/PROJECT_STATE.md) and [desktop setup for CachyOS
-and Garuda](docs/DESKTOP_SETUP.md) are local PRE-ALPHA work. The test image
-uses fixed checksums and still needs live validation. The compact window
-requests system permission for first setup or a verified local revision 23
-upgrade to revision 24. It shows both sticks and offers guided calibration,
-repair and removal. Local revision 24 can start the service at first install. The published
-AppImage still uses its original package helper. If it reports an expired list,
-use the manual guide below. After a failed installation check, confirm which
-package and module are already present before trying again.
-
-<a id="installation-verification-and-complete-removal"></a>
-<a id="optional-control-center--pre-alpha"></a>
-
-## Installation
-
-The current Control Center download is for **64-bit Garuda Linux**.
-Read the [requirements](docs/CONTROL_CENTER_DISTRIBUTION.md) and
-[installation guide](docs/INSTALLATION.md), and close games and Deadband first.
-
-1. Download the **Control Center `.AppImage`** from the
-   [GitHub release](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4).
-2. Make it executable in your file manager and open it as your normal user.
-3. If offered, choose **Set up helper** and review the request. Enter your
-   password only in the system's password window.
-4. Choose **Check driver updates** to load the current signed package list.
-5. Choose **Review installation**, select the components you need and confirm
-   the plan when the app's checks pass.
-6. Follow the [activation and verification steps](docs/INSTALLATION.md#4-enable-normal-automatic-operation).
-   Installing packages and enabling the driver are separate steps.
-
-The app downloads checked packages from our GitHub releases. Compatible driver
-updates can be checked in the app without downloading a new AppImage each time.
-
-For manual installation, CachyOS setup or complete removal, follow the
-[installation guide](docs/INSTALLATION.md).
-
-## Known limitations
-
-- After a long time switched off or after reconnecting, a controller may fail
-  to be detected, or some buttons may stop working. We are investigating.
-- Motion support is experimental; precise calibration is not complete.
-  Steam's gyro display can stay at zero even when motion works in a game.
-- **Eden in Gaming Mode** may need a
-  [manual launch adjustment](docs/SDL_EDEN_GYRO.md#manual-steps-for-the-tested-launcher-shape)
-  to see the real controller and its motion sensors.
-- **Trigger vibration** has been confirmed with Forza Horizon 6 through Xodus
-  Nexus. General Steam/Proton game support is not confirmed.
-- Stick calibration requires the optional helper and explicit setup; the
-  normal driver installation leaves it disabled. See [TMR setup](docs/TMR_SETUP.md).
-- Firmware updates remain planned.
-
-## Documentation
-
-[Installation, recovery and removal](docs/INSTALLATION.md) ·
-[Motion controls and Eden](docs/SDL_EDEN_GYRO.md) ·
-[Trigger vibration](docs/TRIGGER_BRIDGE.md) · [Roadmap](docs/ROADMAP.md)
-
-For developers: [Architecture](docs/ARCHITECTURE.md) ·
-[Build and tests](docs/TESTING.md) · [Tested scope and release notes](docs/RELEASE_AUDIT.md)
+Thanks to [Micael Dias](https://github.com/RetroGamerGER/gamesir-native-linux/pull/1) for the battery reporting contribution.
 
 ## Project Goals
 

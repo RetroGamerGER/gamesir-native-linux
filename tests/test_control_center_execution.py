@@ -354,6 +354,7 @@ class SandboxAlpm(unittest.TestCase):
     def setUpClass(cls):
         if not Path('/usr/include/alpm.h').is_file() or not Path('/usr/bin/cc').is_file():
             raise unittest.SkipTest('Optional local libalpm development files absent')
+        (ROOT / 'build').mkdir(exist_ok=True)
         cls.temp = tempfile.TemporaryDirectory(dir=ROOT / 'build')
         cls.library = Path(cls.temp.name) / 'alpm_bridge.so'
         subprocess.run(['/usr/bin/cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-fPIC', '-shared',

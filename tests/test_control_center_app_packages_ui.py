@@ -117,6 +117,18 @@ class BundleWindow(unittest.TestCase):
         self.assertFalse(self.model.view['canInstall']);self.assertFalse(self.model.view['canRemove'])
         self.assertFalse(self.reads)
 
+    def test_refresh_rechecks_initial_lock_once_without_starting_install(self):
+        self.adapter.host = replace(self.adapter.host, database_locked=True)
+        self.open()
+        self.assertEqual(self.tx.state, 'blocked')
+        self.assertIn('package manager is busy', self.model.view['notice'])
+        self.adapter.host = replace(self.adapter.host, database_locked=False)
+        self.model.refresh()
+        self.wait_state(('idle',))
+        self.assertEqual(len(self.reads), 2)
+        self.assertTrue(self.model.view['canInstall'])
+        self.assertFalse(self.tx.transport.sent)
+
     def test_agent_cancellation_no_transaction_and_unknown_result_locks(self):
         self.open(code=126);self.review();self.click('backendProceed');self.wait_result()
         self.assertEqual(self.tx.outcome.state,'cancelled');self.assertNotIn('commit',self.adapter.calls)
@@ -125,6 +137,9 @@ class BundleWindow(unittest.TestCase):
         self.open(code=2);self.model.setLanguage('de');self.review()
         self.click('backendProceed');self.wait_result()
         self.assertEqual(self.tx.outcome.state,'uncertain');self.assertIn('Frisch prüfen',self.model.backend['message'])
+        self.assertIsNone(self.tx.retry_inspection())
+        self.model.refresh()
+        self.assertIsNone(self.model.inspection_job)
         self.assertFalse(self.model.view['canInstall']);self.assertFalse(self.model.view['canRemove'])
 
 

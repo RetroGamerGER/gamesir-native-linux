@@ -7,7 +7,8 @@ import subprocess
 from project_paths import PROJECT, BUILD, RESULTS
 
 source = (PROJECT / 'kernel/gs_native_usb.c').read_text()
-names = ['gsn_battery_live', 'gsn_battery', 'gsn_battery_get', 'gsn_battery_register']
+names = ['gsn_stop', 'gsn_check_idle', 'gsn_battery_live', 'gsn_battery',
+         'gsn_battery_get', 'gsn_battery_register']
 blocks = []
 for name in names:
     match = re.search(r'^static [^;{}]*\b' + name + r'\([^;{}]*\)\n\{', source, re.M)

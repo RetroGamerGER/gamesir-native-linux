@@ -185,6 +185,14 @@ class Collector:
             facts.update(os=failure(error), support=Fact())
         facts.update(self.packages())
         facts.update(self.headers(release))
+        if release and facts['headers'].state in ('missing', 'mismatch'):
+            # Advisory only. Do not infer the package name from uname suffixes.
+            try:
+                pkgbase = r.text(f'/usr/lib/modules/{release}/pkgbase')
+                if re.fullmatch(r'linux(?:-[a-z0-9][a-z0-9._+-]{0,80})?', pkgbase):
+                    facts['header_package'] = Fact('ok', pkgbase + '-headers')
+            except (OSError, ValueError):
+                pass
         facts['dkms'] = self.dkms(release, arch)
         try:
             if not r.directory('/sys/module/gs_native'):

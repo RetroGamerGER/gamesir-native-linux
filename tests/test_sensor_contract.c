@@ -144,16 +144,6 @@ int main(void)
 				assert(evdev[i] == observed[i] * 7);
 		}
 	}
-	struct gs_gyro_clock clock = {0};
-	assert(gs_gyro_timestamp(&clock, 1000000) == 1);
-	assert(gs_gyro_timestamp(&clock, 17000000) == 16001);
-	assert(gs_gyro_timestamp(&clock, 17000600) == 16001);
-	assert(gs_gyro_timestamp(&clock, 17001200) == 16002);
-	gs_gyro_pause(&clock);
-	assert(gs_gyro_timestamp(&clock, 600000000000ULL) == 16003);
-	clock.ticks_us = 0x7ffffffe;
-	assert(gs_gyro_timestamp(&clock, 600000003000ULL) == 1);
-	assert(gs_gyro_timestamp(&clock, 100) == 2);
 	experimental_accel();
 	evdev_accel();
 	gs_s16 raw[3] = {8192, 0, -8192};

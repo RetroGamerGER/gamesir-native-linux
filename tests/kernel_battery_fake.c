@@ -53,7 +53,9 @@ struct gsn_device {
 	char *battery_name;
 	u64 battery_ms, battery_notify_ms;
 	u8 battery_level, battery_charging, battery_notified;
-	bool battery_seen, battery_announced, stopping, lock;
+	bool battery_seen, battery_announced, stopping, lock, report_lock;
+	bool output_used, stop_sent;
+	int stop_error;
 };
 static bool fail_alloc, fail_name;
 static int register_error;
@@ -93,6 +95,14 @@ static struct power_supply *power_supply_register(struct device *parent,
 		assert(!desc->get_property(&supply, desc->properties[i], &value));
 	return &supply;
 }
+#define spin_lock(x) do { assert(!*(x)); *(x) = true; } while (0)
+#define spin_unlock(x) do { assert(*(x)); *(x) = false; } while (0)
+static void gsn_neutral_locked(struct gsn_device *g) { assert(g->report_lock && !g->lock); }
+/* The battery fixture never enables motor output. */
+#define dev_warn(...) ((void)0)
+static u8 gsn_sequence(struct gsn_device *g) { abort(); }
+static int gsn_send(struct gsn_device *g, const u8 *buf, int length, bool stop) { abort(); }
+static void gsn_fault(struct gsn_device *g, int error) { abort(); }
 #include "battery-functions.h"
 
 static struct usb_interface intf = { .dev = { .name = "1-7:1.0" } };
@@ -274,6 +284,32 @@ int main(void)
 	assert(supply.changes == 2);
 	expect(1, POWER_SUPPLY_STATUS_DISCHARGING, 80);
 
+	/* The GIP stream can resume or remain live without a valid battery. */
+	for (int silent = 0; silent <= 1; silent++) {
+		setup();
+		report(72, 1);
+		if (silent) {
+			clock_ms += 2001;
+			assert(!gsn_check_idle(&g) && g.rt.data_stale);
+			expect(0, POWER_SUPPLY_STATUS_UNKNOWN, 72);
+			assert(supply.changes == 2);
+		}
+		for (unsigned int n = 0; n < 600; n++) {
+			clock_ms += 1000;
+			gs_runtime_note_input(&g.rt, GS_PAD_GIP, clock_ms);
+			assert(!gsn_check_idle(&g) && !g.rt.data_stale);
+			if (silent || n >= 2)
+				expect(0, POWER_SUPPLY_STATUS_UNKNOWN, 72);
+		}
+		assert(supply.changes == 2 && !g.battery_announced);
+		report(255, 0);
+		expect(0, POWER_SUPPLY_STATUS_UNKNOWN, 72);
+		assert(!gsn_check_idle(&g) && supply.changes == 2);
+		report(72, 1);
+		expect(1, POWER_SUPPLY_STATUS_CHARGING, 72);
+		assert(supply.changes == 3 && g.battery_announced);
+	}
+
 	/* Halted, stopping or ended runtimes never expose the last level. */
 	setup();
 	report(70, 1);
@@ -285,11 +321,21 @@ int main(void)
 	expect(0, POWER_SUPPLY_STATUS_UNKNOWN, 70);
 	setup();
 	report(70, 1);
-	gs_runtime_stop(&g.rt, 1);
+	assert(!gsn_stop(&g, true));
 	expect(0, POWER_SUPPLY_STATUS_UNKNOWN, 70);
+	assert(supply.changes == 2 && !g.battery_announced && !g.battery_seen);
 	clock_ms += 16;
-	report(70, 1); /* Reports without a session stay unannounced. */
-	assert(supply.changes == 1 && !g.battery_announced);
+	report(71, 0); /* A late report cannot reopen a stopped session. */
+	assert(!gsn_stop(&g, true));
+	expect(0, POWER_SUPPLY_STATUS_UNKNOWN, 70);
+	assert(supply.changes == 2 && !g.battery_announced && !g.battery_seen);
+
+	/* A physical disconnect unregisters the supply instead. */
+	setup();
+	report(70, 1);
+	gs_runtime_halt(&g.rt, GS_DISCONNECTED, -ENODEV);
+	assert(!gsn_stop(&g, true));
+	assert(supply.changes == 1 && !g.battery_announced && !g.battery_seen);
 	release();
 	printf("PASS: actual battery adapter; registration failures, every property readable at "
 	       "registration, offline before data, reports before the active session, observed "
