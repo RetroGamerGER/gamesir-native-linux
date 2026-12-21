@@ -16,6 +16,15 @@ ROOT = Path(__file__).resolve().parents[1]
 SYSTEM_ROOTS = ('/usr', '/etc', '/var', '/opt', '/bin', '/sbin', '/lib', '/lib64',
                 '/boot', '/dev', '/proc', '/sys', '/run')
 LICENSE_FILES = ('COPYING', 'LICENSES/exceptions/Linux-syscall-note')
+ALPM_HOOKS = ('60-gamesir-native-release.hook', '60-gamesir-native-upgrade.hook',
+              '99-gamesir-native-first-install.hook')
+DKMS_SOURCE_FILES = (
+    'kernel/Kbuild', 'kernel/gs_native_usb.c', 'kernel/gs_hid.c', 'kernel/gs_hid.h',
+    'kernel/gs_protocol.c', 'kernel/gs_sensor.c', 'kernel/gs_runtime.c', 'kernel/gs_startup.c',
+    'src/gs_protocol.c', 'src/gs_protocol.h', 'src/gs_sensor.c', 'src/gs_sensor.h',
+    'src/gs_runtime.c', 'src/gs_runtime.h', 'src/gs_startup.c', 'src/gs_startup.h',
+    'src/gs_tmr.h', 'include/uapi/gs_native.h',
+)
 DOCUMENT_FILES = (
     'README.md', 'AGENTS.md',
     'docs/CONTROL_CENTER_TMR_PERMISSION.md',
@@ -40,6 +49,7 @@ DOCUMENT_FILES = (
     'docs/ACQUISITION_AUTOPROBE_FIX.md',
     'docs/REVISION13_FIRST_START.md', 'docs/DUALSENSE_STARTUP_GAMESCOPE.md',
     'docs/RECEIVER_WAIT_KERNEL.md', 'docs/RECEIVER_WAIT_UPDATE.md',
+    'docs/RELEASE_PRE_ALPHA_5.md',
     'docs/RELEASE_PRE_ALPHA_3.md', 'docs/FUNCTIONAL_INTEGRATION_AUDIT.md',
     'docs/evidence/RECEIVER_WAIT_INSTALL_20261020.json',
     'docs/evidence/RECEIVER_WAIT_CHECK_20261020.json',
@@ -83,6 +93,7 @@ DOCUMENT_FILES = (
     'docs/NEXUS_STICK_STORAGE.md',
     'docs/evidence/NEXUS_STICK_STORAGE_20261021.json',
     'docs/evidence/NEXUS_STICK_FLOW_20261021.json',
+    'docs/DESKTOP_SETUP.md', 'docs/evidence/PRE_ALPHA4_PUBLICATION_20261022.json',
     'docs/ROADMAP.md', 'docs/CONTROL_CENTER.md', 'docs/CONTROL_CENTER_APPIMAGE.md',
     'docs/CONTROL_CENTER_STICK_CALIBRATION.md',
     'docs/CONTROL_CENTER_CALIBRATION_ADAPTER.md',
@@ -132,29 +143,19 @@ def version(root=ROOT):
 
 def source_files(root=ROOT):
     """Explicit allowlist; never sweep captures, build outputs or local settings."""
-    paths = [*DOCUMENT_FILES, *LICENSE_FILES,
+    paths = [*DOCUMENT_FILES, *LICENSE_FILES, *DKMS_SOURCE_FILES,
              'scripts/package_alpha.py', 'scripts/kernel_toolchain.py',
              'tools/native/gsnative-ctl.c',
              'tools/service/gamesir_native.py', 'tools/service/haptics_broker.py',
              'tools/service/tmr_maintenance.py', 'tools/service/tmr_native.py',
              'tools/service/input_readiness.py', 'tools/sdl/input_pair_readiness.py',
              'tools/haptics/gamesir_haptics.py', 'tools/sdl/gamesir_mapping.py']
-    patterns = {
-        'kernel': ('gs_native_usb.c', 'gs_protocol.c', 'gs_sensor.c',
-                   'gs_runtime.c', 'gs_startup.c', 'gs_hid.c', 'gs_hid.h', 'Kbuild'),
-        'src': ('gs_protocol.c', 'gs_protocol.h', 'gs_sensor.c', 'gs_sensor.h',
-                'gs_runtime.c', 'gs_runtime.h', 'gs_startup.c', 'gs_startup.h', 'gs_tmr.h'),
-        'include/uapi': ('gs_native.h',),
-        'packaging': ('VERSION', 'dkms.conf.in', 'prepare_remove.py',
-                      'bin/gamesir-native', 'systemd/gamesir-native.service',
-                      'sysusers/gamesir-native.conf',
-                      'udev/70-gamesir-native-sensors.rules',
-                      'modprobe.d/91-gamesir-native-receiver-wait.conf',
-                      'arch/PKGBUILD.in', 'arch/60-gamesir-native-release.hook',
-                      'arch/60-gamesir-native-upgrade.hook'),
-    }
-    for folder, names in patterns.items():
-        paths.extend(f'{folder}/{name}' for name in names)
+    packaging = ('VERSION', 'dkms.conf.in', 'prepare_remove.py', 'activate_first_install.py',
+                 'bin/gamesir-native', 'systemd/gamesir-native.service',
+                 'sysusers/gamesir-native.conf', 'udev/70-gamesir-native-sensors.rules',
+                 'modprobe.d/91-gamesir-native-receiver-wait.conf', 'arch/PKGBUILD.in',
+                 *(f'arch/{name}' for name in ALPM_HOOKS))
+    paths.extend(f'packaging/{name}' for name in packaging)
     unique = sorted(set(paths))
     for path in unique:
         item = root / path
@@ -233,7 +234,7 @@ def stage(dest, client, root=ROOT):
 
     source_prefix = f'usr/src/gamesir-native-{ver}'
     for relative in source_files(root):
-        if (relative.startswith(('kernel/', 'src/', 'include/uapi/')) or
+        if (relative in DKMS_SOURCE_FILES or
                 relative == 'scripts/kernel_toolchain.py' or relative in LICENSE_FILES):
             copy(root / relative, f'{source_prefix}/{relative}')
     dkms = dest / source_prefix / 'dkms.conf'
@@ -248,6 +249,10 @@ def stage(dest, client, root=ROOT):
     copy(root / 'tools/haptics/gamesir_haptics.py', 'usr/lib/gamesir-native/gamesir_haptics.py')
     copy(root / 'tools/sdl/gamesir_mapping.py', 'usr/lib/gamesir-native/gamesir_mapping.py')
     copy(root / 'packaging/prepare_remove.py', 'usr/lib/gamesir-native/prepare_remove.py')
+    activation = dest / 'usr/lib/gamesir-native/activate_first_install.py'
+    activation.write_text((root / 'packaging/activate_first_install.py').read_text().replace(
+        '@VERSION@', ver))
+    activation.chmod(0o644)
     copy(root / 'packaging/bin/gamesir-native', 'usr/bin/gamesir-native', 0o755)
     copy(root / 'packaging/systemd/gamesir-native.service',
          'usr/lib/systemd/system/gamesir-native.service')
@@ -257,8 +262,8 @@ def stage(dest, client, root=ROOT):
          'usr/lib/modprobe.d/91-gamesir-native-receiver-wait.conf')
     copy(root / 'packaging/udev/70-gamesir-native-sensors.rules',
          'usr/lib/udev/rules.d/70-gamesir-native-sensors.rules')
-    for hook in (root / 'packaging/arch').glob('*.hook'):
-        copy(hook, f'usr/share/libalpm/hooks/{hook.name}')
+    for name in ALPM_HOOKS:
+        copy(root / 'packaging/arch' / name, f'usr/share/libalpm/hooks/{name}')
     for doc in DOCUMENT_FILES:
         copy(root / doc, f'usr/share/doc/gamesir-native/{doc}')
     # Retain the source-relative paths for license links in the documentation

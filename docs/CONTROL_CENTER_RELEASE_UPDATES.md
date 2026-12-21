@@ -1,9 +1,61 @@
 # Signed driver updates without replacing the Control Center
 
-**Published distribution checkpoint (21 October 2026):** the reviewed Garuda
-x86_64/glibc2.44 alpha1 build, corresponding sources, signed revision1 and
-publication scope are documented in [the distribution review](CONTROL_CENTER_DISTRIBUTION.md).
-Older phase entries below retain their historical dates and boundaries.
+See [the distribution review](CONTROL_CENTER_DISTRIBUTION.md) for the
+original Garuda x86_64 build and source package requirements. Older phase
+entries below retain their historical dates and boundaries.
+
+## PRE-ALPHA.5 catalog prepared locally on 20 December 2026
+
+Revision 4 references the immutable public DKMS build `0.1.0.alpha3-20.1`
+from `c16610f`. It retains the component history through revision 3, allows
+upgrades from revisions 16 through 20, and includes the removal guards for
+20.1. The three optional archives remain unchanged. The release key and
+the Garuda target of alpha2 are unchanged. The local package recipe for
+20.2 has separate, unpublished code and is outside this catalog.
+
+The signed window ends on 19 January 2027 at 07:32:13 UTC. Before publishing
+any feed, review the client and helper versions together. The original alpha2
+helper can fail its final check on systems with the kmod alias. Signing a
+catalog alone does not replace that helper or publish any files.
+
+## Maintaining the published feed
+
+PRE-ALPHA.4 catalog revision 2 expired on 21 November 2026 at 13:11:43 UTC.
+The published GUI rejects it for installations and updates. Renewals for the
+same reviewed packages require the original authorized Ed25519 signer. Once
+enabled on the default branch, the daily read-only workflow checks the
+signature and fails when seven days or less remain. Its notification
+depends on the repository's Actions settings.
+
+From the source checkout on the signing workstation, check the current feed
+and prepare a new unsigned candidate close to the intended publication time:
+
+```sh
+python3 -B scripts/maintain_release_catalog.py
+mkdir -p build
+python3 -B scripts/maintain_release_catalog.py --prepare build/renewal-payload.json
+```
+
+The check returns nonzero when renewal is due. Preparation also works after
+expiry. It authenticates the previous envelope, increments the revision and
+sets a fresh 30-day window. Review the unchanged package records, removal
+guards and asset names against the published release. When package bytes,
+versions or origins change, use the normal new-release review below.
+For a renewal, use the reviewed root catalog from the trusted AppImage's
+`usr/share/gamesir-control-center/reviewed-packages/REVIEWED_PACKAGES.json`
+and the existing offline key with the publisher tool:
+
+```sh
+python3 -B scripts/sign_release_catalog.py \
+  --payload build/renewal-payload.json --previous updates/pre-alpha.json \
+  --root-review "$REVIEWED_ROOT" --private-key "$RELEASE_KEY" \
+  --output build/renewal-signed.json
+```
+
+The signed output must pass normal app/helper validation with the previous
+revision before authorized publication as the next revision. The prepared
+payload alone cannot restore the public feed. Keep the previous release
+asset available for clients that need its installation history.
 
 ## Local deployment checkpoint — 21 October 2026
 

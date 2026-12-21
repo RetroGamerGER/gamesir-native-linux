@@ -20,6 +20,9 @@ struct gsn_info {
 	__u32 abi_version;
 	__u32 pid;
 	__u32 state;
+	/* A resumable PM pause has state 3, no error, output enabled and
+	 * no active session. GSN_RESUME may return EAGAIN until wakeup.
+	 */
 	__s32 last_error;
 	__u32 output_enabled;
 	__u32 session_active;
@@ -137,6 +140,7 @@ struct gsn_tmr_request {
 	__aligned_u64 generation; /* Nonzero client nonce; fixed for this FD. */
 	__u32 reserved[2];
 };
+
 struct gsn_tmr_status {
 	__u32 abi_version;
 	__u32 flags;
@@ -153,6 +157,7 @@ struct gsn_tmr_status {
 	__aligned_u64 lease_deadline_ns;
 	__u8 report[64];
 };
+
 #define GSN_TMR_GET _IOR('G', 0x7b, struct gsn_tmr_status)
 #define GSN_TMR_COMMAND _IOW('G', 0x7c, struct gsn_tmr_request)
 #endif

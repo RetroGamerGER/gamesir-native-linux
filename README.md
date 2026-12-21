@@ -89,6 +89,16 @@ Other controllers, connection modes and distributions have not been validated.
 **Control Center release:** [PRE-ALPHA.4](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4),
 with driver `0.1.0.alpha3-20` and Control Center `0.1.0.alpha2`.
 
+The [December fixes](docs/PROJECT_STATE.md) and [desktop setup for CachyOS
+and Garuda](docs/DESKTOP_SETUP.md) are local PRE-ALPHA work. The test image
+uses fixed checksums and still needs live validation. The compact window
+requests system permission for first setup or a verified local revision 23
+upgrade to revision 24. It shows both sticks and offers guided calibration,
+repair and removal. Local revision 24 can start the service at first install. The published
+AppImage still uses its original package helper. If it reports an expired list,
+use the manual guide below. After a failed installation check, confirm which
+package and module are already present before trying again.
+
 <a id="installation-verification-and-complete-removal"></a>
 <a id="optional-control-center--pre-alpha"></a>
 

@@ -48,7 +48,8 @@ static inline void gs_tmr_invalidate(struct gs_tmr *t, int error)
 	/* Clearing the sample prevents reuse after PM even before another RX. */
 	if (t->held)
 		gs_tmr_fail(t, error);
-	t->number = t->received_ns = 0;
+	t->number = 0;
+	t->received_ns = 0;
 	if (t->epoch != (gs_u64)-1)
 		t->epoch++;
 }
@@ -88,7 +89,7 @@ static inline void gs_tmr_receive(struct gs_tmr *t, const gs_u8 *d,
  * Positive result means exactly one three-byte provider message is pending.
  */
 static inline int gs_tmr_command(struct gs_tmr *t, unsigned int op,
-				  gs_u64 epoch, gs_u64 generation, gs_u64 now)
+				 gs_u64 epoch, gs_u64 generation, gs_u64 now)
 {
 	gs_tmr_check(t, now);
 	if (now > (gs_u64)-1 - GS_TMR_LEASE_NS)
@@ -102,7 +103,9 @@ static inline int gs_tmr_command(struct gs_tmr *t, unsigned int op,
 			return t->error;
 		if (!gs_tmr_fresh(t, now))
 			return -ENODATA;
-		t->handle = t->held = t->used = 1;
+		t->handle = 1;
+		t->held = 1;
+		t->used = 1;
 		t->generation = generation;
 		t->phase = 1;
 		t->deadline_ns = now + GS_TMR_LEASE_NS;
@@ -142,10 +145,13 @@ static inline void gs_tmr_close(struct gs_tmr *t)
 {
 	if (t->held && t->phase == 2)
 		gs_tmr_fail(t, -ECANCELED);
-	t->held = t->handle = t->used = 0;
+	t->held = 0;
+	t->handle = 0;
+	t->used = 0;
 	if (!t->error) {
 		t->phase = 0;
-		t->generation = t->deadline_ns = 0;
+		t->generation = 0;
+		t->deadline_ns = 0;
 	}
 }
 

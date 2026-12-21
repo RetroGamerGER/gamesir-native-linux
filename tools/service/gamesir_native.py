@@ -78,6 +78,11 @@ RECENT_FAILURES = 8
 OUTPUT_SCOPE = "supervisor-bounded combined stdout/stderr, not the complete original child stream"
 
 
+def requires_tokens(operation, pid):
+    return (operation in ('end', 'resume', 'input-info', 'publish-input') or
+            (operation == 'info' and pid in NATIVE_PIDS))
+
+
 def bootstrap_diagnostic(rc, output, timed_out, source_instance):
     """Bounded reported diagnostics, never device identity/cleanup authority."""
     data = output.encode("utf-8", "replace")
@@ -128,6 +133,15 @@ class Unsafe(RuntimeError):
     pass
 
 
+def valid_kernel_tokens(tokens):
+    return (type(tokens) is list and len(tokens) == 2 and
+            all(type(value) is int and 0 < value < 2**64 for value in tokens))
+
+
+class PortUnavailable(Unsafe):
+    """The access check excluded this port without invalidating other ports."""
+
+
 class AcquisitionUnchanged(Unsafe):
     """Pre-write acquisition refusal grants no ownership or cleanup authority."""
 
@@ -141,6 +155,10 @@ class AcquisitionAutoprobe(Unsafe):
 
 class StatusBusy(Unsafe):
     """A getter cannot acquire the exclusive control FD; no runtime fault."""
+
+
+class UpgradeObserving(Unsafe):
+    """Only passive status work is in flight; no upgrade has been accepted."""
 
 
 class StatusChanged(Unsafe):
@@ -270,7 +288,7 @@ class Manager:
     """
     def __init__(self, host, clock=time.monotonic):
         self.host, self.clock = host, clock
-        self.tmr = Maintenance(self)  # Inert; only explicit root requests can open it.
+        self.tmr = Maintenance(self, PortUnavailable)  # Inert until an explicit root request.
         saved = host.load()
         self.paused = bool(saved.get("paused", False))
         self.entries = {}
@@ -286,6 +304,10 @@ class Manager:
         self.scan_error = ""
         self.port_errors = {}
         self.normal_since = None
+        # A warm handoff is never authorized by a state file or a prior
+        # daemon. Only a live root request may create this set of targets.
+        self.upgrade_targets = None
+        self.upgrade_since = None
         self.discovery_deferred = set()
         for port, record in self.leases.items():
             # Historical records contain only Device metadata. They have no
@@ -375,7 +397,7 @@ class Manager:
                 raise Unsafe("No kernel ownership proof for END")
             entry.end_attempted = True
             self.remember(entry)  # A crash may not repeat an uncertain END.
-        needs_tokens = operation in ('end', 'input-info', 'publish-input') or (operation == "info" and target.pid in NATIVE_PIDS)
+        needs_tokens = requires_tokens(operation, target.pid)
         if operation == 'publish-input':
             if entry.publication_attempted:
                 raise Unsafe('Input publication already attempted; no repeat')
@@ -559,13 +581,66 @@ class Manager:
         self.remember(entry)  # Persist the attempt before issuing commands.
         self.start(entry, "bootstrap")
 
+    def begin_upgrade(self):
+        """Validate all owners before pausing or ending any session."""
+        if self.upgrade_targets is not None:
+            return  # Polling or a duplicate request cannot issue another END.
+        jobs = [e.operation for e in self.entries.values() if e.job is not None]
+        if self.stopping or self.tmr.runs or any(op not in READ_ONLY for op in jobs):
+            raise Unsafe('Manager busy; finish calibration or pending operations before upgrading')
+        if jobs:
+            raise UpgradeObserving('Waiting for passive manager status checks')
+        devices = self.host.scan()
+        if self.scan_error or self.port_errors or getattr(devices, 'errors', {}):
+            raise Unsafe('Incomplete device scan during upgrade')
+        for port, device in devices.items():
+            if port not in self.leases and (device.driver == 'gs_native' or
+                    (device.pid == '109c' and device.token in self.attempted)):
+                raise Unsafe('Unconfirmed native binding or previous 109c release')
+        targets = {}
+        for port, record in self.leases.items():
+            entry = self.entries.get(port)
+            if (not entry or entry.device != devices.get(port) or
+                    entry.device.driver != 'gs_native' or entry.error or entry.status_conflict or
+                    entry.candidate or entry.end_attempted or entry.end_succeeded or entry.cleanup_attempted or
+                    record.get('device') != asdict(entry.device) or
+                    record.get('origin_pid') != entry.origin_pid):
+                raise Unsafe('Unconfirmed manager ownership during upgrade')
+            device = entry.device
+            if entry.origin_pid != device.pid and (entry.origin_pid, device.pid) != ('100a', '109c'):
+                raise Unsafe('Inconsistent initial PID during upgrade')
+            if device.pid == '100a':
+                if entry.phase not in ('checking_start', 'waiting_input') or entry.bootstrap_started:
+                    raise Unsafe('Unresolved 100a initialization')
+            elif (device.pid not in NATIVE_PIDS or entry.phase not in ('active', 'receiver_wait') or
+                  record.get('phase') != entry.phase or entry.bootstrap_started is not True or
+                  record.get('bootstrap_started') is not True or not valid_kernel_tokens(entry.kernel_tokens) or
+                  record.get('kernel_tokens') != entry.kernel_tokens):
+                raise Unsafe('Unconfirmed native session during upgrade')
+            self.host.guard(device)
+            if device.pid == '109c':
+                self.host.check_upgrade_support(device, entry.kernel_tokens)
+                targets[port] = (device, tuple(entry.kernel_tokens))
+        paused, self.paused = self.paused, True
+        try:
+            self.save()  # Persist inhibition before any END, including with no targets.
+        except OSError:
+            self.paused = paused
+            raise
+        self.upgrade_targets = targets
+        self.scan_error = 'Upgrade verification pending'
+
     def command(self, command):
+        if self.upgrade_targets is not None and command not in ('status', 'release-upgrade'):
+            raise Unsafe('Upgrade in progress; wait for the new manager')
         if type(command) is dict:
             try:
                 return self.tmr.request(command)
             except (TmrError, OSError, ValueError, AttributeError) as error:
                 raise Unsafe(str(error)) from error
-        if command == "release":
+        if command == 'release-upgrade':
+            self.begin_upgrade()
+        elif command == "release":
             self.paused = True
             self.save()  # Inhibit takeover before the first END/cancel.
             self.tmr.close()
@@ -586,7 +661,7 @@ class Manager:
             self.entries = {p: e for p, e in self.entries.items() if e.phase in ("active", "receiver_wait")}
             self.save()
         elif command != "status":
-            raise Unsafe("Only status, release and resume are accepted")
+            raise Unsafe("Only status, release, release-upgrade and resume are accepted")
         return self.status()
 
     def status(self):
@@ -597,6 +672,7 @@ class Manager:
                 "recent_failures": self.recent_failures,
                 "port_errors": self.port_errors,
                 "returned": self.returned(),
+                "upgrade_ready": self.upgrade_ready(),
                 "return_scope": "managed ports only; uninstaller separately verifies all native bindings",
                 "devices": {p: {"pid": e.device.pid, "phase": e.phase,
                                 "error": e.error, "busy": bool(e.job),
@@ -620,10 +696,34 @@ class Manager:
         return (self.normal_since is not None and self.clock() - self.normal_since >= 1 and
                 self.managed_returned(self.observed))
 
-    def managed_returned(self, devices):
+    def upgrade_ready(self):
+        return (self.paused and self.upgrade_since is not None and
+                self.clock() - self.upgrade_since >= 1 and
+                not self.scan_error and self.upgrade_verified(self.observed))
+
+    def upgrade_verified(self, devices):
+        if (self.upgrade_targets is None or self.leases or self.port_errors or
+                any(e.job is not None for e in self.entries.values()) or
+                any(d.driver == 'gs_native' for d in devices.values())):
+            return False
+        for port, (original, _) in self.upgrade_targets.items():
+            entry = self.entries.get(port)
+            if (not entry or entry.phase != 'upgrade_released' or
+                    devices.get(port) != replace(original, driver=None)):
+                return False
+        return self.managed_returned(devices, upgrade=True)
+
+    def managed_returned(self, devices, *, upgrade=False):
         # Deadband on another, never-managed dongle is outside our return scope.
         # An unexpected replacement on one of our ports remains fail-closed.
+        # A daemon restart drops the transient handoff proof. A still-present
+        # attempted 109c is not stock return, even without an outstanding lease.
+        if any(d.pid == '109c' and d.token in self.attempted and p not in self.entries
+               for p, d in devices.items()):
+            return False
         for port in self.entries.keys() | self.leases.keys():
+            if upgrade and port in self.upgrade_targets:
+                continue  # Separately verified free 109c, never a normal return.
             if port in self.port_errors:
                 return False
             current = devices.get(port)
@@ -660,22 +760,23 @@ class Manager:
         """Retire only an old healthy session, never act on its replacement.
 
         A getter can finish after a normal radio reconnect has produced a new
-        free or xpad-owned standard device. It must pass ordinary discovery and its
-        start budget; the old kernel tokens do not authorize any command on it.
+        free or xpad-owned device of the same family. It must pass ordinary
+        discovery and its start budget. Old tokens grant no authority on it.
         Faulted sessions, bootstrap handoffs and changed hubs stay fail-closed.
         """
+        family = ("105e",) if entry.device.pid == "105e" else ("100a", "109c")
         if (entry.phase not in ("active", "receiver_wait") or entry.error or entry.timed_out or
-                entry.origin_pid not in ("100a", "109c") or entry.device.pid != "109c" or
-                not entry.kernel_tokens):
+                entry.device.pid not in NATIVE_PIDS or entry.origin_pid not in family or
+                entry.end_attempted or entry.cleanup_attempted or len(entry.kernel_tokens) != 2):
             return False
         if current is None:
-            # A complete scan proves only current absence. Keep the old lease
-            # until the normal continuous-absence/replacement policy retires it.
-            self.status_available(entry)
-            entry.next_check = self.clock() + 1
+            # Keep the lease and reapply the same family/owner checks if a
+            # replacement appears before continuous absence retires the entry.
+            self.defer_status(entry, "Device absent during status access")
             return True
-        if (current.token == entry.device.token or current.parent != entry.device.parent or
-                current.pid not in ("100a", "109c") or current.driver not in START_OWNERS):
+        if (current.port != entry.device.port or current.token == entry.device.token or
+                current.parent != entry.device.parent or current.pid not in family or
+                current.driver not in START_OWNERS):
             return False
         self.notice("session_replaced", entry.device,
                     "Obsolete passive status discarded; replacement requires fresh discovery")
@@ -705,7 +806,24 @@ class Manager:
         if entry.device.pid == "100a":
             if rc or error or state != 1 or enabled or session or not PAD.search(output):
                 return "Invalid passive 100a status"
-        elif rc or error or (state != 3 and (state != 1 or not enabled or not session)):
+        elif rc == 1 and state == 4 and error == -errno.ENODEV and enabled and not session:
+            # The USB binding can disappear between the two getters on a
+            # pinned FD. Only a proven handoff may await the fresh scan below.
+            # A still-present instance remains a fault in poll_job().
+            lines = output.splitlines()
+            status = BOOT.fullmatch(lines[0]) if len(lines) == 2 and INFO.match(lines[1]) else None
+            proof = boot_proof(lines[0]) if status else None
+            if (entry.phase != "active" or entry.error or entry.end_attempted or entry.cleanup_attempted or
+                    not proof or not proof["ready"] or status[3] != "0" or proof["tokens"] != entry.kernel_tokens):
+                return "Native runtime fault; END and verified return only"
+        elif state == 3:
+            # Only a clean PM pause is resumable. Shutdown and real transport
+            # failures retain their nonzero error in the kernel status.
+            if (rc or error or not enabled or session or entry.phase != "active" or
+                    entry.error or entry.end_attempted or entry.cleanup_attempted or
+                    len(entry.kernel_tokens) != 2):
+                return "Native runtime fault; END and verified return only"
+        elif rc or error or state != 1 or not enabled or not session:
             return "Native runtime fault; END and verified return only"
         return None
 
@@ -926,9 +1044,11 @@ class Manager:
                     entry.phase = "checking_start"
                     entry.next_check = self.clock() + 1
                 return
-            if state == 3 and not self.inhibited:
+            if state == 3:
                 self.reset_health(entry)
                 self.status_available(entry)
+                if self.inhibited:
+                    return  # The next tick performs the requested return.
                 entry.phase = "resuming"
                 entry.resume_deadline = self.clock() + 15
                 entry.next_check = self.clock()
@@ -941,6 +1061,8 @@ class Manager:
         elif operation == "resume":
             if entry.timed_out:
                 self.fail(entry, "PM resume client exceeded deadline")
+            elif current != entry.device:
+                self.fail(entry, "Device changed during PM resume", "blocked")
             elif rc == 3 and self.clock() < entry.resume_deadline:
                 entry.next_check = self.clock() + 0.5
             elif rc:
@@ -990,12 +1112,48 @@ class Manager:
                     'Cold-native timeout ended; new 100a requires fresh budgeted discovery')
         return True
 
+    def release_upgrade_109c(self, entry, current):
+        """One exact END and one kernel-checked detach, only in this daemon."""
+        original, tokens = self.upgrade_targets[entry.device.port]
+        if entry.phase == 'blocked':
+            return
+        if (current != original or entry.device != original or entry.kernel_tokens != list(tokens) or
+                not valid_kernel_tokens(entry.kernel_tokens) or entry.cleanup_attempted or entry.error):
+            raise Unsafe('Upgrade ownership changed or return unresolved')
+        if not entry.end_attempted:
+            self.start(entry, 'end')
+            entry.phase = 'ending'
+            self.remember(entry)
+            return
+        if entry.phase != 'returning' or not entry.end_succeeded:
+            raise Unsafe('Upgrade END unverified; no detach or second END')
+        entry.cleanup_attempted = True
+        self.remember(entry)  # A failed write or lost result must never be retried.
+        self.host.release_upgrade_109c(original, entry.kernel_tokens)
+        fresh = self.host.scan()
+        self.merge_scan_errors(fresh)
+        free = replace(original, driver=None)
+        if current.port in self.port_errors or fresh.get(current.port) != free:
+            raise Unsafe('Exact 109c interface not verified free after upgrade release')
+        self.attempted.add(original.token)
+        lease = self.leases.pop(original.port)
+        try:
+            self.save()
+        except OSError:
+            self.leases[original.port] = lease
+            raise
+        entry.phase = 'upgrade_released'
+        entry.device = free
+
     def return_one(self, entry, current):
         if not current:
             return
         if entry.device.port not in self.leases:
             # A budget-blocked candidate was never acquired. It grants no
             # cleanup authority if somebody else subsequently binds it.
+            return
+        if self.upgrade_targets is not None and entry.device.port in self.upgrade_targets:
+            self.release_upgrade_109c(entry, current)
             return
         if current.parent != entry.device.parent:
             self.fail(entry, "Hub lifetime changed; return target not trusted", "blocked")
@@ -1141,6 +1299,7 @@ class Manager:
         except (OSError, Unsafe) as error:
             self.scan_error = str(error)
             self.normal_since = None
+            self.upgrade_since = None
             for entry in self.entries.values():
                 entry.absent_since = None  # Unknown is not continuous physical absence.
                 self.reset_health(entry)
@@ -1164,6 +1323,11 @@ class Manager:
         self.merge_scan_errors(devices)
         self.tmr.tick()
         now = self.clock()
+        if self.upgrade_verified(devices):
+            if self.upgrade_since is None:
+                self.upgrade_since = now
+        else:
+            self.upgrade_since = None
         if self.managed_returned(devices):
             if self.normal_since is None:
                 self.normal_since = now
@@ -1275,7 +1439,10 @@ class Manager:
                 elif entry.phase in ("checking_start", "waiting_input") and now >= entry.next_check:
                     self.start(entry, "info")
                 elif entry.phase == "resuming" and now >= entry.next_check:
-                    self.start(entry, "resume")
+                    if now >= entry.resume_deadline:
+                        self.fail(entry, "PM resume exceeded readiness deadline")
+                    else:
+                        self.start(entry, "resume")
             except StatusBusy:
                 self.defer_status(entry, "Native control FD busy; status deferred")
             except StatusUnavailable as error:
@@ -1566,7 +1733,7 @@ class Host:
                     raise StatusUnavailable(str(error), global_scan=True) from error
                 raise
             if expected.port in getattr(result, "errors", {}):
-                raise (StatusUnavailable if observation else Unsafe)(result.errors[expected.port])
+                raise (StatusUnavailable if observation else PortUnavailable)(result.errors[expected.port])
             return result.get(expected.port)
 
         def verify(actual, message):
@@ -1579,7 +1746,7 @@ class Host:
             changed = (','.join(key for key in asdict(expected)
                                if getattr(actual, key) != getattr(expected, key))
                        if isinstance(actual, Device) else 'missing or incomplete device metadata')
-            raise (StatusChanged if observation else Unsafe)(message + ': ' + changed)
+            raise (StatusChanged if observation else PortUnavailable)(message + ': ' + changed)
 
         verify(observe(), "Device identity/binding changed before operation")
         if observation and expected.driver != "gs_native":
@@ -1598,7 +1765,7 @@ class Host:
                     if observation and name == expected.node:
                         control_busy = True
                     elif not observation and name in (target, expected.node):
-                        raise Unsafe("Foreign device handle held by PID " + process.name)
+                        raise PortUnavailable("Foreign device handle held by PID " + process.name)
             except FileNotFoundError:
                 continue
             except PermissionError as error:
@@ -1608,11 +1775,62 @@ class Host:
         if control_busy:
             raise StatusBusy("Native control FD busy; status deferred")
 
-    def write_binding(self, device, driver, action):
-        self.guard(device)
-        path = self.sysfs / "bus/usb/drivers" / driver / action
-        with path.open("w") as out:
-            out.write(device.interface)
+    def check_return_support(self):
+        directory = self.sysfs / 'bus/usb/drivers/gs_native'
+        if any(not (directory / ('return_xpad_' + pid)).is_file() for pid in FALLBACK_PIDS):
+            raise Unsafe('Loaded gs_native lacks instance-bound xpad return. '
+                         'Release existing devices with the matching manager before upgrading.')
+
+    def check_upgrade_support(self, device, kernel_tokens):
+        if (device.pid != '109c' or device.driver != 'gs_native' or
+                not valid_kernel_tokens(kernel_tokens)):
+            raise Unsafe('Invalid upgrade release owner or tokens')
+        self.claim_request(device)
+        path = self.sysfs / 'bus/usb/drivers/gs_native/release_upgrade_109c'
+        if not path.is_file() or path.is_symlink():
+            raise Unsafe('Loaded gs_native lacks exact 109c upgrade release')
+        return path
+
+    def release_upgrade_109c(self, device, kernel_tokens):
+        attribute = self.check_upgrade_support(device, kernel_tokens)
+        interface = self.sysfs / 'bus/usb/devices' / device.port / device.interface
+        fd = os.open(interface, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            self.guard(device)
+            identity = os.fstat(fd)
+            request = (f'{self.claim_request(device).rstrip()} {identity.st_ino} '
+                       f'{kernel_tokens[0]} {kernel_tokens[1]}\n').encode('ascii')
+            if not 0 < identity.st_ino < 2**64 or len(request) >= 192:
+                raise Unsafe('Invalid exact 109c upgrade release request')
+            out = os.open(attribute, os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                if os.write(out, request) != len(request):
+                    raise Unsafe('Incomplete 109c upgrade release')
+            finally:
+                os.close(out)
+            self.guard(replace(device, driver=None))
+            if not os.path.samestat(identity, interface.lstat()):
+                raise Unsafe('109c interface changed during upgrade release')
+        finally:
+            os.close(fd)
+
+    def write_xpad_return(self, device):
+        owner = {None: 1, 'gs_native': 2}[device.driver]
+        interface = self.sysfs / 'bus/usb/devices' / device.port / device.interface
+        fd = os.open(interface, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            self.guard(device)
+            inode = os.fstat(fd).st_ino
+            request = f'{self.claim_request(device).rstrip()} {inode} {owner}\n'.encode('ascii')
+            attribute = self.sysfs / 'bus/usb/drivers/gs_native' / ('return_xpad_' + device.pid)
+            out = os.open(attribute, os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                if os.write(out, request) != len(request):
+                    raise Unsafe('Incomplete instance-bound xpad return')
+            finally:
+                os.close(out)
+        finally:
+            os.close(fd)
 
     def claim(self, device):
         try:
@@ -1674,12 +1892,7 @@ class Host:
             return
         if not (self.sysfs / "bus/usb/drivers/xpad/bind").is_file():
             raise Unsafe("xpad fallback unavailable; no native unbind, manual recovery required")
-        if device.driver == "gs_native":
-            self.write_binding(device, "gs_native", "unbind")
-        current = self.scan().get(device.port)
-        if not current or current.token != device.token or current.driver is not None:
-            raise Unsafe("Return race; no xpad bind")
-        self.write_binding(current, "xpad", "bind")
+        self.write_xpad_return(device)
         current = self.scan().get(device.port)
         if not current or current.token != device.token or current.driver != "xpad":
             raise Unsafe("xpad return not verified")
@@ -1690,7 +1903,7 @@ class Host:
         argv = [self.client, operation, device.node]
         if operation == "bootstrap" and device.pid == "100a":
             argv.append("--handoff-xpad")
-        elif operation in ('end', 'input-info', 'publish-input') or (operation == "info" and device.pid in NATIVE_PIDS):
+        elif requires_tokens(operation, device.pid):
             if (not isinstance(kernel_tokens, list) or len(kernel_tokens) != 2 or
                     any(type(value) is not int or not 0 < value < 2**64 for value in kernel_tokens)):
                 raise Unsafe("Native operation requires exact positive kernel ownership tokens")
@@ -1769,41 +1982,142 @@ class Host:
             job.cancelled = True
 
 
-def serve_connection(conn, manager):
-    """A disconnected/malformed control client cannot tear down the daemon."""
-    try:
-        conn.settimeout(1)
-        _pid, uid, _gid = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+@dataclass
+class ControlClient:
+    deadline: float
+    incoming: bytearray = field(default_factory=bytearray)
+    command: object = None
+    outgoing: memoryview | None = None
+
+
+class ControlServer:
+    """One bounded administrative request per connection in the main selector."""
+    MAX_CLIENTS = 4
+    REQUEST_LIMIT = 2048
+    IO_SECONDS = 1
+
+    def __init__(self, manager, selector, listener, clock=time.monotonic):
+        self.manager, self.selector, self.listener = manager, selector, listener
+        self.clock = clock
+        self.clients = {}
+        selector.register(listener, selectors.EVENT_READ, self)
+
+    def drop(self, conn):
+        del self.clients[conn]
+        self.selector.unregister(conn)
+        conn.close()
+
+    def reply(self, conn, result):
+        client = self.clients[conn]
+        client.command = None
+        encoded = json.dumps(result).encode() + b'\n'
+        if len(encoded) > 1024 * 1024:
+            encoded = b'{"ok":false,"error":"Control response exceeds limit"}\n'
+        client.outgoing = memoryview(encoded)
+        client.deadline = self.clock() + self.IO_SECONDS
+        self.selector.modify(conn, selectors.EVENT_WRITE, self)
+
+    def attach(self, conn):
+        if len(self.clients) >= self.MAX_CLIENTS:
+            conn.close()
+            return
+        try:
+            conn.setblocking(False)
+            _, uid, _ = struct.unpack('3i', conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            self.selector.register(conn, selectors.EVENT_READ, self)
+        except OSError:
+            conn.close()
+            return
+        self.clients[conn] = ControlClient(self.clock() + self.IO_SECONDS)
         if uid:
-            raise Unsafe("Root control only")
-        data = conn.recv(2049)
+            self.reply(conn, {'ok': False, 'error': 'Root control only'})
+
+    def read(self, conn, client):
+        part = conn.recv(self.REQUEST_LIMIT + 1 - len(client.incoming))
+        data = client.incoming
+        data.extend(part)
         if data.startswith(b'{'):
-            deadline = time.monotonic() + 1
-            while b'\n' not in data and len(data) <= 2048:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise Unsafe('TMR request deadline exceeded')
-                conn.settimeout(remaining)
-                part = conn.recv(2049 - len(data))
-                if not part:
-                    break
-                data += part
-            if len(data) > 2048 or not data.endswith(b'\n') or data.count(b'\n') != 1:
+            if len(data) > self.REQUEST_LIMIT or (b'\n' in data and
+                    (not data.endswith(b'\n') or data.count(b'\n') != 1)):
                 raise Unsafe('One bounded newline-terminated TMR request required')
-            command = json.loads(data)
+            if not data.endswith(b'\n'):
+                if not part:
+                    raise Unsafe('Incomplete TMR request')
+                return
+            client.command = json.loads(data)
         else:
             if len(data) > 32:
                 raise Unsafe('Oversized control command')
-            command = data.decode("ascii").strip()
-        answer = {"ok": True, **manager.command(command)}
-    except (OSError, UnicodeError, ValueError, Unsafe) as error:
-        answer = {"ok": False, "error": str(error)}
-    try:
-        conn.sendall(json.dumps(answer).encode() + b"\n")
-    except OSError as error:
-        # The command may already have taken effect. Do not undo it or attempt
-        # another response on a broken socket; servicing other ports continues.
-        manager.host.log("control_disconnected", message=str(error))
+            word = data.decode('ascii').strip()
+            # Legacy callers may send one full management verb without newline.
+            # A distinct prefix is required: old peers also send "release"
+            # without a newline. A fragmented upgrade must never invoke it.
+            verbs = ('status', 'release', 'resume', 'upgrade-release')
+            if part and b'\n' not in data and word not in verbs and any(v.startswith(word) for v in verbs):
+                return
+            if word not in verbs:
+                raise Unsafe('Invalid control command')
+            client.command = 'release-upgrade' if word == 'upgrade-release' else word
+        # Mark a complete request. tick() serializes state changes with device work.
+        self.selector.modify(conn, selectors.EVENT_WRITE, self)
+
+    def handle(self, key, mask):
+        conn = key.fileobj
+        if conn is self.listener:
+            try:
+                peer, _ = self.listener.accept()
+            except BlockingIOError:
+                return
+            except OSError as error:
+                self.manager.host.log('control_accept_failed', message=str(error))
+                return
+            self.attach(peer)
+            return
+        client = self.clients.get(conn)
+        if client is None:
+            return
+        try:
+            if client.outgoing and mask & selectors.EVENT_WRITE:
+                sent = conn.send(client.outgoing[:65536])
+                if not sent:
+                    raise BrokenPipeError('Control client disconnected')
+                client.outgoing = client.outgoing[sent:]
+                if not client.outgoing:
+                    self.drop(conn)
+            elif client.command is None and not client.outgoing and mask & selectors.EVENT_READ:
+                self.read(conn, client)
+        except BlockingIOError:
+            pass
+        except (OSError, ValueError, RecursionError, Unsafe) as error:
+            if client.outgoing:
+                self.manager.host.log('control_disconnected', message=str(error))
+                self.drop(conn)
+            else:
+                self.reply(conn, {'ok': False, 'error': str(error)})
+
+    def tick(self):
+        # Limit synchronous command/ownership work across all ready control peers.
+        dispatched = False
+        for conn, client in list(self.clients.items()):
+            if self.clock() >= client.deadline:
+                if client.outgoing:
+                    self.drop(conn)
+                else:
+                    self.reply(conn, {'ok': False, 'error': 'Control request deadline exceeded'})
+            elif client.command is not None and not dispatched:
+                dispatched = True
+                try:
+                    result = {'ok': True, **self.manager.command(client.command)}
+                except UpgradeObserving as error:
+                    result = {'ok': False, 'error': str(error), 'observing': True}
+                except (OSError, ValueError, RecursionError, Unsafe) as error:
+                    result = {'ok': False, 'error': str(error)}
+                self.reply(conn, result)
+
+    def close(self):
+        for conn in list(self.clients):
+            self.drop(conn)
+        self.selector.unregister(self.listener)
 
 
 def private_directory(path):
@@ -1847,6 +2161,8 @@ def daemon(args):
     lock = (args.runtime / "daemon.lock").open("a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     host = Host(args.client, args.state)
+    # Check before reading or advancing persistent leases on a mixed upgrade.
+    host.check_return_support()
     host.configure_inputs()
     manager = Manager(host)
     # The service unit loads only this explicit opt-in configuration.
@@ -1861,7 +2177,7 @@ def daemon(args):
     server.listen(4)
     server.setblocking(False)
     selector = selectors.DefaultSelector()
-    selector.register(server, selectors.EVENT_READ)
+    control_server = ControlServer(manager, selector, server)
     haptic_server = None
     try:
         haptic_server = SocketServer(Broker(HapticBackend(manager)), selector)
@@ -1885,20 +2201,16 @@ def daemon(args):
             manager.tick()
             if haptic_server:
                 haptic_server.tick()
-            if stop_deadline is not None and (manager.returned() or time.monotonic() > stop_deadline):
-                return 0 if manager.returned() else 1
-            for _key, _mask in selector.select(0.1):
-                if _key.data is not None:
-                    _key.data.handle(_key, _mask)
-                    continue
-                try:
-                    conn, _ = server.accept()
-                except OSError as error:
-                    manager.host.log("control_accept_failed", message=str(error))
-                    continue
-                with conn:
-                    serve_connection(conn, manager)
+            if stop_deadline is not None:
+                if manager.returned() or manager.upgrade_ready():
+                    return 0
+                if time.monotonic() > stop_deadline:
+                    return 1
+            control_server.tick()
+            for key, mask in selector.select(0.1):
+                key.data.handle(key, mask)
     finally:
+        control_server.close()
         manager.tmr.close()
         if host.inputs:
             host.inputs.close()
@@ -1923,23 +2235,46 @@ def control(args):
                     raise Unsafe("Incomplete/oversized service response")
                 answer.extend(chunk)
             result = json.loads(answer)
-            if not result.get("ok"):
+            if result.get("ok") is not True:
+                if command == 'upgrade-release' and result.get('observing') is True:
+                    raise UpgradeObserving(result.get('error', 'Manager is busy'))
                 raise Unsafe(result.get("error", "Control failed"))
             return result
 
-    result = request(args.command)
-    if args.command == "release":
+    upgrade = args.command == 'release-upgrade'
+    if upgrade:
+        # A periodic read-only getter must not randomly block a package update.
+        # Never retry accepted commands or interrupt jobs or calibration.
+        deadline = time.monotonic() + JOB_SECONDS['info']
+        while True:
+            try:
+                result = request('upgrade-release')
+                break
+            except UpgradeObserving:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.25)
+    else:
+        result = request(args.command)
+    success = True
+    if args.command == "release" or upgrade:
         deadline = time.monotonic() + RETURN_SECONDS + 15
-        while not result["returned"] and time.monotonic() < deadline:
+        while True:
+            success = ((result.get('upgrade_ready') is True and result.get('paused') is True)
+                       if upgrade else result.get('returned') is True)
+            if success or time.monotonic() >= deadline:
+                break
+            if upgrade and any(e['phase'] == 'blocked' for e in result.get('devices', {}).values()):
+                break
             time.sleep(0.25)
             result = request("status")
     print(json.dumps(result, indent=2))
-    return 0 if args.command != "release" or result["returned"] else 1
+    return 0 if success else 1
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("daemon", "status", "release", "resume"))
+    parser.add_argument("command", choices=("daemon", "status", "release", "release-upgrade", "resume"))
     parser.add_argument("--runtime", type=Path, default=Path("/run/gamesir-native"))
     parser.add_argument("--state", type=Path, default=Path("/var/lib/gamesir-native"))
     parser.add_argument("--client", type=Path, default=Path("/usr/lib/gamesir-native/gsnative-ctl"))

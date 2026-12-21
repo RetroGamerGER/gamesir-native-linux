@@ -31,8 +31,9 @@ class Run:
 
 
 class Maintenance:
-    def __init__(self, manager):
+    def __init__(self, manager, port_unavailable):
         self.manager = manager
+        self.port_unavailable = port_unavailable
         self.runs = {}
         self.last = {}  # Bounded by the manager's observed/managed ports.
 
@@ -113,11 +114,13 @@ class Maintenance:
         if action == 'list':
             if value.keys() != {'version', 'tmr'}:
                 raise TmrError('Invalid TMR listing request')
+            if self.manager.scan_error:
+                raise TmrError('Incomplete device scan prevents calibration selection')
             targets = []
             for port in sorted(self.manager.entries):
                 try:
                     entry = self.selection(port)
-                except (TmrError, OSError, ValueError):
+                except (TmrError, self.port_unavailable):
                     continue
                 if not self.busy(port):
                     targets.append({'port': port, 'pid': int(entry.device.pid, 16),

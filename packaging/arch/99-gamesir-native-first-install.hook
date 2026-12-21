@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[Trigger]
+Operation = Install
+Type = Package
+Target = gamesir-native-dkms
+
+[Action]
+Description = Enable the GameSir manager for boot and start it on a verified running system
+When = PostTransaction
+Exec = /usr/bin/python -I -B /usr/lib/gamesir-native/activate_first_install.py

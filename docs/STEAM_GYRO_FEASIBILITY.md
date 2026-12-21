@@ -211,7 +211,7 @@ There are two distinct reference routes:
 | evdev gyro representation | 1024 counts/(degree/s), normalized by the kernel | `7 * raw`, 100 counts/(degree/s); SDL converts either representation to rad/s using its declared resolution |
 | Acceleration representation | 8192 normalized counts/g; SDL converts to m/s² | No evdev acceleration axes; the experimental raw-IIO 8192 LSB/g value does not establish physical axis signs |
 | Pairing | Shared kernel `uniq` derived from the Sony device identity | Shared nonempty per-binding session `uniq`; not a claimed hardware serial |
-| Timing | Device ticks at nominal 1/3 microsecond, accumulated into `MSC_TIMESTAMP` | Host-derived active-stream microseconds; not a device clock |
+| Timing | Device ticks at nominal 1/3 microsecond, accumulated into `MSC_TIMESTAMP` | [Host receive time on evdev](SDL_EDEN_GYRO.md#time-and-stopping), no device clock in current source |
 | Acceptance here | Source comparison only; no new DualSense/Steam hardware test | Current Eden motion confirmed; Steam UI visible but movement still absent |
 
 The differing integer resolutions are **not themselves an incompatibility**:

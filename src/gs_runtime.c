@@ -110,6 +110,10 @@ int gs_runtime_tick(struct gs_runtime *r, gs_u64 now)
 		gs_runtime_stop(r, 1);
 		return 1;
 	}
+	if (r->wire_refresh_ms && now >= r->wire_refresh_ms) {
+		r->wire_refresh_ms = 0;
+		r->dirty = 1;
+	}
 	memcpy(before, r->motors.value, sizeof(before));
 	gs_haptic_expire(&r->motors, now);
 	for (unsigned int i = 0; i < 4; i++)
@@ -210,6 +214,7 @@ void gs_runtime_stop(struct gs_runtime *r, int end_session)
 	gs_haptic_clear(&r->motors);
 	memset(r->ff_target, 0, sizeof(r->ff_target));
 	r->ff_renew_ms = 0;
+	r->wire_refresh_ms = 0;
 	r->private_motor_mask = 0;
 	r->dirty = 1;
 	if (end_session)

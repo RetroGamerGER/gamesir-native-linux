@@ -25,8 +25,9 @@ the earlier not-yet-activated status, not those evidence limits.
 Keep the accepted `experimental_gyro=1` standard-109c path and its gyro
 conversion unchanged. A **separate default-off** `experimental_accel=1` option
 adds ABS_X/Y/Z to the same paired motion evdev node. All six values come from
-one accepted IMU report, use one host receive timestamp, one MSC_TIMESTAMP
-and one SYN_REPORT. There is still one USB owner, no extra reader, no IIO
+one accepted IMU report and share the host receive timestamp and one input
+sync. The current [timing contract](SDL_EDEN_GYRO.md#time-and-stopping)
+leaves the optional device clock unset. There is still one USB owner, no extra reader, no IIO
 buffer activation and no new USB or sensor configuration command.
 
 Acceleration is actual signed wire data, with an explicit signed permutation:

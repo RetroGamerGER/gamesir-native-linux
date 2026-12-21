@@ -4,6 +4,22 @@ Alle Make-Ziele sind offline. Keine Installation, erhöhten
 Rechte, USB-Kommandos, Modulaktivierung oder Treiberwechsel sind Bestandteil.
 Voraussetzung: vorhandenes Python ≥ 3.11, Make und clang mit ASan/UBSan.
 
+## Nachprüfung auf Basis von PRE-ALPHA.5
+
+`make test-startup` verbindet die simulierten Kernel-Funktionen mit dem
+echten Statusclient und der Dienstlogik. Es prüft zwei Schlafzyklen vor der
+nächsten Statusabfrage und eine Trennung zwischen den beiden Abfragen für
+alle drei Startwege, jeweils mit und ohne Empfänger-Wartemodus. Der Test
+verwendet keine Geräte. `make test-alpha` muss auch direkt nach dem Entpacken
+ohne vorhandenes `build/` funktionieren.
+
+`make test-control-center` prüft die signierte Paketliste zum Ausgabedatum,
+einschließlich der Entfernung des veröffentlichten Akku-Treibers. Für die
+aktuelle Gültigkeit zusätzlich `python3 -B scripts/maintain_release_catalog.py`
+ausführen. `make test-control-center-ui` deckt die erneute Prüfung nach
+einem Abbruch, eine gesperrte Paketdatenbank, fehlende Kernel-Header und
+die Esc-Taste nach der Helfereinrichtung ab.
+
 ## Control Center — Phase D offline / lesende GUI
 
 `make test-control-center-auth` prüft den vorbereiteten Berechtigungsweg in 27
@@ -152,7 +168,7 @@ Nur die SDL-Bibliothek wird schreibgeschützt in die bestehende Sandbox
 eingebunden. Keine Steam-Anwendung, kein Runtime-Container und keine echte
 Geräteöffnung. Der Prüfer kontrolliert geladenen Bibliothekspfad und SHA256;
 ein Rückfall auf die Systembibliothek ist kein gültiger Erfolg. Die Fixture
-deckt auch ältere glibc-`__fxstat`-Aufrufe ab. Pro Bibliothek sieben Szenarien,
+deckt auch ältere glibc-`__fxstat`-Aufrufe ab. Pro Bibliothek 16 Fälle,
 darunter Gyro-only mit Zeitstempel und 32 A-/Paddle-Kombinationen. ELF32 wird
 auf dem geprüften x86_64-Host erkannt und Fixture/SDL3-Probe mit `-m32`
 gebaut; vorhandene Multilib-Header und Laufzeitbibliotheken sind Voraussetzung.
@@ -160,17 +176,16 @@ Keine Abhängigkeiten werden installiert. Die C-Konversionsprüfung für Python
 bleibt im Host-ABI. Protokolle dieser erweiterten Suite liegen privat unter
 `build/results/sdl-validation/sequence-v2/sdl3-<hash-prefix>/`; die alten
 Protokolle bleiben erhalten. Ohne Zusatzoption werden weiterhin beide
-System-SDL-APIs geprüft (14 Fälle, Bericht direkt unter `sequence-v2/`).
+System-SDL-APIs geprüft (32 Fälle, Bericht direkt unter `sequence-v2/`).
 
 Der SDL3-Fall `observed-gyro` prüft zusätzlich Steams statisch beobachtete
 Einschaltfolge Gyro/Accel/Gyro-L/Accel-L, Fehler für fehlende Sensoren,
 fortgesetzte Gyroereignisse, Abschalten und erneutes Einschalten. Vier
-künstliche Frames prüfen 1-ms-Fortschritt, identische Zeitstempel und einen
-31-Bit-Überlauf. Jeder muss genau ein passendes Gyroereignis liefern. Diese
-Prüfung reproduzierte einen Fixturefehler: ausgelassene Achsen hinterließen
-Nullstrukturen, die als zusätzliche `SYN_REPORT` interpretiert wurden. Der
-korrigierte Helfer packt nur vorhandene Achsen und einen Abschlussrahmen.
-Das ist keine Korrektur des produktiven Treibers und kein Steam-Livetest.
+geänderte Messwerte müssen genau ein passendes Ereignis pro Änderung mit
+Empfangszeit liefern. Wiederholungen unveränderter Werte dürfen keine
+zusätzlichen Ereignisse erzeugen. Der Kerneltest prüft den 1-µs-Schritt
+über die frühere 31-Bit-Grenze. Das optionale Feld für die Gerätezeit
+kann in SDL null bleiben. Details zur [Zeitbasis](SDL_EDEN_GYRO.md#time-and-stopping).
 Die Bibliotheken werden nicht ins Repository übernommen. SDL-Erfolg beweist
 noch keine Freischaltung in Steam Input; [Befunde und Grenzen](STEAM_GYRO_FEASIBILITY.md).
 
@@ -560,12 +575,17 @@ make kernel
 make kernel-analyze
 ```
 
-Erfordert die vorhandenen vorbereiteten Header des laufenden Garuda-Kernels,
-clang/LLD und modinfo. Der externe Modulbau schreibt ausschließlich nach
-`build/kernel/`, lädt/installiert nichts und erzeugt keine Autoload-Aliase.
-`W=1 -Werror`, Clang Static Analyzer und checkpatch sind reproduzierbar.
-CAMELCASE wird nur wegen der vorgeschriebenen USB-Deskriptornamen ausgenommen.
-Sparse fehlt; KUnit ist im Zielkernel deaktiviert. Es wurden keine Pakete installiert.
+Der Modulbau braucht vorbereitete Header für den laufenden Kernel,
+die dazu passenden Compilerwerkzeuge und `modinfo`. Die statische Analyse
+benötigt einen mit Clang gebauten Kernel. Bei einem Projektpfad mit Leerzeichen
+nutzen beide Ziele eine private temporäre Kopie der DKMS-Quellen. Das fertige
+Modul landet in `build/kernel/`, die Berichte in `build/results/`. Das Modul
+bleibt ungeladen und enthält keine automatischen USB-Aliase.
+
+`make kernel-analyze` prüft alle Dateien der DKMS-Quellliste mit checkpatch
+und alle sechs Übersetzungseinheiten einschließlich HID mit Clang. Die
+Ausnahme CAMELCASE dient den USB-Deskriptornamen. Compilerhinweise des
+Kernels über abweichende Werkzeugversionen stehen separat im Baubericht.
 
 `make test-runtime` prüft dieselbe C-Zustandslogik wie das Modul: Modusisolation,
 Ausgabe-/Besitzersperren, begrenzte Sitzungen, ABI-Fehler und terminale Zustände.

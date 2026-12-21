@@ -16,6 +16,7 @@ struct gs_runtime {
 	int state, error;
 	gs_u64 deadline_ms, last_data_ms;
 	gs_u64 ff_renew_ms;
+	gs_u64 wire_refresh_ms;
 	gs_u8 ff_target[2]; /* Persistent application intent for left/right grip. */
 	unsigned int private_motor_mask; /* Last writer is the exclusive control API. */
 	struct gs_haptics motors;

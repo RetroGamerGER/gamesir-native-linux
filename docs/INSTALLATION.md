@@ -68,7 +68,14 @@ not load/install modules. Do not add `--nodeps`, `-s`, or `-i`. The DKMS archive
 not the full repository/test environment. Save commit ID, logs, and package hash together. A locally
 computed hash checks recorded bytes; it does not authenticate an untrusted download.
 
-## 3. Review and install the package, with the service inactive
+<a id="3-review-and-install-the-package-with-the-service-inactive"></a>
+## 3. Review and install the package
+
+**Local revision 24** includes a first-install activation hook. On a live
+desktop it verifies the DKMS build, enables the service for boot and starts
+it. A first installation can immediately take control of the receiver. Close
+games before confirming. Updates preserve the existing guarded handoff.
+The published PRE-ALPHA.5 package retains its original manual activation.
 
 In a shell such as Bash, enter the directory containing the package. Replace both example
 values below. Use the exact filename, including its revision and architecture, and keep the
@@ -100,8 +107,8 @@ sudo pacman -U -- "$GS_PACKAGE"
 
 Review the complete transaction; stop for unexpected packages, conflicts, stale databases, or a
 required system upgrade. Do not use `--noconfirm`. Review host hooks: DKMS, boot-image/initramfs
-rebuilds, module dependencies, snapshots, and systemd metadata reloads can occur. First installation
-does not start/enable the service; these other hook effects still belong to the transaction.
+rebuilds, module dependencies, snapshots, and systemd metadata reloads can occur. Read the
+activation policy above before approving a first installation.
 
 After installation, verify the package and DKMS result:
 
@@ -114,8 +121,10 @@ systemctl is-enabled gamesir-native.service
 ```
 
 The version from `pacman -Q` must match the full archive version reviewed above. Require DKMS
-`installed` for the intended kernel and an inactive/disabled service on first installation.
-Investigate differences before activation.
+`installed` for the intended kernel. Expect active and enabled on a successful
+live first installation of local revision 24. A masked unit stays masked.
+For the public PRE-ALPHA.5 package, expect inactive and disabled before
+manual activation. Inspect any errors before continuing.
 
 For a separate optional check of the module file for the running kernel:
 
@@ -132,6 +141,11 @@ attributes and verify the installed package/build provenance. An older loaded
 module cannot satisfy the new manager's contract. No automatic reload is supplied.
 
 ## 4. Enable normal automatic operation
+
+Skip enablement when the service is already running and enabled. Close
+the AppImage before manual service work. Never start a new manager against
+an incompatible module. Revision 24 also requires matching `return_xpad_100a`
+and `return_xpad_105e` attributes. Reboot if the old module is still loaded.
 
 ```sh
 sudo systemctl enable --now gamesir-native.service
@@ -156,6 +170,16 @@ Steam starts; late arrival remains a separate known limitation.
 socket; it is not a new direct USB status probe. An active session normally reports `returned:
 false`. A persisted maintenance pause needs an intentional `sudo gamesir-native resume` only after
 checking the reported state. Do not repeat resume or restart the service in a failure loop.
+
+Starting with **installed** revision 25, the upgrade guard uses
+`gamesir-native release-upgrade`. For a supported native 109c receiver it
+can park the interface in place after END, including while waiting for the
+controller. It checks the device identity and waits for a stable release.
+No port power cycle or forced detach is used. A busy control device,
+calibration or an unverified transition blocks the transfer. Close the
+competing client and check status before retrying. This path does not apply
+to removal. Revision 23 and 24 still run their older guard on the first
+upgrade. The desktop app can defer that change to the next regular boot.
 
 For updates, the guard releases ownership, stops the service, and unloads only the verified unused
 native module. Check the new DKMS build, then deliberately restart/resume management; its pause
@@ -187,8 +211,7 @@ sudo gamesir-native status
 
 A pending receiver should report `receiver_wait`; a ready gamepad reports
 `active`. `session_ms` is the legacy finite-test parameter, not a time limit on
-`persistent_mode`. The first installation still requires deliberate service
-enablement; an update keeps the guarded pause until an intentional Resume.
+`persistent_mode`. A manual update keeps the guarded pause until an intentional Resume.
 
 ### Optional persistent experimental gyro
 
@@ -266,7 +289,11 @@ requires diagnosis, not another bootstrap attempt.
 
 ## 7. Complete removal
 
-Close games, Steam, and Deadband. Prevent the next automatic start, then release:
+Close games, Steam, Deadband and the Control Center. Inventory packages with
+`pacman -Q` using each of the five names below. Check separately whether the
+GUI installed a package executor or user desktop launcher. If the core is
+absent, continue directly to the optional package inventory and removal steps.
+When the core is installed, prevent its next automatic start, then release:
 
 ```sh
 sudo systemctl disable gamesir-native.service
@@ -286,6 +313,8 @@ reviewed transaction at a time; skip absent optional packages:
 
 ```sh
 sudo pacman -R gamesir-native-steam-gamescope
+sudo pacman -R gamesir-native-trigger-bridge
+sudo pacman -R gamesir-native-tmr-helper
 sudo pacman -R gamesir-native-steam
 sudo pacman -R gamesir-native-dkms
 ```
@@ -298,6 +327,8 @@ boot-image hooks again. Read-only verification after removal:
 pacman -Q gamesir-native-dkms
 pacman -Q gamesir-native-steam
 pacman -Q gamesir-native-steam-gamescope
+pacman -Q gamesir-native-trigger-bridge
+pacman -Q gamesir-native-tmr-helper
 dkms status
 test ! -d /sys/module/gs_native
 systemctl show gamesir-native.service -p LoadState -p ActiveState -p MainPID -p ControlPID
@@ -306,13 +337,17 @@ test ! -e /etc/xdg/plasma-workspace/env/90-gamesir-native-steam.sh
 test ! -e /usr/share/gamesir-native-steam/session.sh
 test ! -e /usr/lib/gamesir-native-steam/gamescope-launcher
 test ! -e /usr/lib/systemd/user/steam-launcher.service.d/50-gamesir-native.conf
+test ! -e /usr/bin/gamesir-native-trigger-bridge
+test ! -e /usr/lib/gamesir-native/trigger_bridge/libgamesir-trigger-sdl2.so
+test ! -e /usr/lib/gamesir-control-center/tmr-maintenance/execute
+test ! -e /usr/share/polkit-1/actions/io.github.RetroGamerGER.gamesir_native.control_center.tmr.policy
 test ! -e /usr/lib/modprobe.d/91-gamesir-native-receiver-wait.conf
 test ! -e /run/gamesir-native/control.sock
 test ! -e /run/gamesir-native-haptics/control.sock
 systemctl --user cat steam-launcher.service
 ```
 
-The three package queries should now report “not found”; absence checks should succeed. Require
+The five package queries should now report “not found”; absence checks should succeed. Require
 no GameSir DKMS entry, no loaded native module, no running service processes, no remaining native
 bindings, and no project Steam override in the merged user unit. Recheck sysfs and normal `xpad`
 inputs on reconnected hardware. Do not remove `xpad`, `usbhid`, or unrelated DKMS modules.
@@ -338,11 +373,41 @@ explicitly added override when completing removal; preserve unrelated options
 and record its prior contents. Its removal does not alter a loaded module.
 Never remove or overwrite the vendor path by hand while its package is installed.
 
+Remove a game-specific Trigger Bridge launch option if you added it. Use the
+[TMR removal steps](TMR_SETUP.md#remove-the-optional-feature) for a separately
+created `/etc/modprobe.d/92-gamesir-native-tmr.conf`. Controller-stored
+calibration survives removal.
+
+### Separate Control Center files
+
+The standalone AppImage and its desktop entry belong to the user who placed
+them. Close the application and inspect the launcher's `Exec` path before
+removing those exact files. The first-run package executor is installed
+separately from the five packages. Inventory
+`/usr/lib/gamesir-control-center/package-executor/`, its
+`io.github.RetroGamerGER.gamesir_native.control_center.packages.policy` in
+`/usr/share/polkit-1/actions/`, the executor COPYING file under
+`/usr/share/licenses/gamesir-control-center-executor/` and the dedicated
+`/var/cache/gamesir-control-center/`. Compare each file, mode and owner
+against the matching reviewed AppImage's `helper-payload/`. Check package
+ownership using `pacman -Qo` before any manual removal.
+
+For a matching, inactive first-run setup, remove its verified policy first,
+then its reviewed executor files and COPYING. Use `rmdir` for the resulting
+empty project directories. Check that the package policy action and executable
+are absent. The cache may contain protected catalog state and the executor
+parent can contain retained migration backups or the separate TMR helper.
+Review these individually before any deliberate cleanup. A partial setup,
+changed file or interrupted migration needs the recovery instructions before
+deletion. If the earlier authorization-only helper was installed, review its
+own policy and file inventory as well. See [first-run setup and recovery](CONTROL_CENTER_FIRST_RUN.md)
+and [authorization helper](CONTROL_CENTER_AUTHORIZATION.md).
+
 ### Optional retained-state cleanup
 
 Removal intentionally leaves `/var/lib/gamesir-native/state.json`, the dedicated haptics group,
 and deliberate memberships. No service socket means no motor access. These cleanup steps are
-optional: first prove all three packages absent, the service stopped, the module absent, and all
+optional: first prove all five packages absent, the service stopped, the module absent, and all
 ownership resolved. Preserve any desired private evidence before deleting state.
 
 The manager normally writes only `state.json`; an interrupted save can leave `state.new`. Do not
@@ -354,7 +419,8 @@ sudo python -B - <<'PY'
 import json, stat, subprocess
 from pathlib import Path
 directory = Path('/var/lib/gamesir-native')
-for package in ('gamesir-native-dkms', 'gamesir-native-steam', 'gamesir-native-steam-gamescope'):
+for package in ('gamesir-native-dkms', 'gamesir-native-steam', 'gamesir-native-steam-gamescope',
+                'gamesir-native-trigger-bridge', 'gamesir-native-tmr-helper'):
     result = subprocess.run(['pacman', '-Q', package], capture_output=True)
     if result.returncode != 1:
         raise SystemExit('STOP: package present or package query failed')

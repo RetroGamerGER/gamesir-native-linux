@@ -104,8 +104,9 @@ def prepare_removal(host, *, disable=False):
             before['ControlPID'] or (bool(before['MainPID']) != (phase[0] == 'active'))):
         raise RemovalBlocked(f"Unexpected service state: {phase!r}; no removal")
     if phase[0] == 'active' or host.manager_present():
-        # release verifies the actual origin/xpad return or physical absence.
-        host.run(['/usr/bin/gamesir-native', 'release'])
+        # Only a replacement may leave the exact quiesced 109c interface
+        # available to the next driver. Removal still requires stock return.
+        host.run(['/usr/bin/gamesir-native', 'release' if disable else 'release-upgrade'])
     if host.unresolved_ownership(allow_prior_boot=phase[0] in ('inactive', 'failed')):
         raise RemovalBlocked('Unresolved manager ownership/return; verify release before removal')
     if host.native_bindings():

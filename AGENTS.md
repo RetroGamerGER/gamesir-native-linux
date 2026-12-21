@@ -16,7 +16,17 @@ changes locally. No public remote, tag, upload or push without explicit
 maintainer approval. Preserve third-party notices and source provenance.
 Own sources use GPL-2.0-only; preserve the UAPI Linux-syscall-note exception.
 
-## Current: PRE-ALPHA.4 / alpha2 published — 22 October 2026
+## Current PRE-ALPHA.5 source follow-up — 20 December 2026
+
+The public driver release is [PRE-ALPHA.5](docs/RELEASE_PRE_ALPHA_5.md)
+from c16610f. The local repairs are based on GitHub main 7764c36.
+Read [project state](docs/PROJECT_STATE.md) and the [feed maintenance
+instructions](docs/CONTROL_CENTER_RELEASE_UPDATES.md). Keep the public
+20.1 archive immutable. The local recipe uses 20.2. The one-time local
+catalog signature is complete. Any new signatures, live installation,
+activation or publication require separate permission.
+
+## Earlier: PRE-ALPHA.4 / alpha2 published — 22 October 2026
 
 The authorized release is published at v0.1.0-pre-alpha.4, source 48f2387.
 AppImage alpha2, core alpha3-20 and optional TMR helper alpha1-2 have 12

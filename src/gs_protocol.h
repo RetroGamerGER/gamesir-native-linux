@@ -1,26 +1,19 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #ifndef GS_PROTOCOL_H
 #define GS_PROTOCOL_H
-#ifdef __KERNEL__
 #include <linux/types.h>
-typedef u8 gs_u8;
-typedef u16 gs_u16;
-typedef s16 gs_s16;
-typedef s8 gs_s8;
-typedef s32 gs_s32;
-typedef u32 gs_u32;
-typedef u64 gs_u64;
-#else
-#include <stdint.h>
+#ifndef __KERNEL__
 #include <stddef.h>
-typedef uint8_t gs_u8;
-typedef uint16_t gs_u16;
-typedef int16_t gs_s16;
-typedef int8_t gs_s8;
-typedef int32_t gs_s32;
-typedef uint32_t gs_u32;
-typedef uint64_t gs_u64;
+#include <stdint.h>
 #endif
+
+typedef __u8 gs_u8;
+typedef __u16 gs_u16;
+typedef __s16 gs_s16;
+typedef __s8 gs_s8;
+typedef __s32 gs_s32;
+typedef __u32 gs_u32;
+typedef __u64 gs_u64;
 
 /* Shared native protocol family. 105e uses an experimental same-instance start. */
 static inline int gs_pid_native(unsigned int pid)
@@ -43,10 +36,12 @@ struct gs_frame {
 	 */
 	gs_u8 battery, charging;
 };
+
 struct gs_haptics {
 	gs_u8 value[GS_MOTORS];
 	gs_u64 expiry_ms[GS_MOTORS]; /* zero means controlled by FF, not a pulse */
 };
+
 /* Known malformed frames return -1. Unknown types/options return GS_UNKNOWN. */
 int gs_decode(const gs_u8 *data, size_t len, struct gs_frame *frame);
 int gs_motor_packet(gs_u8 out[13], gs_u8 sequence, const gs_u8 values[4]);
@@ -56,6 +51,10 @@ int gs_motor_packet_timed(gs_u8 out[13], gs_u8 sequence,
 /* Encode remaining deadlines; expired channels are zero, never restarted. */
 int gs_haptic_packet(gs_u8 out[13], gs_u8 sequence,
 		     const struct gs_haptics *state, gs_u64 now_ms);
+/* Also return the next host refresh time for overlapping unequal deadlines. */
+int gs_haptic_packet_schedule(gs_u8 out[13], gs_u8 sequence,
+			      const struct gs_haptics *state, gs_u64 now_ms,
+			      gs_u64 *refresh_ms);
 void gs_heartbeat(gs_u8 out[64], gs_u8 sequence);
 void gs_info_request(gs_u8 out[64], gs_u8 sequence, gs_u8 selector);
 int gs_gip_init(gs_u8 out[64], gs_u8 sequence, unsigned int step);

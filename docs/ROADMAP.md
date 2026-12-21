@@ -1,4 +1,19 @@
-# Current: PRE-ALPHA.4 publication completed — 22 October 2026
+# Next steps after PRE-ALPHA.5 — 20 December 2026
+
+1. Validate [the local fixes](PROJECT_STATE.md) on real standard and ZZZ
+   receivers after standby, rapid replug and prolonged wireless idle. Check
+   all buttons and paddles, charge changes in KDE, and motion timing in
+   Steam and Eden. The intermittent standard-model button loss after a long
+   radio pause still needs a hardware reproduction.
+2. Validate the [desktop setup](DESKTOP_SETUP.md) on clean CachyOS and
+   Garuda systems, including cancellation, repair, reboot, an alpha2 upgrade
+   and removal. Validate revision 23 to 24 with Steam, the trigger bridge and
+   the existing calibration helper installed. Check both active and paused
+   state, including the first boot after upgrade. Keep the published profile separate until live acceptance.
+3. Recheck the [catalog validity window](CONTROL_CENTER_RELEASE_UPDATES.md),
+   package review, licensing and release evidence before publication.
+
+# Earlier: PRE-ALPHA.4 publication completed — 22 October 2026
 
 Completed: alpha2 AppImage with corresponding sources/licenses, core alpha3-20,
 optional TMR helper alpha1-2, source tag and verified release downloads.

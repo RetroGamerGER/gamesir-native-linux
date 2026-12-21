@@ -269,11 +269,11 @@ class SocketServer:
                 return
             if data:
                 connection.incoming.extend(data)
-                if len(connection.incoming) > MAX_REQUEST:
-                    raise Rejected("Request exceeds 4096 bytes")
                 # At most one bounded read batch per selector dispatch.
                 while b"\n" in connection.incoming:
                     line, _, rest = connection.incoming.partition(b"\n")
+                    if len(line) + 1 > MAX_REQUEST:
+                        raise Rejected("Request exceeds 4096 bytes")
                     connection.incoming = bytearray(rest)
                     try:
                         answer = self.broker.request(connection.peer, json.loads(line))
@@ -283,6 +283,8 @@ class SocketServer:
                     connection.outgoing.extend(json.dumps(response).encode() + b"\n")
                     if len(connection.outgoing) > 8192:
                         raise Rejected("Response queue exceeded limit")
+                if len(connection.incoming) >= MAX_REQUEST:
+                    raise Rejected("Request exceeds 4096 bytes")
             if connection.outgoing:
                 try:
                     count = connection.socket.send(connection.outgoing)

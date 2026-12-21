@@ -16,6 +16,7 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/power_supply.h>
+#include <linux/random.h>
 #include <linux/sched/signal.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
@@ -106,10 +107,13 @@ struct gsn_claim {
 	char interface[64];
 	unsigned int bus, address, pid;
 	u64 device_inode, parent_inode;
+	u64 interface_inode;
+	u64 port_token, instance_token;
 	struct usb_interface *intf;
 	struct task_struct *task;
 	bool consumed;
 	bool allow_xpad;
+	bool returning, native_owner, upgrade;
 };
 
 static DEFINE_MUTEX(claim_lock);
@@ -147,7 +151,6 @@ struct gsn_device {
 	u8 *rx_buf, *tx_buf;
 	struct input_dev *input;
 	struct input_dev *gyro_input;
-	struct gs_gyro_clock gyro_clock;
 	struct iio_dev *iio;
 	struct iio_buffer *iio_buffer;
 	struct miscdevice misc;
@@ -163,6 +166,7 @@ struct gsn_device {
 	struct gsn_boot *boot;
 	bool boot_handoff, boot_claimed, pm_quiesced, resume_ready, resuming;
 	bool direct_native; /* Exact acquire_109c grant, never an unrestricted probe. */
+	bool end_succeeded, upgrade_releasing; /* io_lock: explicit END and final open barrier */
 	struct gsn_sample sample;
 	struct gs_tmr tmr; /* lock: RX, continuity and exclusive maintenance state */
 	struct power_supply *battery; /* Native PIDs only; set before RX starts. */
@@ -190,7 +194,7 @@ static int gsn_boot_rx(struct gsn_device *g, struct urb *urb);
 static bool gsn_boot_rx_teardown(struct gsn_device *g, int status, unsigned int source);
 static void gsn_boot_detach(struct gsn_device *g);
 static void gsn_boot_cancel_device(struct gsn_device *g);
-static void gsn_quiesce(struct gsn_device *g, int state, int error);
+static void gsn_quiesce(struct gsn_device *g, int state, int error, bool suspend);
 static int gsn_gyro_register(struct gsn_device *g);
 
 static u64 gsn_now_us(void)
@@ -288,7 +292,8 @@ static int gsn_send(struct gsn_device *g, const u8 *packet, int len, bool stop)
 	}
 	ret = 0;
 	if (allowed && !packet &&
-	    gs_haptic_packet(g->tx_buf, gsn_sequence(g), &g->rt.motors, now) != len)
+	    gs_haptic_packet_schedule(g->tx_buf, gsn_sequence(g), &g->rt.motors,
+				      now, &g->rt.wire_refresh_ms) != len)
 		ret = -EINVAL;
 	spin_unlock_irqrestore(&g->lock, flags);
 	if (!allowed)
@@ -313,12 +318,23 @@ static int gsn_stop(struct gsn_device *g, bool end_session)
 {
 	u8 packet[13], zero[4] = {0};
 	unsigned long flags;
+	bool offline = false;
 	int ret = 0;
 
 	spin_lock_irqsave(&g->lock, flags);
 	gs_runtime_stop(&g->rt, end_session);
 	g->rt.dirty = 0;
+	/* END, PM and failed resumes may leave the supply registered with
+	 * no more watchdog work. Keep capacity readable and notify once.
+	 */
+	if (end_session) {
+		offline = g->battery_announced && g->rt.state != GS_DISCONNECTED;
+		g->battery_announced = false;
+		g->battery_seen = false;
+	}
 	spin_unlock_irqrestore(&g->lock, flags);
+	if (offline && g->battery)
+		power_supply_changed(g->battery);
 	if (g->output_used && g->stop_sent)
 		return g->stop_error;
 	if (g->output_used) {
@@ -374,22 +390,37 @@ static void gsn_extras(struct gsn_device *g, const u8 extras[2])
 	input_sync(g->input);
 }
 
+/* lock held. GIP or IMU packets without a valid level can keep the
+ * session alive indefinitely, so expire the last valid battery separately.
+ */
+static bool gsn_battery_live(struct gsn_device *g, u64 now)
+{
+	return g->battery_seen && now - g->battery_ms <= 2000 &&
+		!g->stopping && g->rt.state == GS_RUNNING &&
+		g->rt.session_active && !g->rt.data_stale;
+}
+
 /* io_lock held. report_lock is always outside rt.lock; input reporting never
  * holds rt.lock because FF callbacks arrive holding input's own event lock.
  */
 static int gsn_check_idle(struct gsn_device *g)
 {
 	unsigned long flags;
-	bool stale;
+	bool stale, offline;
+	u64 now;
 
 	spin_lock_irqsave(&g->report_lock, flags);
 	spin_lock(&g->lock);
-	stale = gs_runtime_check_idle(&g->rt, gsn_now_ms());
+	now = gsn_now_ms();
+	stale = gs_runtime_check_idle(&g->rt, now);
+	offline = g->battery_announced && !gsn_battery_live(g, now);
+	if (offline)
+		g->battery_announced = false;
 	spin_unlock(&g->lock);
 	if (stale)
 		gsn_neutral_locked(g);
 	spin_unlock_irqrestore(&g->report_lock, flags);
-	if (stale && g->battery)
+	if (offline && g->battery)
 		power_supply_changed(g->battery); /* Level is no longer current. */
 	return stale ? gsn_stop(g, false) : 0;
 }
@@ -492,7 +523,6 @@ static void gsn_neutral_locked(struct gsn_device *g)
 	unsigned int key;
 
 	gsn_gyro_report(g, zero.gyro, NULL, ktime_get_ns());
-	gs_gyro_pause(&g->gyro_clock);
 	g->have_deferred_pad = false;
 	memset(g->deferred_extras, 0, sizeof(g->deferred_extras));
 	g->last_guide = false;
@@ -507,10 +537,8 @@ static void gsn_neutral_locked(struct gsn_device *g)
 	}
 }
 
-/* Same accepted IMU packet as IIO; no extra USB consumer or buffer setup.
- * MSC_TIMESTAMP also preserves unchanged-rate samples in evdev. Its clock
- * is explicitly host-derived, with paused intervals excluded, NOT a claim
- * of a firmware timestamp. input_event timestamps retain actual host time.
+/* Use the report reception time for evdev. The IMU report has no known
+ * device timestamp. The IIO buffer can queue unchanged samples.
  */
 static void gsn_gyro_report(struct gsn_device *g, const gs_s16 raw[3],
 			    const gs_s16 accel[3], u64 host_ns)
@@ -535,8 +563,6 @@ static void gsn_gyro_report(struct gsn_device *g, const gs_s16 raw[3],
 			input_report_abs(g->gyro_input, ABS_X + i, acceleration[i]);
 	for (i = 0; i < 3; i++)
 		input_report_abs(g->gyro_input, ABS_RX + i, values[i]);
-	input_event(g->gyro_input, EV_MSC, MSC_TIMESTAMP,
-		    gs_gyro_timestamp(&g->gyro_clock, host_ns));
 	input_sync(g->gyro_input);
 }
 
@@ -595,13 +621,6 @@ static void gsn_imu(struct gsn_device *g, const struct gs_frame *f)
 	gsn_extras(g, f->extras);
 }
 
-/* lock held. Values are current only while the native runtime receives data. */
-static bool gsn_battery_live(struct gsn_device *g)
-{
-	return g->battery_seen && !g->stopping && g->rt.state == GS_RUNNING &&
-		g->rt.session_active && !g->rt.data_stale;
-}
-
 /* report_lock held. Passive: both bytes arrive in the E0 report already used
  * for motion. Reports can precede the active session: announce only a live
  * battery, at once when it comes online, resumes or changes charger state;
@@ -610,20 +629,27 @@ static bool gsn_battery_live(struct gsn_device *g)
 static void gsn_battery(struct gsn_device *g, const struct gs_frame *f)
 {
 	unsigned long flags;
-	u64 now = gsn_now_ms();
-	bool live, notify;
+	u64 now;
+	bool live, notify, was_live;
 
 	if (!g->battery || f->battery > 100)
 		return;
 	spin_lock_irqsave(&g->lock, flags);
+	if (g->stopping || g->rt.state != GS_RUNNING ||
+	    (g->rt.session_started && !g->rt.session_active)) {
+		spin_unlock_irqrestore(&g->lock, flags);
+		return;
+	}
+	now = gsn_now_ms();
+	was_live = g->battery_announced && gsn_battery_live(g, now);
 	g->battery_seen = true;
-	live = gsn_battery_live(g);
-	notify = live && (!g->battery_announced || now - g->battery_ms > 2000 ||
+	g->battery_ms = now;
+	live = gsn_battery_live(g, now);
+	notify = live && (!was_live ||
 			  f->charging != g->battery_charging ||
 			  (f->battery != g->battery_notified &&
 			   now - g->battery_notify_ms >= 5000));
 	g->battery_announced = live;
-	g->battery_ms = now;
 	g->battery_level = f->battery;
 	g->battery_charging = f->charging;
 	if (notify) {
@@ -656,7 +682,7 @@ static int gsn_battery_get(struct power_supply *psy, enum power_supply_property 
 	bool live;
 
 	spin_lock_irqsave(&g->lock, flags);
-	live = gsn_battery_live(g);
+	live = gsn_battery_live(g, gsn_now_ms());
 	level = g->battery_level;
 	charging = g->battery_charging;
 	spin_unlock_irqrestore(&g->lock, flags);
@@ -790,6 +816,8 @@ static int gsn_sample_snapshot(struct gsn_device *g, struct gsn_sample *out)
 		ret = -ENODEV;
 	else if (g->rt.state != GS_RUNNING)
 		ret = -EIO;
+	else if (g->resuming)
+		ret = -EAGAIN; /* Wait for the first confirmed post-resume sample. */
 	else if (!g->sample.sample_number)
 		ret = -ENODATA;
 	else if (ktime_get_ns() - g->sample.host_monotonic_ns > GSN_STALE_NS)
@@ -970,7 +998,8 @@ static int gsn_open(struct inode *inode, struct file *file)
 
 	mutex_lock(&g->io_lock);
 	spin_lock_irqsave(&g->lock, flags);
-	if (g->stopping && (!persistent_mode || g->rt.state == GS_DISCONNECTED)) {
+	if (g->upgrade_releasing ||
+	    (g->stopping && (!persistent_mode || g->rt.state == GS_DISCONNECTED))) {
 		ret = -ENODEV;
 	} else if (g->rt.owner) {
 		ret = -EBUSY;
@@ -1123,12 +1152,15 @@ static int gsn_describe(struct usb_interface *intf, struct gs_boot_device *d)
 	return gs_boot_supported(d) ? 0 : -ENODEV;
 }
 
-/* Private version-1 text ABI: version interface bus address device-ino parent-ino. */
+/* Private version-1 text ABI: version interface bus address device-ino parent-ino.
+ * xpad return appends interface-ino owner. Upgrade instead appends
+ * interface-ino port-token instance-token and only accepts a native owner.
+ */
 static int gsn_claim_parse(struct gsn_claim *claim, const char *buf, size_t count)
 {
-	char text[192], *cursor = text, *fields[6], *p;
-	u64 values[6] = {0};
-	unsigned int i;
+	char text[192], *cursor = text, *fields[9], *p;
+	u64 values[9] = {0};
+	unsigned int i, nr_fields = claim->upgrade ? 9 : claim->returning ? 8 : 6;
 
 	if (!count || count >= sizeof(text) || memchr(buf, '\0', count))
 		return -EINVAL;
@@ -1136,7 +1168,7 @@ static int gsn_claim_parse(struct gsn_claim *claim, const char *buf, size_t coun
 	text[count] = '\0';
 	if (text[count - 1] == '\n')
 		text[count - 1] = '\0';
-	for (i = 0; i < ARRAY_SIZE(fields); i++) {
+	for (i = 0; i < nr_fields; i++) {
 		fields[i] = strsep(&cursor, " ");
 		if (!fields[i] || !*fields[i])
 			return -EINVAL;
@@ -1149,6 +1181,7 @@ static int gsn_claim_parse(struct gsn_claim *claim, const char *buf, size_t coun
 			return -EINVAL;
 	}
 	if (cursor || values[0] != 1 || values[2] > 65535 || values[3] > 127 ||
+	    (claim->returning && values[7] != 1 && values[7] != 2) ||
 	    strlen(fields[1]) >= sizeof(claim->interface))
 		return -EINVAL;
 	memcpy(claim->interface, fields[1], strlen(fields[1]) + 1);
@@ -1156,6 +1189,12 @@ static int gsn_claim_parse(struct gsn_claim *claim, const char *buf, size_t coun
 	claim->address = values[3];
 	claim->device_inode = values[4];
 	claim->parent_inode = values[5];
+	claim->interface_inode = values[6];
+	claim->native_owner = claim->returning && values[7] == 2;
+	if (claim->upgrade) {
+		claim->port_token = values[7];
+		claim->instance_token = values[8];
+	}
 	return 0;
 }
 
@@ -1285,12 +1324,223 @@ static ssize_t acquire_109c_store(struct device_driver *driver, const char *buf,
 }
 static DRIVER_ATTR_WO(acquire_109c);
 
+/* Called under the USB parent lock. A reconfiguration can create a new IF0
+ * on the same USB device, so check the interface's own kernfs identity too.
+ */
+static struct usb_interface *gsn_return_interface(struct gsn_claim *claim,
+						  struct usb_device *udev)
+{
+	struct gs_boot_device descriptor = { .port = 1, .instance = 1 };
+	struct usb_interface *intf;
+
+	if (!gsn_claim_identity(claim, udev) || !udev->actconfig)
+		return NULL;
+	intf = usb_ifnum_to_if(udev, 0);
+	if (!intf || !intf->authorized || !device_is_registered(&intf->dev) ||
+	    !intf->dev.kobj.sd || kernfs_ino(intf->dev.kobj.sd) != claim->interface_inode ||
+	    strcmp(dev_name(&intf->dev), claim->interface) || gsn_describe(intf, &descriptor))
+		return NULL;
+	return intf;
+}
+
+static int gsn_return_find(struct usb_device *udev, void *data)
+{
+	struct gsn_claim *claim = data;
+	struct usb_interface *intf;
+
+	usb_lock_device(udev);
+	intf = gsn_return_interface(claim, udev);
+	if (intf)
+		claim->intf = usb_get_intf(intf);
+	usb_unlock_device(udev);
+	return intf ? 1 : 0;
+}
+
+static int gsn_return_driver(struct device_driver *drv, void *data)
+{
+	struct gsn_claim *claim = data;
+	struct usb_interface *intf = claim->intf;
+	struct usb_device *udev = interface_to_usbdev(intf);
+	int ret = -ENODEV;
+
+	if (strcmp(drv->name, "xpad"))
+		return 0;
+	/* The bus iterator keeps the registration for the callback. Never return
+	 * a driver_find() pointer to a caller or cause a module to be loaded.
+	 */
+	if (!try_module_get(drv->owner))
+		return -ENODEV;
+	usb_lock_device(udev);
+	if (gsn_return_interface(claim, udev) != intf)
+		goto unlock;
+	if (intf->dev.driver != (claim->native_owner ? &gsn_driver.driver : NULL)) {
+		ret = -EBUSY;
+		goto unlock;
+	}
+	ret = intf->dev.bus->match(&intf->dev, drv);
+	if (ret <= 0) {
+		if (!ret)
+			ret = -ENODEV;
+		goto unlock;
+	}
+	if (claim->native_owner)
+		device_release_driver(&intf->dev);
+	usb_unlock_device(udev);
+	/* attach takes the parent lock internally. Only the referenced interface
+	 * can be probed; a different winner of this interval is never detached.
+	 */
+	ret = device_driver_attach(drv, &intf->dev);
+	usb_lock_device(udev);
+	if (gsn_return_interface(claim, udev) != intf)
+		ret = -ENODEV;
+	else if (intf->dev.driver == drv)
+		ret = 1;
+	else if (!ret)
+		ret = -EBUSY;
+unlock:
+	usb_unlock_device(udev);
+	module_put(drv->owner);
+	return ret;
+}
+
+static ssize_t gsn_return_store(const char *buf, size_t count, unsigned int pid)
+{
+	struct gsn_claim claim = { .pid = pid, .returning = true };
+	int ret;
+
+	if (!capable(CAP_SYS_ADMIN) || !persistent_mode || !bootstrap_mode || !enable_output)
+		return -EPERM;
+	ret = gsn_claim_parse(&claim, buf, count);
+	if (ret)
+		return ret;
+	if (mutex_lock_interruptible(&claim_lock))
+		return -ERESTARTSYS;
+	usb_for_each_dev(&claim, gsn_return_find);
+	if (claim.intf) {
+		ret = bus_for_each_drv(claim.intf->dev.bus, NULL, &claim, gsn_return_driver);
+		usb_put_intf(claim.intf);
+	}
+	mutex_unlock(&claim_lock);
+	if (ret < 0)
+		return ret;
+	return ret == 1 ? (ssize_t)count : -ENODEV;
+}
+
+static ssize_t return_xpad_100a_store(struct device_driver *driver, const char *buf, size_t count)
+{
+	return gsn_return_store(buf, count, 0x100a);
+}
+static DRIVER_ATTR_WO(return_xpad_100a);
+
+static ssize_t return_xpad_105e_store(struct device_driver *driver, const char *buf, size_t count)
+{
+	return gsn_return_store(buf, count, 0x105e);
+}
+static DRIVER_ATTR_WO(return_xpad_105e);
+
+/* USB parent and interface locked. Only an explicit successful END plus
+ * close authorizes this transition. In particular a PM pause is insufficient.
+ * Serialize with open, then reject future opens until misc_deregister().
+ */
+static bool gsn_upgrade_prepare(struct gsn_claim *claim)
+{
+	struct usb_interface *intf = claim->intf;
+	struct gsn_device *g = usb_get_intfdata(intf);
+	struct gsn_boot *b;
+	unsigned long flags;
+	bool ready = false;
+
+	if (intf->dev.driver != &gsn_driver.driver || intf->condition != USB_INTERFACE_BOUND ||
+	    !g || g->intf != intf || g->udev != interface_to_usbdev(intf) ||
+	    !mutex_trylock(&g->io_lock))
+		return false;
+	b = g->boot;
+	/* Reject an outstanding bootstrap supervisor or retained original 100a
+	 * status FD too. Each binding keeps one reference to its boot record.
+	 */
+	if (!b || kref_read(&b->ref) != 1 || kref_read(&g->ref) != 1 ||
+	    !g->end_succeeded || g->upgrade_releasing ||
+	    g->identity.pid != 0x109c || g->identity.port != claim->port_token ||
+	    g->identity.instance != claim->instance_token || !gsn_boot_owned_route(b, g))
+		goto out;
+	spin_lock_irqsave(&g->lock, flags);
+	spin_lock(&b->lock);
+	ready = g->stopping && !g->pm_quiesced && !g->resume_ready && !g->resuming &&
+		!g->rt.owner && !g->tmr.handle && !g->tmr.held &&
+		g->rt.pid == 0x109c && g->rt.state == GS_QUIESCED &&
+		!g->rt.error && !g->rt.session_active && !g->stop_error &&
+		(!g->output_used || g->stop_sent) &&
+		b->core.device.pid == 0x109c && b->core.device.port == claim->port_token &&
+		b->core.device.instance == claim->instance_token;
+	if (ready)
+		g->upgrade_releasing = true;
+	spin_unlock(&b->lock);
+	spin_unlock_irqrestore(&g->lock, flags);
+out:
+	mutex_unlock(&g->io_lock);
+	return ready;
+}
+
+/* Leave only the exact, quiescent 109c IF0 free for a new module. Never
+ * bind a fallback, change the USB mode or issue another motor command.
+ */
+static ssize_t release_upgrade_109c_store(struct device_driver *driver,
+					  const char *buf, size_t count)
+{
+	struct gsn_claim claim = { .pid = 0x109c, .upgrade = true };
+	struct usb_interface *intf;
+	struct usb_device *udev;
+	int ret;
+
+	if (!capable(CAP_SYS_ADMIN) || !persistent_mode || !bootstrap_mode || !enable_output)
+		return -EPERM;
+	ret = gsn_claim_parse(&claim, buf, count);
+	if (ret)
+		return ret;
+	if (mutex_lock_interruptible(&claim_lock))
+		return -ERESTARTSYS;
+	usb_for_each_dev(&claim, gsn_return_find);
+	intf = claim.intf;
+	ret = -ENODEV;
+	if (!intf)
+		goto out;
+	udev = interface_to_usbdev(intf);
+	usb_lock_device(udev);
+	if (gsn_return_interface(&claim, udev) != intf)
+		goto unlock;
+	ret = -EBUSY;
+	if (!device_trylock(&intf->dev))
+		goto unlock;
+	if (gsn_upgrade_prepare(&claim))
+		ret = 0;
+	device_unlock(&intf->dev);
+	if (ret)
+		goto unlock;
+	/* As for xpad return, retain the USB parent lock across unbinding.
+	 * Disconnect takes io_lock and may free g. Never dereference it here.
+	 */
+	device_release_driver(&intf->dev);
+	if (gsn_return_interface(&claim, udev) != intf || intf->dev.driver ||
+	    intf->condition != USB_INTERFACE_UNBOUND || usb_get_intfdata(intf))
+		ret = -ENODEV;
+unlock:
+	usb_unlock_device(udev);
+	usb_put_intf(intf);
+out:
+	mutex_unlock(&claim_lock);
+	return ret ? ret : (ssize_t)count;
+}
+static DRIVER_ATTR_WO(release_upgrade_109c);
+
 static struct attribute *gsn_driver_attrs[] = {
 	&driver_attr_claim_100a.attr,
 	&driver_attr_claim_105e.attr,
 	&driver_attr_acquire_100a.attr,
 	&driver_attr_acquire_105e.attr,
 	&driver_attr_acquire_109c.attr,
+	&driver_attr_return_xpad_100a.attr,
+	&driver_attr_return_xpad_105e.attr,
+	&driver_attr_release_upgrade_109c.attr,
 	NULL
 };
 ATTRIBUTE_GROUPS(gsn_driver);
@@ -1806,8 +2056,9 @@ static int gsn_bootstrap(struct gsn_device *g, const struct gsn_boot_request *re
 	    (gs_pid_native(g->identity.pid) && request->flags))
 		return -EINVAL;
 	mutex_lock(&g->io_lock);
-	if (g->tmr.handle || g->stopping || (g->identity.pid != 0x100a && g->identity.pid != 0x105e &&
-			    !(g->identity.pid == 0x109c && g->direct_native)) ||
+	if (g->tmr.handle || g->stopping ||
+	    (g->identity.pid != 0x100a && g->identity.pid != 0x105e &&
+	     !(g->identity.pid == 0x109c && g->direct_native)) ||
 	    !g->rt.owner || g->boot) {
 		ret = -EBUSY;
 		goto unlock;
@@ -1890,7 +2141,7 @@ static int gsn_bootstrap(struct gsn_device *g, const struct gsn_boot_request *re
 			usb_lock_device(last->udev);
 			if (last->intf->dev.driver == &gsn_driver.driver &&
 			    usb_get_intfdata(last->intf) == last)
-				gsn_quiesce(last, GS_FAULTED, ret);
+				gsn_quiesce(last, GS_FAULTED, ret, false);
 			usb_unlock_device(last->udev);
 		}
 		kref_put(&last->ref, gsn_delete);
@@ -1959,6 +2210,16 @@ static int gsn_boot_status(struct gsn_device *g, struct gsn_boot_status *status)
 	return 0;
 }
 
+/* lock held. A normal PM pause is resumable after the wake callback.
+ * A shutdown, an explicit END or an I/O failure is not.
+ */
+static bool gsn_pm_pending(struct gsn_device *g)
+{
+	return persistent_mode && g->boot_handoff && g->pm_quiesced && g->stopping &&
+		gs_pid_native(g->rt.pid) && g->rt.state == GS_QUIESCED &&
+		g->rt.output_enabled && !g->rt.session_active && g->rt.error == -ESHUTDOWN;
+}
+
 /* io_lock held. Resume only the same, previously initialized native binding.
  * The PM callback never sends initialization or changes the USB identity.
  * One explicit attempt per completed PM cycle, bounded by fresh IMU evidence.
@@ -1975,8 +2236,7 @@ static int gsn_resume_session(struct gsn_device *g)
 	if (!persistent_mode || !capable(CAP_SYS_ADMIN))
 		return -EPERM;
 	spin_lock_irqsave(&g->lock, flags);
-	if (!g->boot_handoff || !g->pm_quiesced || !gs_pid_native(g->rt.pid) ||
-	    g->rt.state != GS_QUIESCED || !g->stopping) {
+	if (!gsn_pm_pending(g)) {
 		ret = -EINVAL;
 	} else if (!g->resume_ready) {
 		ret = -EAGAIN;
@@ -2134,6 +2394,7 @@ static int gsn_end(struct gsn_device *g)
 		g->pm_quiesced = false;
 		g->resume_ready = false;
 		gs_runtime_halt(&g->rt, ret ? GS_FAULTED : GS_QUIESCED, ret);
+		g->end_succeeded = !ret && g->rt.owner;
 		spin_unlock_irqrestore(&g->lock, flags);
 		usb_kill_urb(g->rx_urb);
 		gsn_neutral(g);
@@ -2274,6 +2535,13 @@ static long gsn_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		info.state = g->rt.state;
 		info.last_error = g->rt.error;
 		info.output_enabled = g->rt.output_enabled;
+		if (g->rt.state == GS_QUIESCED) {
+			/* END also leaves a clean state, but no output permission. */
+			if (gsn_pm_pending(g))
+				info.last_error = 0;
+			else
+				info.output_enabled = 0;
+		}
 		info.session_active = g->rt.session_active;
 		info.accel_counts_per_g_num = g->accel_scale.counts_per_g_num;
 		info.accel_counts_per_g_den = g->accel_scale.counts_per_g_den;
@@ -2534,7 +2802,6 @@ static int gsn_gyro_register(struct gsn_device *g)
 	g->gyro_input->id = g->input->id;
 	g->gyro_input->dev.parent = &g->intf->dev;
 	__set_bit(INPUT_PROP_ACCELEROMETER, g->gyro_input->propbit);
-	input_set_capability(g->gyro_input, EV_MSC, MSC_TIMESTAMP);
 	for (i = ABS_RX; i <= ABS_RZ; i++) {
 		input_set_abs_params(g->gyro_input, i, GS_GYRO_OBSERVED_MIN,
 				     GS_GYRO_OBSERVED_MAX, 0, 0);
@@ -2556,15 +2823,22 @@ static int gsn_gyro_register(struct gsn_device *g)
 	return ret;
 }
 
-/* Permanent quiesce; no automatic resume/reprobe, reset, or mode switch. */
-static void gsn_quiesce(struct gsn_device *g, int state, int error)
+/* Only a suspend permits a later, explicit manager resume. */
+static void gsn_quiesce(struct gsn_device *g, int state, int error, bool suspend)
 {
 	unsigned long flags;
+	int ret;
 
 	if (!g)
 		return;
 	mutex_lock(&g->io_lock);
 	spin_lock_irqsave(&g->lock, flags);
+	/* Mark and stop the same session atomically. Userspace may still owe
+	 * the resume from an earlier PM cycle.
+	 */
+	g->pm_quiesced = suspend && persistent_mode && g->boot_handoff &&
+		((g->rt.state == GS_RUNNING && g->rt.session_active) || gsn_pm_pending(g));
+	g->resume_ready = false;
 	g->stopping = true;
 	g->publication_cancelled = true;
 	gs_tmr_invalidate(&g->tmr, error);
@@ -2584,7 +2858,17 @@ static void gsn_quiesce(struct gsn_device *g, int state, int error)
 	cancel_delayed_work_sync(&g->service); /* Never while holding io_lock. */
 	gsn_neutral(g);
 	mutex_lock(&g->io_lock);
-	gsn_stop(g, true);
+	ret = gsn_stop(g, true);
+	if (suspend && ret) {
+		/* Stopping suppresses gsn_fault(). A failed final STOP revokes
+		 * resume even when USB returned the PM marker -ESHUTDOWN.
+		 */
+		spin_lock_irqsave(&g->lock, flags);
+		g->pm_quiesced = false;
+		if (g->rt.state == GS_QUIESCED)
+			g->rt.error = ret;
+		spin_unlock_irqrestore(&g->lock, flags);
+	}
 	mutex_unlock(&g->io_lock);
 }
 
@@ -2595,7 +2879,7 @@ static void gsn_disconnect(struct usb_interface *intf)
 	if (!g)
 		return;
 	usb_set_intfdata(intf, NULL);
-	gsn_quiesce(g, GS_DISCONNECTED, -ENODEV);
+	gsn_quiesce(g, GS_DISCONNECTED, -ENODEV, false);
 	gsn_boot_detach(g);
 	if (g->misc_registered)
 		misc_deregister(&g->misc);
@@ -2783,17 +3067,7 @@ free:
 
 static int gsn_suspend(struct usb_interface *intf, pm_message_t message)
 {
-	struct gsn_device *g = usb_get_intfdata(intf);
-	unsigned long flags;
-
-	if (g) {
-		spin_lock_irqsave(&g->lock, flags);
-		g->pm_quiesced = persistent_mode && g->boot_handoff &&
-			g->rt.state == GS_RUNNING && g->rt.session_active;
-		g->resume_ready = false;
-		spin_unlock_irqrestore(&g->lock, flags);
-	}
-	gsn_quiesce(g, GS_QUIESCED, -ESHUTDOWN);
+	gsn_quiesce(usb_get_intfdata(intf), GS_QUIESCED, -ESHUTDOWN, true);
 	return 0;
 }
 
@@ -2805,7 +3079,7 @@ static int gsn_resume(struct usb_interface *intf)
 	/* No USB command here: the service must request the checked GSN_RESUME. */
 	if (g) {
 		spin_lock_irqsave(&g->lock, flags);
-		if (g->pm_quiesced && g->rt.state == GS_QUIESCED)
+		if (gsn_pm_pending(g))
 			g->resume_ready = true;
 		spin_unlock_irqrestore(&g->lock, flags);
 	}
@@ -2819,16 +3093,7 @@ static int gsn_pre_reset(struct usb_interface *intf)
 
 static void gsn_shutdown(struct usb_interface *intf)
 {
-	struct gsn_device *g = usb_get_intfdata(intf);
-	unsigned long flags;
-
-	if (g) {
-		spin_lock_irqsave(&g->lock, flags);
-		g->pm_quiesced = false;
-		g->resume_ready = false;
-		spin_unlock_irqrestore(&g->lock, flags);
-	}
-	gsn_quiesce(g, GS_QUIESCED, -ESHUTDOWN);
+	gsn_quiesce(usb_get_intfdata(intf), GS_QUIESCED, -ESHUTDOWN, false);
 }
 
 static const struct usb_device_id gsn_ids[] = {
@@ -2872,6 +3137,10 @@ static int __init gsn_init(void)
 	    accel_counts_per_g_num > 1000000 || !accel_counts_per_g_den ||
 	    accel_counts_per_g_den > 1000000)
 		return -EINVAL;
+	/* A warm upgrade can keep the entire USB object, including its inodes.
+	 * Do not restart the binding tokens at one after each module load.
+	 */
+	atomic64_set(&instance_counter, get_random_u64() >> 1);
 	ret = usb_register(&gsn_driver);
 	if (ret)
 		return ret;

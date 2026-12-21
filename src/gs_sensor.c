@@ -23,51 +23,19 @@ int gs_gyro_convert_observed(gs_u16 pid, int enabled, int experimental_105e,
 	return GS_SENSOR_EXPERIMENTAL;
 }
 
-gs_u32 gs_gyro_timestamp(struct gs_gyro_clock *c, gs_u64 host_ns)
-{
-	gs_u64 delta, us;
-
-	/* First sample after pause starts a new integration segment. A backward
-	 * host clock is treated the same way, never as a giant unsigned delta.
-	 */
-	if (!c->last_ns || host_ns <= c->last_ns) {
-		us = 1;
-		c->fraction_ns = 0;
-	} else {
-		delta = host_ns - c->last_ns;
-#ifdef __KERNEL__
-		us = div_u64(delta, 1000);
-#else
-		us = delta / 1000;
-#endif
-		c->fraction_ns += (gs_u32)(delta - us * 1000);
-		if (c->fraction_ns >= 1000) {
-			us++;
-			c->fraction_ns -= 1000;
-		}
-	}
-	c->last_ns = host_ns;
-	c->ticks_us = (c->ticks_us + us) & 0x7fffffff;
-	return c->ticks_us;
-}
-
-void gs_gyro_pause(struct gs_gyro_clock *c)
-{
-	c->last_ns = 0;
-	c->fraction_ns = 0;
-}
-
 int gs_accel_convert_experimental(const struct gs_accel_experimental_scale *s,
 				  const gs_s16 raw[3], gs_s32 out[3])
 {
 	gs_s32 values[3];
 	unsigned int i;
+
 	if (!s || !raw || !out || !s->counts_per_g_num ||
 	    s->counts_per_g_num > 1000000 || !s->counts_per_g_den ||
 	    s->counts_per_g_den > 1000000)
 		return GS_SENSOR_BAD_CONFIG;
 	for (i = 0; i < 3; i++) {
 		gs_s32 value = raw[i];
+
 		/* Standard gravity = 9806650 micrometres/s^2. Maximum product
 		 * 32768 * 9806650 * 1000000 fits u64. Round ties away from zero.
 		 */
@@ -92,9 +60,10 @@ int gs_accel_convert_experimental(const struct gs_accel_experimental_scale *s,
 }
 
 int gs_accel_evdev_resolution(const struct gs_accel_experimental_scale *s,
-                            const gs_s32 map[3], gs_u32 *resolution)
+			      const gs_s32 map[3], gs_u32 *resolution)
 {
 	unsigned int i, used = 0;
+
 	if (!s || !map || !resolution || !s->counts_per_g_num ||
 	    s->counts_per_g_num > 1000000 || !s->counts_per_g_den ||
 	    s->counts_per_g_den > 1000000 ||
@@ -102,6 +71,7 @@ int gs_accel_evdev_resolution(const struct gs_accel_experimental_scale *s,
 		return GS_SENSOR_BAD_CONFIG;
 	for (i = 0; i < 3; i++) {
 		gs_s32 axis = map[i];
+
 		/* Check before negation: INT_MIN must be rejected safely. */
 		if (!axis || axis < -3 || axis > 3)
 			return GS_SENSOR_BAD_CONFIG;
@@ -115,16 +85,18 @@ int gs_accel_evdev_resolution(const struct gs_accel_experimental_scale *s,
 }
 
 int gs_accel_evdev_convert(const struct gs_accel_experimental_scale *s,
-                          const gs_s32 map[3], const gs_s16 raw[3], gs_s32 out[3])
+			   const gs_s32 map[3], const gs_s16 raw[3], gs_s32 out[3])
 {
 	gs_s32 values[3];
 	gs_u32 resolution;
 	unsigned int i;
+
 	if (!raw || !out ||
 	    gs_accel_evdev_resolution(s, map, &resolution) != GS_SENSOR_EXPERIMENTAL)
 		return GS_SENSOR_BAD_CONFIG;
 	for (i = 0; i < 3; i++) {
 		gs_s32 axis = map[i];
+
 		values[i] = (gs_s32)raw[(axis < 0 ? -axis : axis) - 1] *
 			(axis < 0 ? -1 : 1);
 	}
@@ -136,6 +108,7 @@ int gs_accel_evdev_convert(const struct gs_accel_experimental_scale *s,
 int gs_sensor_ready(const struct gs_sensor_calibration *c)
 {
 	unsigned int i, used = 0;
+
 	if (!c)
 		return GS_SENSOR_BAD_CONFIG;
 	if (c->verified & ~GS_SENSOR_VERIFIED)
@@ -146,6 +119,7 @@ int gs_sensor_ready(const struct gs_sensor_calibration *c)
 		return GS_SENSOR_BAD_CONFIG;
 	for (i = 0; i < 3; i++) {
 		const struct gs_sensor_axis *a = &c->axis[i];
+
 		if (a->source > 2 || (used & (1u << a->source)) ||
 		    (a->sign != -1 && a->sign != 1) ||
 		    !a->numerator || a->numerator > 1000000 ||
@@ -163,6 +137,7 @@ int gs_sensor_convert(const struct gs_sensor_calibration *c,
 	gs_s32 values[3];
 	unsigned int i;
 	int ret = gs_sensor_ready(c);
+
 	if (ret)
 		return ret;
 	if (!raw || !out)

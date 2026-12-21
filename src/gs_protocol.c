@@ -14,6 +14,7 @@ static gs_u16 gs_le16(const gs_u8 *p)
 int gs_decode(const gs_u8 *d, size_t n, struct gs_frame *f)
 {
 	unsigned int i;
+
 	memset(f, 0, sizeof(*f));
 	if (!n || n > 64)
 		return -1;
@@ -103,12 +104,15 @@ int gs_motor_packet(gs_u8 out[13], gs_u8 seq, const gs_u8 v[4])
 	return gs_motor_packet_timed(out, seq, v, 400);
 }
 
-int gs_haptic_packet(gs_u8 out[13], gs_u8 seq,
-		     const struct gs_haptics *s, gs_u64 now)
+int gs_haptic_packet_schedule(gs_u8 out[13], gs_u8 seq,
+			      const struct gs_haptics *s, gs_u64 now,
+			      gs_u64 *refresh_ms)
 {
 	gs_u8 values[4] = {0};
-	gs_u64 duration = 0;
+	gs_u64 shortest = 0, longest = 0, refresh = 0;
+	const unsigned int mixed_lease_ms = 100;
 	unsigned int i;
+	int ret;
 
 	for (i = 0; i < 4; i++) {
 		gs_u64 remaining;
@@ -120,10 +124,28 @@ int gs_haptic_packet(gs_u8 out[13], gs_u8 seq,
 		if (remaining > GS_HAPTIC_MAX_PULSE_MS)
 			return -1;
 		values[i] = s->value[i];
-		if (remaining > duration)
-			duration = remaining;
+		if (!shortest || remaining < shortest)
+			shortest = remaining;
+		if (remaining > longest)
+			longest = remaining;
 	}
-	return gs_motor_packet_timed(out, seq, values, (unsigned int)duration);
+	/* One wire duration controls every active motor. Continue longer effects
+	 * from the host; a missing refresh must not extend the shortest pulse.
+	 */
+	if (shortest != longest && shortest > mixed_lease_ms) {
+		shortest = mixed_lease_ms;
+		refresh = now + mixed_lease_ms / 2;
+	}
+	ret = gs_motor_packet_timed(out, seq, values, (unsigned int)shortest);
+	if (ret > 0 && refresh_ms)
+		*refresh_ms = refresh;
+	return ret;
+}
+
+int gs_haptic_packet(gs_u8 out[13], gs_u8 seq,
+		     const struct gs_haptics *s, gs_u64 now)
+{
+	return gs_haptic_packet_schedule(out, seq, s, now, NULL);
 }
 
 void gs_heartbeat(gs_u8 out[64], gs_u8 seq)
@@ -145,6 +167,7 @@ int gs_gip_init(gs_u8 out[64], gs_u8 seq, unsigned int step)
 		{6, 0x20, 0, 2, 1, 0}
 	};
 	static const unsigned int length[3] = {5, 7, 6};
+
 	if (step >= 3)
 		return -1;
 	memset(out, 0, 64);
@@ -155,7 +178,10 @@ int gs_gip_init(gs_u8 out[64], gs_u8 seq, unsigned int step)
 
 int gs_transition(gs_u8 out[8], unsigned int step)
 {
-	static const gs_u8 words[5][2] = {{'g','a'}, {'m','e'}, {'s','i'}, {'r','a'}, {'p','p'}};
+	static const gs_u8 words[5][2] = {
+		{'g', 'a'}, {'m', 'e'}, {'s', 'i'}, {'r', 'a'}, {'p', 'p'}
+	};
+
 	if (step >= 9)
 		return -1;
 	memset(out, 0, 8);
@@ -171,6 +197,7 @@ int gs_transition(gs_u8 out[8], unsigned int step)
 void gs_guide_ack(gs_u8 out[13], gs_u8 seq)
 {
 	static const gs_u8 bytes[13] = {1, 0x20, 0, 9, 0, 7, 0x20, 2, 0, 0, 0, 0, 0};
+
 	memcpy(out, bytes, 13);
 	out[2] = seq;
 }
@@ -179,6 +206,7 @@ int gs_haptic_update(struct gs_haptics *s, unsigned int mask,
 		     const gs_u8 v[4], gs_u64 now, unsigned int duration)
 {
 	unsigned int i;
+
 	if (!mask || mask & ~15u || !duration || duration > GS_HAPTIC_MAX_PULSE_MS ||
 	    now > (gs_u64)-1 - duration)
 		return -1;
@@ -198,12 +226,14 @@ void gs_haptic_ff(struct gs_haptics *s, gs_u16 strong, gs_u16 weak)
 {
 	s->value[GS_LEFT_GRIP] = (strong * 100u + 32767u) / 65535u;
 	s->value[GS_RIGHT_GRIP] = (weak * 100u + 32767u) / 65535u;
-	s->expiry_ms[GS_LEFT_GRIP] = s->expiry_ms[GS_RIGHT_GRIP] = 0;
+	s->expiry_ms[GS_LEFT_GRIP] = 0;
+	s->expiry_ms[GS_RIGHT_GRIP] = 0;
 }
 
 void gs_haptic_expire(struct gs_haptics *s, gs_u64 now)
 {
 	unsigned int i;
+
 	for (i = 0; i < 4; i++)
 		if (s->expiry_ms[i] && now >= s->expiry_ms[i]) {
 			s->expiry_ms[i] = 0;

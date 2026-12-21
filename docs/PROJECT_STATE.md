@@ -1,4 +1,94 @@
-# Current: PRE-ALPHA.4 published — 22 October 2026
+# Local driver revision 25 · 21 December 2026
+
+The installed revision 25 guard can now prepare a connected 3537:109c
+receiver for a replacement driver on the same boot. It requires a verified
+session, a clean stop and an unchanged USB lifetime. An open control handle
+or calibration blocks the transfer. Removal still requires a normal return.
+The installed revision 23 or 24 guard cannot use this new path. Keep the
+one-shot boot fallback for those versions. No published assets change.
+
+# Local driver revision 24 · 21 December 2026
+
+This revision brings the local -23 changes into the repaired -20.2 tree.
+The installed -23 files and the November development tree supplied the
+comparison. The merge retains separate expiry of battery readings, HID
+battery support, identity and deadline checks on resume and replug, sensor
+timing and calibration scan checks. It adds per-interface xpad return,
+bounded mixed haptic deadlines and nonblocking manager control clients.
+The first-install package hook starts and enables a verified installation.
+Upgrades still use the existing release guard. The DKMS module version
+remains 0.1.0.alpha3, so package version and loaded module identity must
+be checked independently.
+
+The local compact [desktop profile](DESKTOP_SETUP.md) targets CachyOS and
+Garuda, with a one-time automatic authorization request for a verified
+-23 upgrade or fresh setup. A pre-existing pause must be preserved.
+The authorized local alpha12 test upgraded a CachyOS desktop from -23
+to -24. On the first attempt the existing package guard blocked a receiver
+still reporting 109c with xpad. After physical removal the next attempt
+completed, including DKMS on all three installed kernels. Resuming the
+driver after reconnect restored native input, battery and motion readings.
+The vibration test exposed missing account membership. The user authorized
+enrollment for their account and requested automatic setup during installation.
+
+Local alpha13 uses the same driver archive. Its desktop worker grants
+the calling account access to the four motors on installation, upgrade or
+repair. Only an explicit motor test can start a pulse. Garuda hardware,
+fresh-system setup and physical feedback still need separate acceptance.
+The local changes do not authorize any additional live installation, new
+signature or publication.
+
+Local alpha14 opens the Steam library from the rear-button dialog using the
+desktop's registered Steam handler. The opener receives the desktop session
+without AppImage plugin paths or bundled library settings. The previous
+handoff caused the KDE URL handler to load incompatible Qt plugins.
+Driver revision 24 and the alpha13 motor permissions are unchanged.
+
+Local alpha15 keeps the same driver. A verified -23 update with a managed
+109c receiver, including an unresolved lease after radio loss, is staged for
+the next normal boot. It runs once before the old driver starts. Other cases
+retain the ordinary update guard. No port reset or forced reboot is used.
+The test host's xHCI root hub reports no per-port power switching. The
+original -23 guard and the boot process were exercised in isolation. A real
+boot upgrade with the dongle attached remains to be verified on both systems.
+
+# Earlier development
+
+# PRE-ALPHA.5 and local repairs — 21 December 2026
+
+The latest [published driver](RELEASE_PRE_ALPHA_5.md) is
+`0.1.0.alpha3-20.1` from `c16610f`, including native and HID battery support.
+The latest public Control Center is alpha2 for Garuda. This follow-up starts
+at GitHub main `7764c36`. The repaired DKMS source has a distinct package
+revision `20.2` and must never replace a newer installed build.
+
+[Desktop setup](DESKTOP_SETUP.md) is a local alpha11 test profile for
+CachyOS and Garuda. It bundles a checksum-pinned 20.2 driver, checks the
+active session and requests first installation automatically on a clean system.
+The compact dashboard includes live inputs, explicit guided calibration,
+repair, removal and optional Steam and Gamescope integration. The experimental
+TMR capability is installed alongside the driver. Calibration remains manual.
+It uses one temporary worker per authorization. No new GameSir signature,
+live installation or public release is part of this change.
+
+The manager checks device identity across suspend and reconnect, including
+a second sleep cycle before polling. The driver gates sensor reads during
+resume, uses the [host receive time](SDL_EDEN_GYRO.md#time-and-stopping)
+for evdev and expires stale charge information independently of button
+traffic. The HID battery timer, TMR port selection and haptics stream
+framing have dedicated regression tests.
+
+The Control Center sources handle the Arch modinfo alias, missing headers,
+setup completion, cancelled previews, retries and catalog expiry. The
+[locally signed catalog](CONTROL_CENTER_RELEASE_UPDATES.md) covers the
+public 20.1 package. A matching updated helper and GUI still need packaging
+and live validation. Existing binaries and the online feed are unchanged.
+
+Run `make test`, `make test-control-center-ui test-gyro-viewer test-sdl` and,
+with a matching Clang kernel, `make kernel-analyze`. These checks use
+synthetic inputs. See the [roadmap](ROADMAP.md) for physical acceptance.
+
+# Earlier: PRE-ALPHA.4 published — 22 October 2026
 
 [Release](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4)
 published from clean public source 48f2387: Control Center alpha2, core

@@ -313,9 +313,12 @@ static int check_boot_owner(int fd, unsigned long long port, unsigned long long 
 
 	/* Both getters use this pinned FD. HANDED_OFF=7 and FAILED=8 are existing
 	 * ownership proofs. WAIT_RECEIVER=9 permits END only, never runtime input.
+	 * RESUME requires a successful handoff on the exact same instance.
 	 */
 	if (read_boot_info(fd, &status) || status.port_token != port ||
-	    status.instance_token != instance || (status.state != 7 && status.state != 8 &&
+	    status.instance_token != instance ||
+	    (!strcmp(operation, "RESUME") && (status.state != 7 || status.error || status.failed_stage)) ||
+	    (status.state != 7 && status.state != 8 &&
 	    !(status.state == 9 && !strcmp(operation, "END")))) {
 		fprintf(stderr, "%s ownership proof mismatch; no %s issued\n", operation, operation);
 		return 1;
@@ -326,7 +329,7 @@ static int check_boot_owner(int fd, unsigned long long port, unsigned long long 
 /* Service operations never START a new developer session or pulse a motor. */
 static int service_command(int fd, bool resume, unsigned long long port, unsigned long long instance)
 {
-	if (port && check_boot_owner(fd, port, instance, "END"))
+	if (port && check_boot_owner(fd, port, instance, resume ? "RESUME" : "END"))
 		return 1;
 	if (ioctl(fd, resume ? GSN_RESUME : GSN_END_SESSION)) {
 		int saved_errno = errno;
@@ -404,20 +407,21 @@ int main(int argc, char **argv)
 	if (argc == 2 && !strcmp(argv[1], "--self-test"))
 		return self_test();
 	if (argc < 3 || (strcmp(argv[1], "input-info") && strcmp(argv[1], "publish-input") && strcmp(argv[1], "info") && strcmp(argv[1], "sample") && strcmp(argv[1], "session") && strcmp(argv[1], "bootstrap") && strcmp(argv[1], "boot-info") && strcmp(argv[1], "end") && strcmp(argv[1], "resume"))) {
-		printf("gsnative-ctl --help | --self-test\ngsnative-ctl info /dev/gsnative-INTERFACE [--expect-port TOKEN --expect-instance TOKEN]\ngsnative-ctl sample /dev/gsnative-INTERFACE\ngsnative-ctl session /dev/gsnative-INTERFACE [SECONDS 1..%u]\ngsnative-ctl bootstrap /dev/gsnative-INTERFACE [--handoff-xpad]\ngsnative-ctl boot-info /dev/gsnative-INTERFACE\ngsnative-ctl end /dev/gsnative-INTERFACE [--expect-port TOKEN --expect-instance TOKEN]\ngsnative-ctl resume /dev/gsnative-INTERFACE\nStatus commands info/boot-info return 4 only if open reports a busy control node.\nHardware operations require separate user approval.\n", GSN_TOOL_MAX_SESSION_SECONDS);
+		printf("gsnative-ctl --help | --self-test\ngsnative-ctl info /dev/gsnative-INTERFACE [--expect-port TOKEN --expect-instance TOKEN]\ngsnative-ctl sample /dev/gsnative-INTERFACE\ngsnative-ctl session /dev/gsnative-INTERFACE [SECONDS 1..%u]\ngsnative-ctl bootstrap /dev/gsnative-INTERFACE [--handoff-xpad]\ngsnative-ctl boot-info /dev/gsnative-INTERFACE\ngsnative-ctl end /dev/gsnative-INTERFACE [--expect-port TOKEN --expect-instance TOKEN]\ngsnative-ctl resume /dev/gsnative-INTERFACE [--expect-port TOKEN --expect-instance TOKEN]\nStatus commands info/boot-info return 4 only if open reports a busy control node.\nHardware operations require separate user approval.\n", GSN_TOOL_MAX_SESSION_SECONDS);
 		puts("gsnative-ctl input-info|publish-input /dev/gsnative-INTERFACE --expect-port TOKEN --expect-instance TOKEN\nOptional deferred input only; publication never retries or starts USB output.");
 		return argc == 1 || (argc == 2 && !strcmp(argv[1], "--help")) ? 0 : 2;
 	}
 	bool input_op = !strcmp(argv[1], "input-info") || !strcmp(argv[1], "publish-input");
+	bool token_op = input_op || !strcmp(argv[1], "end") || !strcmp(argv[1], "resume") ||
+			!strcmp(argv[1], "info");
 	if (input_op && argc != 7) return 2;
-	if ((!strcmp(argv[1], "end") || !strcmp(argv[1], "info") || input_op) && argc != 3 &&
+	if (token_op && argc != 3 &&
 	    (argc != 7 || strcmp(argv[3], "--expect-port") || strcmp(argv[5], "--expect-instance") ||
 	     !token_number(argv[4], &expected_port) || !token_number(argv[6], &expected_instance)))
 		return 2;
 	if ((!strcmp(argv[1], "session") && (argc > 4 || (argc == 4 && !number(argv[3], 1, GSN_TOOL_MAX_SESSION_SECONDS, &seconds)))) ||
 	    (!strcmp(argv[1], "bootstrap") && (argc > 4 || (argc == 4 && strcmp(argv[3], "--handoff-xpad")))) ||
-	    (strcmp(argv[1], "session") && strcmp(argv[1], "bootstrap") && strcmp(argv[1], "end") &&
-	     strcmp(argv[1], "info") && !input_op && argc != 3))
+	    (strcmp(argv[1], "session") && strcmp(argv[1], "bootstrap") && !token_op && argc != 3))
 		return 2;
 	path = argv[2];
 	if (strncmp(path, "/dev/gsnative-", 14) || !path[14] || strchr(path + 14, '/')) {

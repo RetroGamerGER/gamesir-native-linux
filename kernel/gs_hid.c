@@ -23,7 +23,7 @@ struct gsh_device {
 	struct power_supply *battery; /* lock: published after hid_hw_start() */
 	struct power_supply_desc desc;
 	struct delayed_work stale;
-	spinlock_t lock;
+	spinlock_t lock; /* Serializes reports, stale work and property reads. */
 	u64 last_ms, notify_ms; /* lock: last report and last uevent */
 	u8 level, charging, notified;
 	bool seen, announced; /* lock: last uevent described a live battery */
@@ -49,13 +49,14 @@ static int gsh_raw_event(struct hid_device *hdev, struct hid_report *report, u8 
 	struct power_supply *battery;
 	struct gs_frame f;
 	unsigned long flags;
-	u64 now = gsh_now_ms();
+	u64 now;
 	bool notify;
 
 	if (report->id != GSH_REPORT || size < 0 || gs_decode(data, size, &f) != GS_IMU ||
 	    f.battery > 100)
 		return 0;
 	spin_lock_irqsave(&h->lock, flags);
+	now = gsh_now_ms();
 	battery = h->battery;
 	notify = battery && (!h->announced || !gsh_live(h, now) || f.charging != h->charging ||
 			     (f.battery != h->notified && now - h->notify_ms >= GSH_LEVEL_MS));
@@ -81,10 +82,11 @@ static void gsh_stale(struct work_struct *work)
 {
 	struct gsh_device *h = container_of(to_delayed_work(work), struct gsh_device, stale);
 	unsigned long flags;
-	u64 now = gsh_now_ms(), wait = 0;
+	u64 now, wait = 0;
 	bool changed;
 
 	spin_lock_irqsave(&h->lock, flags);
+	now = gsh_now_ms();
 	changed = h->announced && !gsh_live(h, now);
 	if (changed)
 		h->announced = false;

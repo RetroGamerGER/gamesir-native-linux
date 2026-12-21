@@ -79,17 +79,16 @@ with the existing gamepad; the sensor exposes no buttons or force feedback.
 ## Time and stopping
 
 Event timestamps use the same host monotonic receive time as the raw sample.
-`MSC_TIMESTAMP` carries a **host-derived active-stream microsecond counter**,
-not a firmware/hardware timestamp. The extra event preserves reports even
-when the angular-rate integers do not change. Sub-microsecond remainders are
-retained; the nonnegative 31-bit wrap matches SDL's Linux reader.
+The GameSir reports have no verified device clock. Following the
+[Linux input event definition](https://docs.kernel.org/input/event-codes.html#ev-msc),
+the driver leaves `MSC_TIMESTAMP` unset. This removes the old 31-bit counter
+and its discontinuity. The input subsystem can suppress repeated identical
+axis values. Use the IIO buffer for a record of every accepted sample.
 
-The existing neutralization path emits a final zero-rate report and breaks
-the integration segment. The first subsequent sample advances the sensor
-clock by one microsecond rather than integrating the suspended/disconnected
-interval. Actual event timestamps still retain host elapsed time. No new
-USB commands, rebind attempts, auto-restarts or manufactured raw IIO samples
-are added. Raw IIO timestamp/count semantics are unchanged.
+Neutralization still resets the motion axes. Direct reads return a temporary
+error during resume until the driver has confirmed a fresh sample. Historical
+measurements below refer to their respective builds. Steam and Eden need
+a new live check of event timing and long idle periods.
 
 ## Eden reference and limits
 
