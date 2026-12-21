@@ -6,6 +6,7 @@ from PySide6.QtCore import QObject, Property, QRunnable, QThreadPool, QTimer, Si
 
 from desktop_ui import token
 from desktop_plan import TARGET
+from compact_catalog import APP_VERSION
 from desktop_steam import open_library
 from i18n import CATALOGS
 from tmr_bridge import CalibrationLive
@@ -44,7 +45,7 @@ class CompactModel(QObject):
         super().__init__(setup)
         self.setup, self.reader = setup, reader
         self.update, self.vibrate = update, vibrate
-        self.dialog = self.result = self.update_status = ''
+        self.dialog = self.result = self.update_status = self.remote_app = ''
         self.task = self.read = None
         self.cancelled = threading.Event()
         self.sample = EMPTY
@@ -57,6 +58,8 @@ class CompactModel(QObject):
         self.readers.setMaxThreadCount(1)
         self.jobs = QThreadPool(self)
         self.jobs.setMaxThreadCount(1)
+        self.checks = QThreadPool(self)
+        self.checks.setMaxThreadCount(1)
         setup.changed.connect(self.sync)
         setup.changed.connect(self.languageChanged)
         self.sync()
@@ -124,6 +127,7 @@ class CompactModel(QObject):
         self.stop_reader()
         self.live.shutdown()
         self.jobs.waitForDone()
+        self.checks.waitForDone()
 
     def allow_calibration(self):
         data = self.setup.snapshot
@@ -177,7 +181,7 @@ class CompactModel(QObject):
         steam = bool(data.get('steam'))
         gamescope = bool(data.get('gamescope'))
         actions = data.get('actions', ())
-        return dict(sample, bundled=TARGET, installed=token(data.get('installed')), paused=paused, steam=steam, gamescope=gamescope,
+        return dict(sample, appVersion=APP_VERSION, remoteApp=self.remote_app, bundled=TARGET, installed=token(data.get('installed')), paused=paused, steam=steam, gamescope=gamescope,
                     distro={'garuda': 'Garuda', 'cachyos': 'CachyOS'}.get(data.get('distribution'), ''),
                     busy=bool(self.setup.job or self.live.session_active or self.task), blocked=self.live.blocked,
                     status=status, hint=hint, canCalibrate=self.allow_calibration(),
@@ -208,20 +212,30 @@ class CompactModel(QObject):
             self.dismiss()
             return
         if name == 'updates':
-            self.cancelled.clear()
-            self.update_status = ''
+            self.cancelled = cancel = threading.Event()
+            self.update_status = self.remote_app = ''
             installed = self.view['installed']
+            cached = self.setup.settings.value('compact/catalog', None)
+
             def compare():
                 from package_alpm import version_compare
                 available = version_compare(TARGET, installed) > 0
+                local = 'bundled' if available else ''
                 if self.update is None:
-                    return 'offline', 'bundled' if available else ''
-                version = self.update(self.cancelled.is_set)
-                status = ('published' if version_compare(version, installed) > 0 else
-                          'bundled' if available else 'current')
-                return version, status
+                    return 'offline', local, '', None
+                try:
+                    if cached is not None and (not isinstance(cached, str) or not 0 < len(cached) <= 32768):
+                        raise ValueError('invalid cache')
+                    previous = bytes.fromhex(cached) if cached is not None else None
+                    record, raw = self.update(cancel.is_set, previous=previous)
+                except (OSError, ValueError):
+                    return 'error', local, '', None
+                version = record['driver']['version']
+                app = record['app']['version']
+                status = 'published' if app != APP_VERSION else local or 'current'
+                return version, status, app, raw.hex()
             self.task = Task(compare, self.completed)
-            self.jobs.start(self.task)
+            self.checks.start(self.task)
         self.changed.emit()
         self.showDialog.emit(name)
 
@@ -230,6 +244,10 @@ class CompactModel(QObject):
         if self.dialog == 'calibrate':
             self.live.close()
         self.cancelled.set()
+        if self.dialog == 'updates':
+            # DNS or TLS may still be pending. Drop this read without blocking other actions.
+            self.checks.clear()
+            self.task = None
         self.dialog = ''
         self.sync()
 
@@ -246,10 +264,15 @@ class CompactModel(QObject):
 
     @Slot(object)
     def completed(self, value):
+        if self.task is None or self.sender() is not self.task.signals:
+            return
         self.task = None
         if self.dialog and not self.setup.closed:
             if self.dialog == 'updates' and value:
-                value, self.update_status = value
+                value, self.update_status, self.remote_app, signed = value
+                if signed:
+                    self.setup.settings.setValue('compact/catalog', signed)
+                    self.setup.settings.sync()
             self.result = token(value) or 'error'
         self.sync()
 

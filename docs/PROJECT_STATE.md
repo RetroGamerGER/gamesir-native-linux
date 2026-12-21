@@ -2,8 +2,8 @@
 
 The public release is [PRE-ALPHA.5](RELEASE_PRE_ALPHA_5.md) with the
 manual `-20.1` driver. The last public app is alpha2. Its catalog expired.
-[Alpha18 source preview](COMPACT_UPDATES.md) separates the new public key
-from the legacy app and checks local versions only. It retains the
+[Alpha18](COMPACT_UPDATES.md) separates the new public key from the legacy
+app. A manual metadata check falls back to local versions when offline. It retains the
 checksum-pinned `-25` driver. There is no new release or signed catalog.
 
 ## CachyOS hardware follow-up with alpha17

@@ -13,7 +13,7 @@ You can close the app after setup. Linux loads the installed driver on its own.
 | The public driver `0.1.0.alpha3-20.1` | The compact preview checks the installed files. If it offers **Repair**, review the plan before accepting. A direct automatic upgrade from this release has not been validated. |
 | A verified development installation of `-23` or `-24` | On opening, the compact app asks once for permission to install `-25`. An attached receiver may cause the update to run at the next normal boot. |
 | The local alpha17 AppImage | Its online check still uses the old channel. An unavailable catalog does not prevent a local driver check or repair. |
-| The alpha18 source preview | **Check for updates** compares the installed driver with the bundled one. Online checks are off. There is no signed compact release yet. |
+| The alpha18 candidate | **Check for updates** requests the new signed catalog. Without a verified response the app compares local versions only. No compact catalog has been signed yet. |
 
 The old app cannot learn a new trusted key from an online message. Never
 change the clock, bypass the signature check or install a key from an issue
@@ -40,9 +40,10 @@ dafür nicht geöffnet bleiben.
   Bei **Update vorbereitet** entscheidest du, wann du neu startest.
 - **Lokale alpha17** · Sie fragt noch den alten Katalog ab. Die Prüfung
   kann fehlschlagen. Die lokale Reparatur bleibt davon unabhängig.
-- **Quellstand alpha18** · **Updates prüfen** vergleicht den installierten
-  Treiber mit dem in der AppImage. Die Online-Prüfung ist noch inaktiv.
-  Für die neue App gibt es noch keine signierte Veröffentlichung.
+- **Testversion alpha18** · Nur **Updates prüfen** fragt den neuen
+  Katalog bei GitHub ab. Solange er fehlt oder keine gültige Signatur hat,
+  vergleicht die App nur den installierten Treiber mit dem in der AppImage.
+  Der Abgleich lädt keine Programme und ändert keinen Treiber.
 
 Bitte ändere bei einer abgelaufenen Paketliste weder die Systemzeit noch
 die Prüfung der Signatur. Den öffentlichen Schlüssel brauchst du nicht
@@ -58,13 +59,26 @@ The legacy `release-signing-policy.json` and `updates/pre-alpha.json` in the
 repository remain available for historical verification. They are excluded from the compact app's
 update settings. Existing helpers and installed systems retain their policy.
 
-Before enabling network checks, prepare a separate compact feed and a
-reviewed signed baseline using the new key. Bind the release to the app
-and driver versions and their exact hashes. Verify expiration, repository,
-key identity and rollback handling before displaying a remote version.
-Keep the driver installer restricted to the reviewed local payload.
-An authenticated catalog alone does not authenticate the first AppImage
-download. Review the initial download, its checksums and matching sources
-separately. No signing material belongs in the source or distribution.
+Only **Check for updates** requests the fixed `main/updates/compact.json`
+endpoint. Redirects, a legacy envelope, unsigned JSON and untrusted keys
+are refused. A trusted response is cached in the desktop preferences
+and reverified before comparing revisions. This protects the advisory
+check against older responses while that local history is available.
+No response can select a package, change trusted keys or trigger installation.
+
+`scripts/prepare_compact_catalog.py` creates a canonical unsigned
+`.payload.json` file outside the app. It binds repository, release tag,
+source commit, validity window and the names, sizes and SHA-256 digests of
+the AppImage, bundled driver package and corresponding source archive.
+Use `--verify` for a local file comparison. This check is separate from
+the signature check. Never put the unsigned file at the production URL.
+
+A future, separately approved signing operation must use the compact key
+and the existing Ed25519 envelope over the project domain and exact
+payload bytes. The strictly validated `compact` channel has a distinct
+payload format. Verify the signed response using this client before
+deploying it. Expired drafts need fresh review. After a signature, never
+reuse its revision for changed bytes. Authenticate the first AppImage
+download separately.
 
 [Legacy catalog format and maintenance history](CONTROL_CENTER_RELEASE_UPDATES.md)

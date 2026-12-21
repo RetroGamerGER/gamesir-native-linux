@@ -35,6 +35,25 @@ class Rebase(unittest.TestCase):
     def run_rebase(self):
         return prepare.rebase_app(self.old, self.new, self.root / 'result', self.lock)
 
+    def test_git_free_source_list_rejects_mutation_and_excludes_untracked_files(self):
+        manifest = self.root / 'SHA256SUMS'
+        source = self.root / 'input'
+        source.write_bytes(b'original')
+        (self.root / 'unrelated').write_text('must stay outside')
+        manifest.write_text(hashlib.sha256(b'original').hexdigest() + '  input\n')
+        self.assertEqual(dict(prepare.project_inputs(self.root)), {'SHA256SUMS': manifest, 'input': source})
+        source.write_bytes(b'changed')
+        with self.assertRaises(ValueError):
+            prepare.project_inputs(self.root)
+
+    def test_compact_build_requires_verified_companion_sources(self):
+        with self.assertRaisesRegex(ValueError, 'separate matching'):
+            prepare.stage_desktop_sources(None, self.root / 'result')
+        (self.root / 'driver-25').mkdir()
+        (self.root / 'driver-25/SHA256SUMS').write_text('not reviewed')
+        with self.assertRaisesRegex(ValueError, 'Unreviewed'):
+            prepare.stage_desktop_sources(self.root, self.root / 'result')
+
     def test_new_app_uses_exact_previous_dependency_and_its_version(self):
         meta, owners = self.run_rebase()
         result = self.root / 'result'

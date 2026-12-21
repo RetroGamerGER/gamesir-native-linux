@@ -20,7 +20,7 @@ und ihre Ablehnung nach Ablauf. Der kompakte Schlüssel muss den alten Katalog
 abweisen. `python3 -B scripts/maintain_release_catalog.py` meldet für diese
 historische Liste erwartungsgemäß einen abgelaufenen Katalog.
 
-`make test-control-center-ui` prüft den lokalen Versionsvergleich ohne
+`make test-control-center-ui` prüft den lokalen Versionsvergleich und eine simulierte
 Online-Abfrage auf Deutsch und Englisch. Weitere Fälle decken die Prüfung nach
 einem Abbruch, eine gesperrte Paketdatenbank, fehlende Kernel-Header und
 die Esc-Taste nach der Helfereinrichtung ab.

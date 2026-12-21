@@ -35,7 +35,8 @@ class Compact(unittest.TestCase):
                                               error='', gyro=[1, 0, -.5], buttons=['L4'], lt=.5)
         self.vibrate = Mock(return_value='ok')
         self.calibrate = Mock()
-        self.update = Mock(return_value='0.1.0.alpha3-20.1')
+        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha18'},
+                                          'driver': {'version': TARGET}}, b'fixture'))
 
     def open(self, initial=None, auto=True):
         self.controller.initial = initial or fixture('ready', tmr=True)
@@ -315,6 +316,57 @@ class Compact(unittest.TestCase):
         result = client.execute('steam_on', client.inspect()['fingerprint'], Mock())
         self.assertEqual(result['state'], 'uncertain')
         self.assertFalse(result['actions'])
+
+    def test_dismiss_network_check_immediately_and_discard_late_result(self):
+        started = threading.Event()
+        unblock = threading.Event()
+        def slow(cancelled, *, previous):
+            started.set()
+            unblock.wait(3)
+            return {'app': {'version': '0.1.0.alpha19'}, 'driver': {'version': TARGET}}, b'late'
+        self.update.side_effect = slow
+        self.open()
+        self.addCleanup(unblock.set)
+        self.panel.action('updates')
+        self.wait(started.is_set)
+        self.window.findChild(QObject, 'compactDialog').close()
+        self.wait(lambda: not self.panel.reserved())
+        self.panel.action('inputs')
+        self.assertEqual(self.panel.dialog, 'inputs')
+        unblock.set()
+        self.wait(lambda: not self.panel.checks.activeThreadCount())
+        self.assertEqual(self.panel.dialog, 'inputs')
+        self.assertEqual(self.panel.view['remoteApp'], '')
+        self.assertIsNone(self.model.settings.value('compact/catalog', None))
+
+    def test_signed_app_update_with_unchanged_driver_and_failed_recheck(self):
+        self.open()
+        self.update.return_value = ({'app': {'version': '0.1.0.alpha19'},
+                                     'driver': {'version': TARGET}}, b'fixture')
+        self.panel.action('updates')
+        self.wait(lambda: not self.panel.task)
+        self.assertEqual(self.panel.view['updateStatus'], 'published')
+        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha19')
+        self.assertIn('0.1.0.alpha19', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
+        self.window.findChild(QObject, 'compactDialog').close()
+        self.wait(lambda: not self.panel.reserved())
+        self.update.side_effect = ValueError('untrusted')
+        self.panel.action('updates')
+        self.wait(lambda: not self.panel.task)
+        self.assertEqual(self.update.call_args.kwargs['previous'], b'fixture')
+        self.assertEqual(self.panel.view['result'], 'error')
+        self.assertEqual(self.panel.view['updateStatus'], '')
+        self.assertEqual(self.panel.view['remoteApp'], '')
+        self.assertFalse(self.controller.writes)
+
+    def test_invalid_feed_still_offers_the_local_repair(self):
+        self.update.side_effect = ValueError('unsigned')
+        self.open(fixture('repair', installed='0.1.0.alpha3-20.1', tmr=True))
+        self.panel.action('updates')
+        self.wait(lambda: not self.panel.task)
+        self.assertEqual(self.panel.view['updateStatus'], 'bundled')
+        self.assertEqual(self.panel.view['result'], 'error')
+        self.assertFalse(self.controller.writes)
 
     def test_compact_preview_checks_only_local_version(self):
         self.update = None

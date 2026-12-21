@@ -10,8 +10,8 @@ with its receiver attached. [Hardware results](PROJECT_STATE.md) distinguish
 this from the simulated kernel change and future hot handover. The compact
 Garuda tests used isolated package and UI checks.
 
-**Alpha18 source preview** · The [new update policy](COMPACT_UPDATES.md)
-is separate from alpha2. Online checks remain disabled. Earlier binary
+**Alpha18 candidate** · The [new update policy](COMPACT_UPDATES.md)
+is separate from alpha2. Only an explicit request checks the new channel. Earlier binary
 results apply only to the builds named above. No new public assets exist.
 See the [publication checklist](PUBLIC_RELEASE_CHECK.md).
 

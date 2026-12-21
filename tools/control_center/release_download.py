@@ -19,6 +19,7 @@ REPOSITORY = 'RetroGamerGER/gamesir-native-linux'
 PREFIX = 'https://github.com/' + REPOSITORY + '/releases/download/'
 # Reserved fixed metadata channel; not published/enabled by this offline work.
 CATALOG_URL = 'https://raw.githubusercontent.com/' + REPOSITORY + '/main/updates/pre-alpha.json'
+COMPACT_URL = 'https://raw.githubusercontent.com/' + REPOSITORY + '/main/updates/compact.json'
 CDN_HOSTS = ('release-assets.githubusercontent.com', 'objects.githubusercontent.com')
 CHUNK = 64 * 1024
 DEADLINE = 90
@@ -80,6 +81,10 @@ def allowed_url(url, initial):
         p = urlsplit(url)
         if p.scheme != 'https' or p.username is not None or p.password is not None or p.fragment:
             raise ValueError
+        if initial == COMPACT_URL:
+            if url != COMPACT_URL:
+                raise ValueError
+            return p
         if url == initial and (p.netloc == 'github.com' or url == CATALOG_URL):
             return p
         if (p.netloc not in CDN_HOSTS or not p.path.startswith('/github-production-release-asset/')
@@ -156,6 +161,11 @@ class ReleaseDownloader:
     def fetch_catalog(self, *, cancelled=lambda: False):
         from package_catalog import CATALOG_LIMIT
         data, budget = self._fetch(CATALOG_URL, None, CATALOG_LIMIT, cancelled)
+        budget()
+        return data
+
+    def fetch_compact_catalog(self, *, cancelled=lambda: False):
+        data, budget = self._fetch(COMPACT_URL, None, 16384, cancelled)
         budget()
         return data
 

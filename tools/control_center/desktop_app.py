@@ -31,8 +31,10 @@ def run(app, base):
         payload = calibration = None
 
     def dashboard(model):
-        # No compact catalog is signed yet. Compare only the bundled driver.
-        return CompactModel(model, LiveReader(), calibration, vibrate=pulse)
+        from compact_catalog import check
+        from functools import partial
+        # The manual check is read-only. Installation uses the pinned local archives.
+        return CompactModel(model, LiveReader(), calibration, vibrate=pulse, update=partial(check, base))
 
     engine = create_desktop(DesktopController(payload), compact_factory=dashboard, auto_install=True)
     try:

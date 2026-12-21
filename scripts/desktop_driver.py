@@ -8,6 +8,7 @@ import io
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -80,21 +81,40 @@ def check_client(data, directory):
     print('gsnative-ctl requires x86-64-baseline')
 
 
-def build(destination, glibc):
+def verified_sources(source, package):
+    """Use only the original revision 25 inputs, also in a Git-free source kit."""
+    inputs = {
+        'PKGBUILD': '659dbfcedc08dfed4c2fe6db81c2ab639944aff725333e872743e57d6491580d',
+        'gamesir-native-0.1.0.alpha3.tar.gz': 'a643ff7539e8ffdd7320adf3bdd26bd55ee0572c60693605b54daa3ebefc9044',
+    }
+    package.mkdir()
+    for name, digest in inputs.items():
+        path = Path(source) / name
+        if path.resolve() != path.absolute() or not path.is_file():
+            raise ValueError('Expected regular driver sources')
+        shutil.copyfile(path, package / name)
+        if hashlib.sha256((package / name).read_bytes()).hexdigest() != digest:
+            raise ValueError('Changed revision 25 build input')
+
+
+def build(destination, glibc, *, sources=None):
     directory = safe_destination(destination)
     with tempfile.TemporaryDirectory(prefix='gs-driver-', dir='/tmp') as tmp:
         base = Path(tmp)
         startup_objects(glibc, base / 'crt')
-        source = subprocess.check_output(['git', 'archive', SOURCE], cwd=ROOT, timeout=30)
-        with tarfile.open(fileobj=io.BytesIO(source)) as archive:
-            archive.extractall(base / 'core', filter='data')
         pkg = base / 'pkg'
         env = dict(os.environ, SOURCE_DATE_EPOCH=str(EPOCH), PACKAGER='GameSir local test build <build@local.invalid>',
                    BUILDDIR=str(pkg), PKGDEST=str(pkg), SRCDEST=str(pkg), LOGDEST=str(pkg), LC_ALL='C.UTF-8')
-        subprocess.run(['sha256sum', '--quiet', '--strict', '-c', 'SHA256SUMS'],
-                       cwd=base / 'core', timeout=60, check=True)
-        subprocess.run([sys.executable, '-B', 'scripts/package_alpha.py', 'source', '--dest', pkg],
-                       cwd=base / 'core', env=env, timeout=60, check=True)
+        if sources is None:
+            source = subprocess.check_output(['git', 'archive', SOURCE], cwd=ROOT, timeout=30)
+            with tarfile.open(fileobj=io.BytesIO(source)) as archive:
+                archive.extractall(base / 'core', filter='data')
+            subprocess.run(['sha256sum', '--quiet', '--strict', '-c', 'SHA256SUMS'],
+                           cwd=base / 'core', timeout=60, check=True)
+            sources = base / 'inputs'
+            subprocess.run([sys.executable, '-B', 'scripts/package_alpha.py', 'source', '--dest', sources],
+                           cwd=base / 'core', env=env, timeout=60, check=True)
+        verified_sources(sources, pkg)
         # Change only the local compiler invocation. Keep source bytes and
         # the driver version unchanged. The recipe digest goes in BUILDINFO.
         recipe = pkg / 'PKGBUILD'
@@ -117,5 +137,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dest', required=True)
     parser.add_argument('--glibc', required=True, help='pinned generic Arch glibc archive for startup objects')
+    parser.add_argument('--sources', help='verified driver-25 directory from the matching source kit')
     args = parser.parse_args()
-    build(args.dest, args.glibc)
+    build(args.dest, args.glibc, sources=args.sources)

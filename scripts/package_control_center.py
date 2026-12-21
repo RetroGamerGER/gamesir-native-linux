@@ -250,16 +250,13 @@ def stage_desktop(driver, app):
     if pins != HELPER_FILES:
         raise ValueError('Calibration companion does not match the reviewed files')
     (app / 'tmr-helper.json').write_bytes(encode({'schema': 1, 'files': pins}))
-    # The compact preview has no signed baseline yet. Never ship the legacy feed.
-    from package_catalog import parse_policy
-    from package_wire import decode
-    policy_name = 'compact-signing-policy.json'
-    policy_data = (ASSETS / policy_name).read_bytes()
-    policy = parse_policy(decode(policy_data))
-    if (len(policy['keys']) != 1 or policy['minimum_revision'] < 5
-            or policy['keys'][0]['id'] != '8e636f45c6384da13039ff5a0df8fc2576a5935974331a122ae731995b067b80'):
-        raise ValueError('Unexpected compact update policy')
-    (app / policy_name).write_bytes(policy_data)
+    # Only the public key belongs in this image. The signed catalog is external.
+    from compact_catalog import APP_VERSION, POLICY_NAME, policy as parse_compact_policy
+    if version() != APP_VERSION:
+        raise ValueError('Unexpected compact app version')
+    policy_data = (ASSETS / POLICY_NAME).read_bytes()
+    policy = parse_compact_policy(policy_data)
+    (app / POLICY_NAME).write_bytes(policy_data)
     copy(ROOT / 'tools/haptics/gamesir_haptics.py', app / 'app/gamesir_haptics.py')
     members = ('artifacts.py', 'backend.py', 'package_host.py', 'package_alpm.py',
                'desktop_plan.py', 'desktop_worker.py', 'desktop_runtime.py', 'desktop_packages.py',
@@ -284,7 +281,8 @@ def stage_desktop(driver, app):
         f'PAYLOAD = {payload!r}\nLOADER = {loader!r}\n')
     return {'mode': 'desktop', 'targets': ['cachyos', 'garuda'], 'arch': 'x86_64',
             'driver': REVIEW.version, 'driver_sha256': REVIEW.digest, 'source': REVIEW.source_commit,
-            'update_key_id': policy['keys'][0]['id'], 'online_updates': False,
+            'update_key_id': policy['keys'][0]['id'], 'catalog_check': 'manual-signed-metadata-only',
+            'online_install': False,
             'companions': {name: sha(data) for name, data in extras.items()},
             'payload_sha256': payload, 'loader_sha256': loader, 'installed': False}
 

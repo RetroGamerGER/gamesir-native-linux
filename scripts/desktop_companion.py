@@ -8,9 +8,13 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from desktop_driver import sanitize, EPOCH
+from desktop_driver import sanitize
 from package_tmr_helper import source
 from package_control_center import safe_output
+
+
+# Reproduce the original helper independently of later DKMS build dates.
+EPOCH = 1797752400
 
 
 def build(destination):

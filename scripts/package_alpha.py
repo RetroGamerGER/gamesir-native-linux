@@ -26,7 +26,7 @@ DKMS_SOURCE_FILES = (
     'src/gs_tmr.h', 'include/uapi/gs_native.h',
 )
 DOCUMENT_FILES = (
-    'README.md', 'README.de.md', 'AGENTS.md', 'docs/COMPACT_UPDATES.md',
+    'README.md', 'README.de.md', 'AGENTS.md', 'docs/COMPACT_UPDATES.md', 'docs/COMPACT_REBUILD.md',
     'docs/images/gamesir-alpha17-de.png', 'docs/images/gamesir-alpha17-en.png',
     'docs/CONTROL_CENTER_TMR_PERMISSION.md',
     'docs/CONTROL_CENTER_NORMAL_CALIBRATION.md',

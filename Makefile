@@ -29,6 +29,7 @@ test-control-center:
 	$(PYTHON) -B tests/test_control_center_first_run.py
 	$(PYTHON) -B tests/test_control_center_release_download.py
 	$(PYTHON) -B tests/test_control_center_public_packages.py
+	$(PYTHON) -B tests/test_compact_catalog.py
 	$(PYTHON) -B tests/test_control_center_signed_updates.py
 	$(PYTHON) -B tests/test_release_key_backup.py
 	$(PYTHON) -B tests/test_control_center_helper_migration.py

@@ -2,15 +2,16 @@
 
 [English overview](../README.md#setup) · [Deutsch](../README.de.md#einrichtung) · [Updates](COMPACT_UPDATES.md)
 
-The local alpha17 build and the alpha18 source preview pair the compact app
+The local alpha17 build and the alpha18 candidate pair the compact app
 with `gamesir-native-dkms 0.1.0.alpha3-25` on x86-64 CachyOS and Garuda Linux. The published alpha2 AppImage and the public catalog are
 unchanged. Kernel drivers can cause freezes, boot failures and data loss.
 Use a disposable test system with a recovery path.
 
 ## Bedienung
 
-**Versionshinweis** · Der Quellstand alpha18 vergleicht nur den mitgelieferten
-Treiber mit der installierten Version. In alpha17 kann die Online-Prüfung
+**Versionshinweis** · Alpha18 prüft den neuen Katalog nur nach einem Klick
+auf **Updates prüfen**. Solange der signierte Katalog fehlt, bleibt der
+lokale Versionsvergleich verfügbar. In alpha17 kann die Online-Prüfung
 noch am alten Katalog scheitern. Die veröffentlichte alpha2 hat eine andere
 Oberfläche. Für den öffentlichen Treiber `-20.1` zeigt die Vorschau nach
 erfolgreicher Prüfung **Reparieren** an. Prüfe den Plan vor der Bestätigung.
@@ -132,9 +133,10 @@ is never retried. The same receiver and instance checks apply in both paths.
 
 SHA-256 pins check consistency with the local build. They do not authenticate
 the publisher. This profile uses no new GameSir signatures or private keys.
-Alpha17 reads the legacy signed catalog on explicit request. The alpha18
-source preview bundles only the new public update policy and compares the
-local versions offline. Neither installer selects packages from a feed.
+Alpha17 reads the legacy signed catalog on explicit request. Alpha18 has
+a separate public key. An explicit check reads compact metadata and falls
+back to a local comparison if verification fails. Neither installer selects
+packages from a feed.
 See [compact updates](COMPACT_UPDATES.md) for the transition.
 
 The desktop and authorized worker compare a plan covering session, boot,
@@ -200,7 +202,8 @@ its own.
 
 ## Offline build
 
-Use a full Git checkout that includes `e842b46`, the 196 driver build inputs
+See [rebuild instructions](COMPACT_REBUILD.md) for a Git-free reconstruction
+from the companion source archive. For a build from Git, use a checkout with `e842b46`, the 196 driver build inputs
 preserved on the public baseline. Their source archive at `SOURCE_DATE_EPOCH=1797873600`
 has SHA-256 `a643ff7539e8ffdd7320adf3bdd26bd55ee0572c60693605b54daa3ebefc9044`.
 The GitHub-generated source ZIP alone lacks this history.
@@ -224,10 +227,11 @@ A changed build must be reviewed before updating any pin.
    Extract them separately. Run `scripts/prepare_control_center_distribution.py`
    with `--previous` pointing to the extracted alpha2 AppDir, `--sources` to
    the source kit, `--lock` to its distribution lock, `--current` to the new
-   overlay AppDir and `--dest` to a new directory. This retains the verified
+   overlay AppDir, `--desktop-sources` to the matching kit’s `project` directory
+   and `--dest` to a new directory. This retains the verified
    generic x86-64 libraries and notices even on a CPU-optimized build host.
 4. Use `scripts/package_control_center.py image` on the prepared AppDir with
-   the original alpha2 runtime container, its full SHA-256, epoch 1797875400
+   the original alpha2 runtime container, its full SHA-256, epoch 1797877500
    and a trusted local mksquashfs. Check the output manifest and the image
    against the new source lock. The optional `desktop --extract-and-run`
    subcommand stages a launcher without registering it on a live desktop.

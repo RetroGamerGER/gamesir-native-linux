@@ -223,14 +223,15 @@ Item {
                     visible: tools.tool === "updates" && text !== ""
                     color: "#f0f3f5"
                     text: ({
-                        current: screen.t("Kein neuerer Treiber verfügbar.", "No newer driver available."),
-                        published: screen.t("Ein neuerer Treiber wurde veröffentlicht. Verwende ein passendes AppImage.", "A newer driver has been published. Use a matching AppImage."),
+                        current: screen.t("App und Treiber sind aktuell.", "The app and driver are up to date."),
+                        published: screen.t("Eine neuere AppImage ist auf GitHub verfügbar.", "A newer AppImage is available on GitHub."),
                         bundled: screen.t("Eine neuere Version liegt im AppImage. Wähle Reparieren, um sie zu installieren.", "The AppImage contains a newer version. Choose Repair to install it.")
                     })[screen.v.updateStatus] || ""
                 }
                 LabelLine {
                     visible: tools.tool === "updates"
-                    text: screen.t("Installierter Treiber", "Installed driver") + "    " + screen.v.installed + "\n"
+                    text: "AppImage    " + screen.v.appVersion + "\n"
+                        + screen.t("Installierter Treiber", "Installed driver") + "    " + screen.v.installed + "\n"
                         + screen.t("Im AppImage", "In the AppImage") + "    " + screen.v.bundled
                 }
                 LabelLine {
@@ -239,8 +240,9 @@ Item {
                     color: screen.v.result === "error" ? "#efc98b" : "#7ce1c3"
                     text: screen.v.running ? screen.t("Versionen vergleichen …", "Comparing versions …")
                         : screen.v.result === "offline" ? screen.t("Diese Vorschau vergleicht nur den mitgelieferten Treiber. Die Online-Prüfung ist noch nicht aktiv.", "This preview only compares the bundled driver. Online checks are not enabled yet.")
-                        : screen.v.result === "error" ? screen.t("Kein gültiger, aktueller Katalog erreichbar. Es wurde nichts geändert.", "No current verified catalog available. No changes were made.")
-                        : screen.t("Auf GitHub veröffentlicht", "Published on GitHub") + "    " + screen.v.result
+                        : screen.v.result === "error" ? screen.t("Kein gültiger Update-Katalog verfügbar. Nur die lokalen Versionen wurden verglichen.", "No verified update catalog available. Only local versions were compared.")
+                        : screen.t("Auf GitHub", "On GitHub") + "    " + screen.v.remoteApp
+                            + screen.t("  ·  Treiber ", "  ·  Driver ") + screen.v.result
                 }
             }
         }

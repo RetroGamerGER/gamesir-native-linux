@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Offline compact metadata and draft checks. No signatures generated."""
+import base64
+import copy
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / 'tools/control_center'), str(ROOT / 'scripts')]
+from artifacts import BackendError
+import compact_catalog as feed
+from desktop_plan import REVIEW
+from package_wire import encode
+from release_download import COMPACT_URL, ReleaseDownloader
+import prepare_compact_catalog as prepare
+from test_control_center_release_download import Client, Reply
+
+ASSETS = ROOT / 'packaging/control-center'
+NOW = 1797878000
+
+
+def example():
+    names = feed.filenames(feed.APP_VERSION, REVIEW.version)
+    return dict(schema=1, repository=feed.REPOSITORY, channel='compact', revision=5,
+                tag=feed.TAG, source_commit='a' * 40, issued_at=NOW, expires_at=NOW + 3600,
+                app=dict(filename=names['app'], version=feed.APP_VERSION, size=10, sha256='1' * 64),
+                sources=dict(filename=names['sources'], size=20, sha256='2' * 64),
+                driver=dict(filename=names['driver'], version=REVIEW.version,
+                            size=REVIEW.size, sha256=REVIEW.digest))
+
+
+def invalid_envelope(payload):
+    return encode(dict(schema=1, algorithm='ed25519', key_id=feed.KEY_ID,
+                       payload=base64.b64encode(payload).decode(), signature='00' * 64))
+
+
+class CompactMetadata(unittest.TestCase):
+    def setUp(self):
+        self.item = example()
+        self.payload = encode(self.item)
+        self.raw = invalid_envelope(self.payload)
+
+    def check(self, data, **kwargs):
+        self.client = Client([Reply(data)])
+        return feed.check(ASSETS, lambda: False, downloader=ReleaseDownloader(self.client), now=NOW, **kwargs)
+
+    def test_local_draft_accepted_by_publisher_but_never_as_a_signed_feed(self):
+        self.assertEqual(feed.validate(self.payload, now=NOW), self.item)
+        with self.assertRaisesRegex(BackendError, 'invalid_release_envelope'):
+            self.check(self.payload)
+        self.assertEqual([url for url, _ in self.client.calls], [COMPACT_URL])
+        self.assertEqual(COMPACT_URL, 'https://raw.githubusercontent.com/RetroGamerGER/gamesir-native-linux/main/updates/compact.json')
+
+    def test_real_openssl_refuses_fabricated_signature(self):
+        with self.assertRaisesRegex(BackendError, 'release_signature_invalid'):
+            self.check(self.raw)
+
+    def test_legacy_feed_and_key_are_never_a_fallback(self):
+        with self.assertRaisesRegex(BackendError, 'release_key_untrusted'):
+            self.check((ROOT / 'updates/pre-alpha.json').read_bytes())
+        with self.assertRaisesRegex(BackendError, 'compact_policy_mismatch'):
+            feed.policy((ASSETS / 'release-signing-policy.json').read_bytes())
+
+    def test_strict_envelope_and_payload(self):
+        for raw in (b'', b'{}', b'{"a":1,"a":2}', b' ' + self.payload, self.payload + b'\n',
+                    self.payload.replace(b'"revision":5', b'"revision":5,"revision":5')):
+            with self.subTest(length=len(raw)), self.assertRaises(ValueError):
+                feed.validate(raw, now=NOW)
+        with self.assertRaisesRegex(BackendError, 'invalid_package_json'):
+            self.check(b'{"schema":1,"schema":1}')
+
+    def test_reject_expired_future_or_wrong_target(self):
+        for key, value in (('repository', 'foreign/repo'), ('channel', 'legacy'),
+                           ('issued_at', NOW + 301), ('expires_at', NOW),
+                           ('expires_at', NOW + 91 * 86400), ('source_commit', 'main'),
+                           ('schema', True), ('revision', 4), ('revision', True),
+                           ('tag', 'v0.1.0-pre-alpha.5'), ('extra', 'unexpected')):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                feed.validate(encode({**self.item, key: value}), now=NOW)
+        for now in (float('nan'), float('inf'), True):
+            with self.assertRaises(ValueError):
+                feed.validate(self.payload, now=now)
+
+    def test_reject_mixed_releases_or_unreviewed_urls(self):
+        for row, key, value in (('driver', 'sha256', '3' * 64), ('driver', 'version', '0.1.0.alpha3-24'),
+                                ('app', 'version', '0.1.0.alpha19'), ('app', 'filename', '../app'),
+                                ('sources', 'filename', 'https://example.invalid/sources'),
+                                ('driver', 'size', 1), ('sources', 'size', True),
+                                ('app', 'sha256', '0' * 63), ('app', 'url', 'https://example.invalid')):
+            item = copy.deepcopy(self.item)
+            item[row][key] = value
+            with self.subTest(row=row, key=key), self.assertRaises(ValueError):
+                feed.validate(encode(item), now=NOW)
+
+    def test_replay_changed_hash_and_same_revision_refused(self):
+        old = self.item
+        renewed = dict(old, revision=6, issued_at=NOW + 1, expires_at=NOW + 5000)
+        self.assertEqual(feed.validate(encode(renewed), now=NOW + 1, previous=old), renewed)
+        for before, current in ((renewed, old), (old, dict(renewed, revision=5)),
+                                (old, dict(renewed, app=dict(old['app'], sha256='4' * 64)))):
+            with self.assertRaisesRegex(BackendError, 'rollback'):
+                feed.validate(encode(current), now=NOW + 2, previous=before)
+
+    def test_only_authenticated_payloads_are_processed_and_previous_is_rechecked(self):
+        with patch('package_catalog.ed25519_verify') as verifier:
+            item, raw = self.check(self.raw, previous=self.raw)
+            self.assertEqual((item, raw), (self.item, self.raw))
+            self.assertEqual(verifier.call_count, 2)
+            before = dict(self.item, revision=6)
+            with self.assertRaisesRegex(BackendError, 'rollback'):
+                self.check(self.raw, previous=invalid_envelope(encode(before)))
+
+    def test_future_app_only_update_and_invalid_downgrade(self):
+        item = copy.deepcopy(self.item)
+        item.update(revision=6, tag='v0.1.0-pre-alpha.7')
+        item['app']['version'] = '0.1.0.alpha19'
+        names = feed.filenames(item['app']['version'], REVIEW.version)
+        for name in ('app', 'sources'):
+            item[name].update(filename=names[name], sha256='5' * 64)
+        self.assertEqual(feed.validate(encode(item), now=NOW, previous=self.item), item)
+        with self.assertRaisesRegex(BackendError, 'rollback'):
+            feed.validate(encode(dict(self.item, revision=7)), now=NOW, previous=item)
+
+    def test_new_client_accepts_its_old_cache_only_as_history(self):
+        with patch.object(feed, 'APP_VERSION', '0.1.0.alpha19'), patch.object(feed, 'TAG', 'v0.1.0-pre-alpha.7'):
+            self.assertEqual(feed.validate(self.payload, now=NOW + 4000, historical=True), self.item)
+            with self.assertRaisesRegex(BackendError, 'rollback'):
+                feed.validate(self.payload, now=NOW)
+
+    def test_fake_redirects_oversize_and_cancellation(self):
+        replies = [Reply(status=302, headers=[('Location', 'https://objects.githubusercontent.com/github-production-release-asset/a')]),
+                   Reply(b'x' * 16385), Reply(status=404)]
+        for reply in replies:
+            client = Client([reply])
+            with self.assertRaises(BackendError):
+                feed.check(ASSETS, lambda: False, downloader=ReleaseDownloader(client))
+            self.assertEqual(len(client.calls), 1)
+        client = Client([])
+        with self.assertRaisesRegex(BackendError, 'cancelled'):
+            feed.check(ASSETS, lambda: True, downloader=ReleaseDownloader(client))
+
+    def test_unsigned_generator_pins_files_and_rejects_replaced_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            for key in ('app', 'driver', 'sources'):
+                (directory / self.item[key]['filename']).write_bytes(key.encode())
+            with self.assertRaises(BackendError):
+                prepare.build(directory, 'f' * 40, NOW)
+            real_measure = prepare.measure
+            def measured(path):
+                return ({k: v for k, v in self.item['driver'].items() if k != 'version'}
+                        if path.name == self.item['driver']['filename'] else real_measure(path))
+            with patch.object(prepare, 'measure', measured):
+                draft = prepare.build(directory, 'f' * 40, NOW)
+                self.assertEqual(prepare.verify_files(directory, draft, now=NOW)['revision'], 5)
+                (directory / self.item['sources']['filename']).write_bytes(b'replaced')
+                with self.assertRaises(ValueError):
+                    prepare.verify_files(directory, draft, now=NOW)
+
+
+if __name__ == '__main__':
+    unittest.main()

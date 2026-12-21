@@ -99,7 +99,52 @@ def archive(destination, rows):
             raise ValueError('Source compression failed')
 
 
-def prepare(previous, sources, lock_file, current, destination):
+DESKTOP_SOURCES = {
+    'driver-25': '3350f9f2380c010e01824b99a3a5fa092890139cd11315ad3894a18bcfae3c60',
+    'companions': '1ae19f51f34af71889881a63e408faee84402aab19c223d3a303651cab7f9174',
+}
+
+
+def stage_desktop_sources(source, destination):
+    """Copy only individually reviewed package sources. Never sweep a build folder."""
+    if source is None:
+        raise ValueError('Desktop releases require separate matching package sources')
+    for folder, digest in DESKTOP_SOURCES.items():
+        source_dir, target = source / folder, destination / folder
+        manifest = audit.regular(source_dir, 'SHA256SUMS')
+        if audit.digest(manifest) != digest:
+            raise ValueError('Unreviewed desktop source manifest')
+        reviewed = {'SHA256SUMS': digest}
+        for line in manifest.read_text().splitlines():
+            sha, name = line.split('  ', 1)
+            reviewed[audit.relative(name.removeprefix('./'))] = sha
+        audit.hashes(source_dir, reviewed)
+        for name in reviewed:
+            (target / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(audit.regular(source_dir, name), target / name)
+        audit.hashes(target, reviewed)
+
+
+def project_inputs(root):
+    """Allow a rebuild from the exported tree, without Git or a directory sweep."""
+    manifest = audit.regular(root, 'SHA256SUMS')
+    rows = {'SHA256SUMS': manifest}
+    for line in manifest.read_text().splitlines():
+        digest, name = line.split('  ', 1)
+        path = audit.regular(root, name)
+        if name in rows or audit.digest(path) != digest:
+            raise ValueError('Inconsistent project source manifest')
+        rows[name] = path
+    if len(rows) == 1:
+        raise ValueError('Empty project input list')
+    if (root / '.git').exists():
+        tracked = subprocess.check_output(['git', 'ls-files', '-z'], cwd=root).decode().split('\0')
+        if set(rows) != set(filter(None, tracked)):
+            raise ValueError('Staged files differ from the source manifest')
+    return list(rows.items())
+
+
+def prepare(previous, sources, lock_file, current, destination, *, desktop_sources=None):
     old = json.loads(lock_file.read_text())
     audit.verify(previous, sources, old)
     destination = safe_output(destination)
@@ -115,21 +160,25 @@ def prepare(previous, sources, lock_file, current, destination):
     archive(project / 'frozen-app-sources.tar.zst', [
         (p.relative_to(app / APP).as_posix(), p) for p in (app / APP).rglob('*')
         if p.is_file() and p.suffix not in ('.so', '.pyc', '.pyo')])
-    names = subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().split('\0')
-    archive(project / 'build-and-project-sources.tar.zst',
-            [(n, ROOT / n) for n in names if n and n != 'SHA256SUMS'])
+    archive(project / 'build-and-project-sources.tar.zst', project_inputs(ROOT))
     components = copy.deepcopy(old['components'])
     components['project']['version'] = meta['version']
     source_name = 'GameSir-Control-Center-PRE-ALPHA-' + meta['version'] + '-Corresponding-Sources.tar.zst'
     desktop = (meta.get('package_binding') or {}).get('mode') == 'desktop'
+    if desktop:
+        stage_desktop_sources(desktop_sources, project)
+        shutil.copyfile(ROOT / 'docs/COMPACT_REBUILD.md', project / 'COMPACT_REBUILD.md')
+        readme = kit / 'REBUILD.md'
+        text = readme.read_text().replace('project/review-tools/scripts/', 'project/review-tools/')
+        readme.write_text(text + '\nFor the compact desktop build start with project/COMPACT_REBUILD.md.\n')
     platforms = 'CachyOS and Garuda desktops' if desktop else 'Garuda'
     notices = ('# Third-party notices and corresponding sources\n\n'
         'Project-owned sources: GPL-2.0-only; existing UAPI exception retained.\n'
         'Third-party files retain their original licenses and runtime exceptions.\n'
         'Full notices: usr/share/licenses/control-center-distribution/.\n'
-        'All dependency bytes and matching sources use the unchanged reviewed alpha1 baseline.\n'
+        'The graphical runtime and its sources retain the reviewed dependency baseline.\n'
         'Companion source asset: ' + source_name + '\n\n'
-        + platforms + ' x86_64. This build requires host glibc 2.44 or newer. Gamescope is unsupported.\n')
+        + platforms + ' x86_64. This build requires host glibc 2.44 or newer. Run setup outside Gamescope.\n')
     (app / DOC / 'THIRD_PARTY_NOTICES.md').write_text(notices)
     save(app / DOC / 'COMPONENTS.json', components)
     save(kit / 'COMPONENTS.json', components)
@@ -154,10 +203,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('previous', 'sources', 'lock', 'current', 'dest'):
         parser.add_argument('--' + name, required=True, type=Path)
+    parser.add_argument('--desktop-sources', type=Path, help='reviewed driver-25 and companions directories')
     args = parser.parse_args()
     if real_effective_uid() == 0:
         parser.error('Use the ordinary user; this tool never installs or publishes')
-    app, kit, lock = prepare(args.previous, args.sources, args.lock, args.current, args.dest)
+    app, kit, lock = prepare(args.previous, args.sources, args.lock, args.current, args.dest, desktop_sources=args.desktop_sources)
     print(json.dumps({'version': lock['components']['project']['version'],
                       'appdir_files': len(lock['appdir_files']),
                       'source_files': len(lock['source_files']),

@@ -160,8 +160,8 @@ class SignedRelease:
     expired: bool = False
 
 
-def verified_catalog_payload(data, policy):
-    """Authenticate the envelope and its signed header using the local key policy."""
+def verified_envelope(data, policy):
+    """Authenticate the exact payload bytes before parsing either catalog format."""
     from artifacts import HEX
     policy = parse_policy(policy)
     if type(data) is not bytes or not 0 < len(data) <= CATALOG_LIMIT:
@@ -183,6 +183,12 @@ def verified_catalog_payload(data, policy):
     except ValueError:
         raise BackendError('invalid_release_envelope') from None
     ed25519_verify(bytes.fromhex(key['public_key']), payload, bytes.fromhex(envelope['signature']))
+    return payload
+
+
+def verified_catalog_payload(data, policy):
+    """Authenticate the legacy package catalog against the local policy."""
+    payload = verified_envelope(data, policy)
     value = decode(payload)
     if (type(value) is not dict or set(value) != {'schema', 'repository', 'protocol', 'revision',
             'issued_at', 'expires_at', 'packages', 'installed', 'assets'}
