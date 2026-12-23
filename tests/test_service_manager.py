@@ -2496,7 +2496,7 @@ class Adapter(unittest.TestCase):
         claim.parent.mkdir(parents=True)
         claim.write_text("")
         (claim.parent / "claim_105e").write_text("")
-        for name in ('acquire_100a', 'acquire_105e', 'acquire_109c', 'return_xpad_100a', 'return_xpad_105e'):
+        for name in ('acquire_100a', 'acquire_105e', 'acquire_109c', 'acquire_106b', 'return_xpad_100a', 'return_xpad_105e'):
             (claim.parent / name).write_text('')
         fallback = self.sysfs / 'bus/usb/drivers/xpad/bind'
         fallback.parent.mkdir(parents=True)

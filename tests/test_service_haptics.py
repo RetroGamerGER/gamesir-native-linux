@@ -200,6 +200,37 @@ class BackendContract(unittest.TestCase):
                                  (1, motor, amplitude, duration, int(cancel), 0, 0, 0))
             closed.assert_called_once_with(123)
 
+    def test_all_native_family_members_route_four_channels_and_exclude_calibration(self):
+        for pid in ('109c', '105e', '106b', '100a', '0575', '106c'):
+            with self.subTest(pid=pid):
+                d = service.Device('4-3', 'generation', 'parent', pid, 4, 9, 'gs_native')
+                host = service.Host("never", "never")
+                busy = Mock(return_value=False)
+                manager = SimpleNamespace(inhibited=False, scan_error="", port_errors={},
+                    entries={d.port: service.Entry(d, "active")}, observed={d.port: d},
+                    host=host, tmr=SimpleNamespace(busy=busy))
+                backend = service.HapticBackend(manager)
+                commands = [(i, 40, 100, False) for i in range(4)]
+                with (patch.object(host, "guard"), patch.object(service.os, "open", return_value=123) as opened,
+                      patch.object(service.os, "fstat", return_value=SimpleNamespace(st_mode=stat.S_IFCHR)),
+                      patch.object(service.os, "close"), patch.object(service.fcntl, "ioctl") as ioctl):
+                    if pid in ('100a', '0575', '106c'):
+                        self.assertFalse(backend.devices())
+                        with self.assertRaises(service.Unsafe):
+                            host.haptics(d, commands)
+                        opened.assert_not_called()
+                        continue
+                    identity, = backend.devices()
+                    busy.return_value = True
+                    with self.assertRaises(api.Busy):
+                        backend.apply(identity, commands)
+                    opened.assert_not_called()
+                    busy.return_value = False
+                    backend.apply(identity, commands)
+                    self.assertEqual([struct.unpack('=8I', call.args[2])[1] for call in ioctl.call_args_list],
+                                     [0, 1, 2, 3])
+                    self.assertEqual(ioctl.call_count, 4)
+
     def test_invalid_internal_command_rejected_before_any_open(self):
         host = service.Host("never", "never")
         with patch.object(service.os, "open") as opened:

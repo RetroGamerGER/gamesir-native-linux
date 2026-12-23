@@ -286,12 +286,9 @@ static int gsn_send(struct gsn_device *g, const u8 *packet, int len, bool stop)
 	allowed = g->rt.output_enabled && gs_pid_native(g->rt.pid) &&
 		(stop || (!g->stopping && g->rt.state == GS_RUNNING && g->rt.session_active &&
 			  READ_ONCE(g->intf->condition) == USB_INTERFACE_BOUND));
-	if (!packet || stop || packet[0] == 0x09)
-		allowed = allowed && gs_pid_motors(g->rt.pid);
 	if (packet && len == 64 && packet[0] == 0x0f && packet[4] == 0xfe) {
 		gs_tmr_check(&g->tmr, ktime_get_ns());
-		allowed = allowed && gs_pid_tmr(g->rt.pid) && experimental_tmr &&
-			g->tmr.held && !g->tmr.error;
+		allowed = allowed && experimental_tmr && g->tmr.held && !g->tmr.error;
 	}
 	ret = 0;
 	if (allowed && !packet &&
@@ -754,7 +751,7 @@ static void gsn_rx(struct urb *urb)
 	kind = gs_decode(g->rx_buf, urb->actual_length, &frame);
 	spin_lock_irqsave(&g->lock, flags);
 	accepts = gs_runtime_accepts(&g->rt, kind);
-	if (accepts && experimental_tmr && gs_pid_tmr(g->rt.pid))
+	if (accepts && experimental_tmr && gs_pid_native(g->rt.pid))
 		gs_tmr_receive(&g->tmr, g->rx_buf, urb->actual_length, ktime_get_ns());
 	if (!accepts)
 		g->rejected_packets++;
@@ -1057,7 +1054,7 @@ static int gsn_start(struct gsn_device *g)
 	spin_unlock_irqrestore(&g->lock, flags);
 	if (ret)
 		return ret;
-	g->output_used = gs_pid_motors(g->rt.pid);
+	g->output_used = true;
 	g->stop_sent = false;
 	/* Explicit START only. No initialization from probe, open, or hotplug. */
 	for (i = 0; i < 3; i++) {
@@ -1804,8 +1801,7 @@ static int gsn_boot_adopt(struct gsn_device *g)
 		now = gsn_now_us();
 		remaining = h.next_heartbeat_us > now ? h.next_heartbeat_us - now : 0;
 		g->next_heartbeat = jiffies + usecs_to_jiffies(remaining);
-		/* Only motor-capable runtimes can owe a final zero packet. */
-		g->output_used = gs_pid_motors(g->rt.pid);
+		g->output_used = true;
 		g->stop_sent = false;
 		g->boot_handoff = true;
 	} else {
@@ -2445,11 +2441,10 @@ static int gsn_tmr_control(struct gsn_device *g, unsigned int cmd, void __user *
 	/* Even a disabled/failed TMR getter must close without ending gameplay. */
 	spin_lock_irqsave(&g->lock, flags);
 	g->tmr.handle = 1;
-	if (!experimental_tmr || !persistent_mode || !gs_pid_tmr(g->rt.pid))
+	if (!experimental_tmr || !persistent_mode || !gs_pid_native(g->rt.pid))
 		ret = -EOPNOTSUPP;
 	else if (g->stopping || g->rt.state != GS_RUNNING ||
-		 !g->rt.session_active || !g->rt.output_enabled ||
-		 !gs_pid_native(g->rt.pid))
+		 !g->rt.session_active || !g->rt.output_enabled)
 		ret = -ENODEV;
 	spin_unlock_irqrestore(&g->lock, flags);
 	if (ret)
@@ -2583,7 +2578,7 @@ static long gsn_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			ret = -EFAULT;
 		break;
 	case GSN_START_SESSION:
-		ret = gs_pid_motors(g->rt.pid) ? gsn_start(g) : -EOPNOTSUPP;
+		ret = gs_pid_native(g->rt.pid) ? gsn_start(g) : -EOPNOTSUPP;
 		break;
 	case GSN_PULSE:
 		if (copy_from_user(&pulse, user, sizeof(pulse))) {
@@ -2599,7 +2594,7 @@ static long gsn_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			gsn_stop(g, true);
 		break;
 	case GSN_STOP:
-		if (!gs_pid_motors(g->rt.pid)) {
+		if (!gs_pid_native(g->rt.pid)) {
 			ret = -EOPNOTSUPP;
 			break;
 		}
@@ -2696,7 +2691,7 @@ static int gsn_input_register(struct gsn_device *g)
 	input_set_abs_params(g->input, ABS_RZ, 0, 1023, 0, 0);
 	input_set_abs_params(g->input, ABS_HAT0X, -1, 1, 0, 0);
 	input_set_abs_params(g->input, ABS_HAT0Y, -1, 1, 0, 0);
-	if (persistent_mode && gs_pid_motors(g->rt.pid)) {
+	if (persistent_mode && gs_pid_native(g->rt.pid)) {
 		input_set_capability(g->input, EV_FF, FF_RUMBLE);
 		ret = input_ff_create_memless(g->input, NULL, gsn_play_effect);
 		if (ret)

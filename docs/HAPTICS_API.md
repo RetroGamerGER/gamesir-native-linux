@@ -6,16 +6,20 @@ enthält jetzt einen lokalen Haptik-Broker; Spiele sprechen mit diesem Broker
 für Impulse-Trigger noch eine vermeintlich vorhandene SDL-Trigger-Unterstützung.
 Ein Spiel oder Adapter muss diese API ausdrücklich integrieren.
 
-Implementiert und offline getestet: vier unabhängige Amplituden, vom Programm
-bestimmte endliche Dauer, einzelne Kanalstopps, Verbindungsbesitz, Wiederverbindungs-
-schutz und begrenzte Hardwarebefehle. Einzelne Hardware-/Spieleabnahmen
-behalten ihren jeweiligen begrenzten Umfang. Eine getrennte projektinterne Forza-/Xodus-
-SDL2-Bridge meldet inzwischen fühlbare LT-/RT-Spieleffekte über diesen Broker.
-Ihre abgesicherte [Integration](TRIGGER_BRIDGE.md) hat inzwischen einen
-begrenzten Forza-/Xodus-Lauf mit beiden fühlbaren Triggern, Pausen/Neustart,
-erhaltenen Eingaben/Griff-Rumble und ruhigem regulärem Spielende bestanden.
-Steam/Proton, Reconnect und Suspend sind dadurch nicht belegt. Die früheren
-manuellen Viermotor-Nachweise belegen die zugrunde liegenden USB-Pakete.
+## Kompatible Geräte
+
+Der Broker kann aktive native G7-Pro-Controller mit den USB-Kennungen
+`3537:109c` (Standard), `3537:105e` (ZZZ) und `3537:106b` (Dragon’s Dogma 2)
+über dieselben vier Motorkanäle ansprechen. Voraussetzung ist ein Treiber,
+der das jeweilige Modell für Haptik freigibt. Die App verwendet den Broker
+direkt für ihren Vibrationstest. Die optionale [Trigger-Bridge](TRIGGER_BRIDGE.md)
+leitet ausdrückliche Triggerbefehle unterstützter Spiele weiter.
+
+Die Offline-Tests prüfen die Zuordnung und Begrenzung der vier Kanäle.
+Fühlbare Trigger im Spiel wurden bisher für das Standardmodell mit der
+älteren Bridge `0.1.0.alpha1-2` in Forza über Xodus bestätigt. Für die ZZZ-
+und Dragon’s-Dogma-2-Edition steht die praktische Abnahme noch aus.
+Ein angenommener Motorauftrag allein belegt keine mechanische Bewegung.
 
 ## Zugriff
 
@@ -25,9 +29,10 @@ manuellen Viermotor-Nachweise belegen die zugrunde liegenden USB-Pakete.
 - Die dedizierte Gruppe erlaubt ausschließlich diese lokale Motor-API. Sie gibt
   weder USB-/Input-Gerätezugriff noch Root- oder Manager-Steuerungsrechte.
 - Die eigene Root-Steuerung `gamesir-native release/resume` bleibt getrennt.
-- Die Paketierung legt die Gruppe an. Ein Benutzer muss bei der später ausdrücklich
-  freigegebenen Installation einmal gezielt hinzugefügt werden und neu anmelden.
-  Während der Offline-Entwicklung wurde keine Gruppe oder Mitgliedschaft verändert.
+- Die App richtet die Mitgliedschaft für das lokale Konto bei Installation,
+  Update und Reparatur bei Bedarf mit ein. Eine reine Paketinstallation legt
+  nur die Gruppe an. Laufende Programme übernehmen neue Gruppenrechte erst
+  nach einem Start aus einer entsprechend aktualisierten Sitzung.
 - Fehlt die Gruppe oder ist der Socketpfad unsicher, meldet der Manager
   `haptics_unavailable`; der normale Gamepad-Dienst kann weiterlaufen.
 
@@ -136,7 +141,10 @@ from gamesir_haptics import Client, LEFT_TRIGGER, RIGHT_TRIGGER
 
 with Client() as haptics:
     devices = haptics.devices()
-    instance = devices[0]["instance"]  # Anwendung soll die Auswahl sichtbar anbieten.
+    if len(devices) != 1:
+        raise RuntimeError("Bitte genau einen aktiven Controller auswählen.")
+    device, = devices
+    instance = device["instance"]
     haptics.set_motor(instance, LEFT_TRIGGER, 75, 5000)
     haptics.set_motor(instance, RIGHT_TRIGGER, 40, 60000)
     # Die normale Ereignisschleife des Spiels läuft hier weiter.

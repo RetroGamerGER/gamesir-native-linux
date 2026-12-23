@@ -9,6 +9,8 @@ import os
 import stat
 import struct
 
+from g7_family import NATIVE_PRODUCTS
+
 REQUEST = struct.Struct('=IIQQQQII')
 STATUS = struct.Struct('=IIIIiIQQQQQQQ64s')
 GET = (2 << 30) | (STATUS.size << 16) | (ord('G') << 8) | 0x7b
@@ -23,7 +25,7 @@ def decode_status(data):
             'host_monotonic_ns', 'lease_deadline_ns', 'report')
     value = dict(zip(keys, fields))
     if (value.pop('abi') != 1 or value.pop('reserved') or value['flags'] & ~7
-            or value['phase'] > 5 or value['pid'] not in (0x109c, 0x105e)
+            or value['phase'] > 5 or value['pid'] not in NATIVE_PRODUCTS
             or not value['port_token'] or not value['instance_token']):
         raise ValueError('Invalid native TMR status')
     # The frame remains byte-for-byte separate from its metadata.

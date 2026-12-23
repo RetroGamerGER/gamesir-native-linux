@@ -180,7 +180,7 @@ class PackageTests(unittest.TestCase):
             self.assertEqual((base / 'scripts/kernel_toolchain.py').read_bytes(),
                              (ROOT / 'scripts/kernel_toolchain.py').read_bytes())
             for module in ('haptics_broker.py','gamesir_haptics.py','gamesir_mapping.py',
-                           'tmr_maintenance.py', 'tmr_native.py'):
+                           'g7_family.py', 'tmr_maintenance.py', 'tmr_native.py'):
                 self.assertTrue((staged / 'usr/lib/gamesir-native' / module).is_file())
             rule = staged / 'usr/lib/udev/rules.d/70-gamesir-native-sensors.rules'
             self.assertEqual(rule.read_bytes(), (ROOT / 'packaging/udev/70-gamesir-native-sensors.rules').read_bytes())

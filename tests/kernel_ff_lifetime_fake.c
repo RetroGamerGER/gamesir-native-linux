@@ -229,7 +229,8 @@ int main(int argc, char **argv)
 	fail_input_register = !strcmp(name, "input-register-failure");
 	struct usb_device u = { .refs = 1 };
 	struct usb_interface intf = { .refs = 1 };
-	unsigned int pid = no_ff ? 0x100a : argc == 3 ? 0x105e : 0x109c;
+	unsigned int pid = no_ff ? 0x100a : argc == 3 ? strtoul(argv[2], NULL, 16) : 0x109c;
+	assert(no_ff || pid == 0x109c || pid == 0x105e || pid == 0x106b);
 	struct gsn_device *g = new_device(&u, &intf, pid);
 	int ret = gsn_input_register(g);
 	if (fail_input_alloc || fail_ff_create || fail_input_register) {

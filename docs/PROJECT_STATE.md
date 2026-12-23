@@ -1,3 +1,21 @@
+# Local alpha21 · G7 Pro family · Driver -28
+
+The three known native G7 Pro identities share input, motion, force feedback,
+four individual motor channels and guided stick calibration. These are
+`3537:109c` (standard), `3537:105e` (ZZZ) and `3537:106b` (Dragon’s Dogma 2).
+The app bundles calibration helper `0.1.0.alpha1-5`. It starts calibration
+only on explicit request. The optional trigger bridge is a separate package.
+Only an active, verified instance can receive output. A replacement device
+does not inherit a session. The stock `100a` endpoint cannot receive native
+motor or calibration commands. The separate ZZZ startup and return path,
+the stock transition checks and the scoped `106b` shutdown rules still apply.
+
+The [Windows image observation](G7_PRO_VARIANTS.md) concerns presentation.
+It does not establish hardware or firmware equivalence. The new `106b` paths
+have simulated coverage. Physical motor response, calibration and session
+return on this edition still need testing. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2)
+remains open. The public download and signed catalog still refer to alpha19.
+
 # Local alpha20 · Experimental Dragon’s Dogma 2 Edition · Driver -27
 
 This local build adds the G7 Pro Dragon’s Dogma 2 Edition 2.4 GHz receiver
@@ -15,7 +33,7 @@ service and compact interface. It keeps existing USB packets and timings.
   bootstrap. Live inputs, battery and experimental motion share the same
   instance checks. Motion scaling is uncalibrated. Steam mappings include
   L4/R4/L5/R5, M (708) and Share (167). The original tester observed these
-  buttons independently. This build disables force feedback, motor tests
+  buttons independently. That earlier build disabled force feedback, motor tests
   and TMR calibration for `106b`. Wired and Bluetooth modes remain unverified.
 - During power-off and reboot, the service checks the actual system job,
   PID, port and instance tokens and a clean END. It retains the ownership

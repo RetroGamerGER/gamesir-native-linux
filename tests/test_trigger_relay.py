@@ -41,7 +41,7 @@ class Metadata:
         (self.sys / "class/input").mkdir(parents=True)
         self.nodes = {}
 
-    def add(self, port="3-2.1", address=9, event="event13", instance=INSTANCE):
+    def add(self, port="3-2.1", address=9, event="event13", instance=INSTANCE, product="109c"):
         usb = self.sys / "devices" / port
         interface = usb / (port + ":1.0")
         input_path = interface / "input/input7"
@@ -49,12 +49,12 @@ class Metadata:
         driver = self.sys / "bus/usb/drivers/gs_native"
         driver.mkdir(parents=True, exist_ok=True)
         (interface / "driver").symlink_to(driver)
-        for name, value in {"idVendor": "3537", "idProduct": "109c", "busnum": port.split("-")[0], "devnum": str(address)}.items():
+        for name, value in {"idVendor": "3537", "idProduct": product, "busnum": port.split("-")[0], "devnum": str(address)}.items():
             (usb / name).write_text(value + "\n")
         (input_path / "name").write_text("GameSir G7 Pro\n")
         (input_path / "id").mkdir()
         (input_path / "id/vendor").write_text("3537\n")
-        (input_path / "id/product").write_text("109c\n")
+        (input_path / "id/product").write_text(product + "\n")
         entry = self.sys / "class/input" / event
         entry.mkdir()
         (entry / "device").symlink_to(input_path)
@@ -154,8 +154,36 @@ class IdentityTests(FixtureCase):
         self.assertEqual(devices.Target.from_dict(self.target.to_dict()), self.target)
         self.metadata.verify(self.target, self.entries)
 
+    def test_exact_native_product_required_across_broker_metadata_and_manifest(self):
+        usb = Path(self.target.sysfs_usb) / "idProduct"
+        pad = Path(self.target.sysfs_input) / "id/product"
+        for product in ("109c", "105e", "106b"):
+            with self.subTest(product=product):
+                usb.write_text(product)
+                pad.write_text(product)
+                target = replace(self.target, product=int(product, 16))
+                self.assertEqual(self.metadata.discover(self.entries), [target])
+                self.assertEqual(devices.Target.from_dict(target.to_dict()), target)
+                self.metadata.verify(target, self.entries)
+                replacement = "109c" if product != "109c" else "106b"
+                usb.write_text(replacement)
+                self.assertEqual(self.metadata.discover(self.entries), [])
+                pad.write_text(replacement)
+                with self.assertRaises(devices.IdentityError):
+                    self.metadata.verify(target, self.entries)
+
+    def test_xpad_other_products_and_wrong_bus_are_never_candidates(self):
+        for product in ("100a", "106a", "109d", "0106b", "0x105e"):
+            with self.subTest(product=product):
+                (Path(self.target.sysfs_usb) / "idProduct").write_text(product)
+                (Path(self.target.sysfs_input) / "id/product").write_text(product)
+                self.assertEqual(self.metadata.discover(self.entries), [])
+        for change in (dict(product=0x100a), dict(product=0x106a), dict(bus=8)):
+            with self.subTest(change=change), self.assertRaises(devices.IdentityError):
+                devices.Target.from_dict({**self.target.to_dict(), **change})
+
     def test_second_device_is_not_selected_by_order(self):
-        self.entries.append(self.metadata.add("8-5", 22, "event19", "b" * 64))
+        self.entries.append(self.metadata.add("8-5", 22, "event19", "b" * 64, product="106b"))
         candidates = self.metadata.discover(self.entries)
         self.assertEqual(len(candidates), 2)
         self.assertEqual({item.instance for item in candidates}, {INSTANCE, "b" * 64})

@@ -21,7 +21,7 @@ import time
 HERE = Path(__file__).resolve().parent
 if not __package__:
     sys.path.insert(0, str(HERE.parent))
-from trigger_bridge.devices import discover, verify
+from trigger_bridge.devices import NATIVE_PRODUCTS, discover, verify
 
 ADAPTERS = ("nexus-sdl2", "steam-proton-sdl2")
 PROFILES = {"neutral": 1, "forza-horizon-6": 3}
@@ -34,6 +34,7 @@ def plan(adapter="nexus-sdl2", profile="neutral"):
                 lt_gain=1, rt_gain=PROFILES[profile], requires_root=False,
                 changes_launcher_configuration=False, opens_usb=False,
                 kernel_changes=False, target_policy="exactly one verified native evdev instance",
+                native_usb_ids=[f"3537:{pid:04x}" for pid in NATIVE_PRODUCTS],
                 activation="explicit per-launch only; no global LD_PRELOAD",
                 permission="existing gamesir-native-haptics group; no automatic escalation",
                 live_adapter_enabled=adapter == "nexus-sdl2",
@@ -87,6 +88,7 @@ def game_environment(environ, target, socket_path, session, hook):
                 GSN_TRIGGER_SESSION=session, GSN_TRIGGER_SOURCE=target.source_path,
                 GSN_TRIGGER_USB_BUS=str(target.bus),
                 GSN_TRIGGER_USB_ADDRESS=str(target.address),
+                GSN_TRIGGER_USB_PRODUCT=f"{target.product:04x}",
                 SDL_HIDAPI_LIBUSB="0", LD_PRELOAD=str(hook))
 
 

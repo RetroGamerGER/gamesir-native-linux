@@ -33,7 +33,7 @@ class Standalone(unittest.TestCase):
         return native
 
     def test_free_standard_and_direct_models_boot_without_xpad(self):
-        for pid in ('100a', '105e', '109c'):
+        for pid in ('100a', '105e', '109c', '106b'):
             with self.subTest(pid=pid):
                 native = self.boot(pid)
                 self.assertEqual(self.host.devices[native.port].driver, 'gs_native')
@@ -101,7 +101,7 @@ class Standalone(unittest.TestCase):
         self.assertTrue(all(port in ('1-2', '5-3.2', '9-2') for _, port in self.host.calls))
 
     def test_verified_free_start_restores_active_lease_after_manager_restart(self):
-        for pid in ('100a', '105e', '109c'):
+        for pid in ('100a', '105e', '109c', '106b'):
             with self.subTest(pid=pid):
                 native = self.boot(pid)
                 before = list(self.host.calls)
@@ -128,7 +128,7 @@ class Standalone(unittest.TestCase):
             self.assertTrue(saved['leases'][d.port]['cleanup_attempted'])
 
     def test_unconfirmed_native_binding_after_write_failure_is_never_unbound(self):
-        for pid in ('100a', '105e', '109c'):
+        for pid in ('100a', '105e', '109c', '106b'):
             with self.subTest(pid=pid):
                 d = self.setup(pid)
                 def failed_claim(old):
@@ -152,7 +152,7 @@ class Standalone(unittest.TestCase):
             claim.assert_called_once()
 
     def test_crash_between_intent_and_confirmation_grants_no_native_cleanup(self):
-        for pid in ('100a', '105e', '109c'):
+        for pid in ('100a', '105e', '109c', '106b'):
             with self.subTest(pid=pid):
                 d = self.setup(pid)
                 self.manager.remember(service.Entry(d, 'waiting_input', origin_pid=pid))
@@ -407,7 +407,7 @@ class HostAdapter(unittest.TestCase):
         self.assertEqual(attr.read_text(), self.host.claim_request(original))
 
     def test_xpad_autoprobe_before_first_check_is_valid_for_every_start_pid(self):
-        for pid in ('100a', '105e', '109c'):
+        for pid in ('100a', '105e', '109c', '106b'):
             with self.subTest(pid=pid):
                 # Each iteration uses a fresh synthetic host, never real sysfs.
                 self.setUp()
@@ -567,9 +567,9 @@ class HostAdapter(unittest.TestCase):
         self.assertEqual(fake.calls, [])
 
     def test_unbound_start_has_no_xpad_directory_or_userspace_unbind(self):
-        for pid in ('100a', '105e', '109c'):
+        for pid in ('100a', '105e', '109c', '106b'):
             with self.subTest(pid=pid):
-                port = {'100a': '6-2.3', '105e': '6-4', '109c': '6-5'}[pid]
+                port = {'100a': '6-2.3', '105e': '6-4', '109c': '6-5', '106b': '6-6'}[pid]
                 path = self.fixture.fixture(port=port, pid=pid)
                 (path / f'{port}:1.0/driver').unlink()
                 fallback = self.sysfs / 'bus/usb/drivers/xpad'
@@ -584,7 +584,7 @@ class HostAdapter(unittest.TestCase):
                     process.assert_not_called()
                 attr = self.sysfs / 'bus/usb/drivers/gs_native'
                 self.assertEqual((attr / f'acquire_{pid}').read_text(), self.host.claim_request(d))
-                self.assertEqual((attr / f'claim_{pid}').read_text() if pid != '109c' else '', '')
+                self.assertEqual((attr / f'claim_{pid}').read_text() if pid not in service.RECEIVER_PIDS else '', '')
                 self.assertFalse(fallback.exists())
 
     def test_missing_acquire_contract_preserves_both_initial_owner_states(self):

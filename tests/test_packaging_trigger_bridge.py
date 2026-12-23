@@ -93,6 +93,8 @@ class TriggerBridgePackage(unittest.TestCase):
 
     def test_recipe_separates_build_checks_and_staging_without_activation(self):
         text = (ROOT / 'packaging/trigger-bridge/PKGBUILD.in').read_text()
+        self.assertEqual(package.version(), '0.1.0.alpha2')
+        self.assertIn('pkgrel=1\n', text)
         self.assertIn("arch=('x86_64')", text)
         self.assertIn("license=('GPL-2.0-only')", text)
         self.assertIn("'gamesir-native-dkms>=0.1.0.alpha3'", text)
@@ -195,7 +197,7 @@ class TriggerBridgePackage(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 package.source_archive(tmp / 'archive', root)
             self.assertFalse((tmp / 'archive').exists())
-        version_file.write_text('0.1.0.alpha1\n')
+        version_file.write_text(package.version() + '\n')
         for epoch in ('-1', 'invalid', str(0x100000000)):
             with patch.dict(os.environ, {'SOURCE_DATE_EPOCH': epoch}), self.assertRaises(ValueError):
                 package.source_archive(tmp / 'archive', root)

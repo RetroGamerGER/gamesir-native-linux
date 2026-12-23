@@ -21,21 +21,12 @@ static inline int gs_pid_transition_target(unsigned int pid)
 	return pid == 0x109c || pid == 0x106b;
 }
 
-/* 105e uses an experimental same-instance start. */
+/* G7 Pro family: common input, motor and opt-in TMR protocol. 105e
+ * starts on the same instance and never follows a 100a transition.
+ */
 static inline int gs_pid_native(unsigned int pid)
 {
 	return gs_pid_transition_target(pid) || pid == 0x105e;
-}
-
-/* Input compatibility alone does not authorize either kind of output. */
-static inline int gs_pid_motors(unsigned int pid)
-{
-	return pid == 0x109c || pid == 0x105e;
-}
-
-static inline int gs_pid_tmr(unsigned int pid)
-{
-	return pid == 0x109c || pid == 0x105e;
 }
 
 enum gs_kind { GS_UNKNOWN, GS_PAD_GIP, GS_PAD_XINPUT, GS_IMU, GS_GUIDE, GS_VENDOR };

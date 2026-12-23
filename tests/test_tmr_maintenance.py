@@ -61,13 +61,17 @@ class Backend:
 
 class ManagerTmr(unittest.TestCase):
     def setUp(self):
-        self.d = device(pid='109c', driver='gs_native')
+        self.family('109c')
+
+    def family(self, pid):
+        self.d = device(pid=pid, driver='gs_native')
         self.host = Fake([self.d])
         self.host.now = 1
         self.manager = service.Manager(self.host, lambda: self.host.now)
         self.manager.entries[self.d.port] = service.Entry(self.d, 'active', kernel_tokens=[11, 22])
         self.manager.observed = dict(self.host.devices)
         self.backend = Backend(self.host)
+        self.backend.status['pid'] = int(pid, 16)
         self.host.open_tmr = Mock(return_value=self.backend)
 
     def request(self, action, **fields):
@@ -118,6 +122,37 @@ class ManagerTmr(unittest.TestCase):
         self.assertFalse(self.manager.tmr.busy(self.d.port))
         self.assertEqual(self.manager.entries[self.d.port].phase, 'active')
         self.assertFalse(self.host.calls)
+
+    def test_family_calibration_requires_matching_instance_and_explicit_start(self):
+        for pid in ('109c', '105e', '106b'):
+            with self.subTest(pid=pid):
+                self.family(pid)
+                found = self.manager.command({'version': 1, 'tmr': 'list'})['targets']
+                self.assertEqual(found, [dict(port=self.d.port, pid=int(pid, 16),
+                                              port_token=11, instance_token=22)])
+                self.host.open_tmr.assert_not_called()
+                self.acquire()
+                self.assertEqual(self.backend.calls, ['acquire'])
+                self.request('Start')
+                self.backend.status['report'] = report(3, 3)
+                self.request('Finish')
+                self.request('release')
+                self.assertEqual(self.backend.calls, ['acquire', 'Start', 'Finish', 'release'])
+                self.assertFalse(self.manager.tmr.busy(self.d.port))
+
+    def test_family_rejects_stock_unknown_or_changed_edition(self):
+        for pid in ('100a', '0575', '106c'):
+            self.family(pid)
+            self.assertFalse(self.manager.command({'version': 1, 'tmr': 'list'})['targets'])
+            with self.assertRaises(service.Unsafe):
+                self.acquire()
+            self.host.open_tmr.assert_not_called()
+        self.family('106b')
+        self.acquire()
+        self.backend.status['pid'] = 0x109c
+        with self.assertRaises(service.Unsafe):
+            self.request('Start')
+        self.assertNotIn('Start', self.backend.calls)
 
     def test_start_ready_finish_release_exactly_once(self):
         self.acquire()
@@ -458,6 +493,8 @@ int main(void) {
         self.assertEqual((REQUEST.size, STATUS.size), (48, 144))
         self.assertEqual((GET, COMMAND), (0x8090477b, 0x4030477c))
         self.assertEqual(decode_status(self.packed())['report_number'], 5)
+        for pid in (0x109c, 0x105e, 0x106b):
+            self.assertEqual(decode_status(self.packed(pid=pid))['pid'], pid)
         for fields in ({'abi': 2}, {'reserved': 1}, {'flags': 8}, {'phase': 6},
                        {'pid': 0x100a}, {'instance_token': 0}):
             with self.assertRaises(ValueError): decode_status(self.packed(**fields))

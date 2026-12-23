@@ -19,6 +19,7 @@ prefix = ["start_call", "started", "help"]
 normal = prefix + ["info", "sample", "pulse", "stop"]
 cases = (
     ("normal", 0, normal + ["ended"], ""),
+    *((f"family-{pid}", 0, ["info"] + normal + ["ended"], "") for pid in ("109c", "105e", "106b")),
     ("deadline", 0, prefix + ["ended"], ""),
     ("limit-300", 0, ["info"] + prefix + ["ended"], ""),
     ("limit-301", 2, [], ""),
@@ -36,6 +37,8 @@ for case, status, expected_kinds, expected_error in cases:
     messages = [hw.parse_line(line) for line in result.stdout.splitlines()]
     kinds = [m["type"] for m in messages]
     assert kinds == expected_kinds, (case, kinds)
+    if case.startswith("family-"):
+        assert [m["pid"] for m in messages if m["type"] == "info"] == [int(case[7:], 16)] * 2
     if "sample" in kinds:
         assert next(m for m in messages if m["type"] == "sample")["gyro_raw"] == [-32768, 0, 32767]
     if expected_error:

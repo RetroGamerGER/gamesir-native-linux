@@ -28,12 +28,13 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 if (Path(__file__).resolve().parent.parent / 'sdl/input_pair_readiness.py').is_file():
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'sdl'))
+from g7_family import NATIVE_PIDS, RECEIVER_PIDS, START_PIDS
 from input_pair_readiness import Action, Binding, PublicationGate
 from input_readiness import ProcessedInputs, ReadinessError
 from tmr_maintenance import Maintenance, TmrError
 
 PORT = re.compile(r"[1-9][0-9]*-[1-9][0-9]*(?:\.[1-9][0-9]*)*")
-INFO = re.compile(r"pid=(100a|109c|106b|105e) state=(\d+) error=(-?\d+) OUT=([01]) session=([01])\b")
+INFO = re.compile(r"pid=(" + "|".join(sorted(START_PIDS)) + r") state=(\d+) error=(-?\d+) OUT=([01]) session=([01])\b")
 PAD = re.compile(r"\bpad=(\d+)\b")
 BOOT = re.compile(r"^bootstrap state=(\d+) error=(-?\d+) failed_stage=(\d+) pad=([01]) imu=([01]) handover=([01]) port_token=(\d+) instance_token=(\d+)$", re.M)
 RETURN_SECONDS = 30
@@ -65,14 +66,10 @@ def input_status(output, tokens):
             not value['flags'] & 4):
         raise Unsafe('Invalid exact-instance six-axis publication status')
     return value
-RECEIVER_PIDS = frozenset(("109c", "106b"))
-DIRECT_PIDS = RECEIVER_PIDS | {"105e"}
-START_PIDS = DIRECT_PIDS | {"100a"}
 FALLBACK_PIDS = frozenset(("100a", "105e"))
 # Discovery never adopts a foreign or unexplained existing native binding.
 # xpad is an optional previous owner, not a source of initialization or input.
 START_OWNERS = (None, "xpad")
-NATIVE_PIDS = DIRECT_PIDS
 STATUS_BUSY_EXIT = 4  # C client: only a getter's open(EBUSY), never an ioctl failure.
 DIAGNOSTIC_BYTES = 4096
 RECENT_FAILURES = 8
@@ -346,7 +343,7 @@ class Manager:
             entry.after_attest = record.get("after_attest", "failed")
             entry.deadline = record.get("deadline", 0)
             if (entry.origin_pid not in START_PIDS or
-                    (entry.origin_pid in DIRECT_PIDS and entry.device.pid != entry.origin_pid) or
+                    (entry.origin_pid in NATIVE_PIDS and entry.device.pid != entry.origin_pid) or
                     (entry.origin_pid == "100a" and entry.device.pid != "100a" and entry.device.pid not in RECEIVER_PIDS)):
                 entry.phase = "blocked"
                 entry.error = "Missing or invalid original PID; no cleanup authority"
@@ -376,7 +373,7 @@ class Manager:
                 entry.phase = "attesting"
             elif entry.kernel_tokens and entry.phase == "locating":
                 pass  # Same-boot monotonic deadline and old-FD proof persist.
-            elif entry.origin_pid in DIRECT_PIDS and entry.bootstrap_started:
+            elif entry.origin_pid in NATIVE_PIDS and entry.bootstrap_started:
                 # Same-instance direct startup can recover its terminal kernel
                 # proof after client/daemon loss, but never initialize twice.
                 entry.candidate = entry.device
@@ -860,7 +857,7 @@ class Manager:
         """A completed child may race the preceding scan. Never lose its proof."""
         current = devices.get(entry.device.port)
         expected_instance = (current and
-            ((entry.origin_pid in DIRECT_PIDS and current.pid == entry.origin_pid and current.token == entry.device.token) or
+            ((entry.origin_pid in NATIVE_PIDS and current.pid == entry.origin_pid and current.token == entry.device.token) or
              (entry.origin_pid == "100a" and current.pid in RECEIVER_PIDS and current.token != entry.device.token)))
         if (entry.device.port not in self.port_errors and
                 entry.device.port not in getattr(devices, "errors", {}) and expected_instance and
@@ -1020,7 +1017,7 @@ class Manager:
             self.remember(entry)
             proof = boot_proof(output)
             if not proof:
-                if entry.origin_pid in DIRECT_PIDS and current == entry.device:
+                if entry.origin_pid in NATIVE_PIDS and current == entry.device:
                     # Direct startup cannot move to a replacement. Recover only
                     # this claimed instance's terminal proof; absent/early proof
                     # blocks cleanup rather than guessing whether output began.
@@ -1060,7 +1057,7 @@ class Manager:
             proof = boot_proof(output)
             polling_receiver = entry.phase == 'receiver_wait'
             expected = entry.device if polling_receiver else entry.candidate
-            recovering_direct = (entry.origin_pid in DIRECT_PIDS and entry.bootstrap_started and
+            recovering_direct = (entry.origin_pid in NATIVE_PIDS and entry.bootstrap_started and
                                  not entry.kernel_tokens and entry.candidate == entry.device and
                                  entry.after_attest == "failed")
             if (entry.timed_out or rc not in (0, 1) or not proof or
@@ -1646,7 +1643,7 @@ class Manager:
                     raise Unsafe("Instance changed while acquiring native driver")
                 entry.device = current
                 self.remember(entry)
-                if device.pid in DIRECT_PIDS:
+                if device.pid in NATIVE_PIDS:
                     self.begin_bootstrap(entry)
                 else:
                     self.start(entry, "info")
@@ -2072,8 +2069,8 @@ class Host:
 
     def haptics(self, device, commands):
         """Only the bounded private ABI, on the manager's validated instance."""
-        if getattr(device, 'pid', None) not in ('109c', '105e'):
-            raise Unsafe("Motor output is unverified on this edition")
+        if getattr(device, 'pid', None) not in NATIVE_PIDS:
+            raise Unsafe("Motor output requires a native G7 Pro")
         if not 1 <= len(commands) <= 4:
             raise Unsafe("Expected one to four bounded motor commands")
         payloads = []
@@ -2294,7 +2291,8 @@ class HapticBackend:
             return {}
         return {hashlib.sha256(entry.device.token.encode()).hexdigest(): entry
                 for port, entry in self.manager.entries.items()
-                if entry.phase == "active" and entry.device.pid in ("109c", "105e") and port not in self.manager.port_errors and
+                if entry.phase == "active" and entry.device.pid in NATIVE_PIDS and
+                entry.device.driver == "gs_native" and port not in self.manager.port_errors and
                 self.manager.observed.get(port) == entry.device}
 
     def devices(self):

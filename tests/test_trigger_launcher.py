@@ -45,7 +45,7 @@ class Launcher(unittest.TestCase):
         self.hook.write_bytes(b"\x7fELF\x02synthetic; never loaded")
         self.hook.chmod(0o600)
         self.env = dict(WINEPREFIX=str(self.folder / "prefix"), XDG_RUNTIME_DIR=str(self.folder))
-        self.target = SimpleNamespace(source_path="/dev/input/event42", bus=2, address=9,
+        self.target = SimpleNamespace(source_path="/dev/input/event42", bus=2, address=9, product=0x106b,
                                       to_dict=lambda: {"synthetic": True})
 
     def test_plan_has_no_process_broker_or_host_discovery_side_effect(self):
@@ -54,6 +54,7 @@ class Launcher(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(launch.main(["plan", "--adapter", "steam-proton-sdl2"]), 0)
         plan = json.loads(out.getvalue())
+        self.assertEqual(plan["native_usb_ids"], ["3537:109c", "3537:105e", "3537:106b"])
         self.assertFalse(plan["live_adapter_enabled"])
         self.assertFalse(plan["requires_root"])
         self.assertEqual(plan["rt_gain"], 1)
@@ -76,6 +77,7 @@ class Launcher(unittest.TestCase):
         env = launch.game_environment(self.env, self.target, Path("/private/control.sock"), "a" * 32, self.hook)
         self.assertEqual(env["GSN_TRIGGER_SOURCE"], "/dev/input/event42")
         self.assertEqual((env["GSN_TRIGGER_USB_BUS"], env["GSN_TRIGGER_USB_ADDRESS"]), ("2", "9"))
+        self.assertEqual(env["GSN_TRIGGER_USB_PRODUCT"], "106b")
         self.assertEqual(env["SDL_HIDAPI_LIBUSB"], "0")
         self.assertEqual(env["LD_PRELOAD"], str(self.hook))
         self.assertEqual(self.env.keys(), {"WINEPREFIX", "XDG_RUNTIME_DIR"})
@@ -121,6 +123,9 @@ class Launcher(unittest.TestCase):
         self.assertNotIn("pkexec", " ".join(argv))
         self.assertNotIn("setpriv", " ".join(argv))
         self.assertNotIn("GSN_TRIGGER_SESSION", calls[0][1]["env"])
+        self.assertNotIn("GSN_TRIGGER_USB_PRODUCT", calls[0][1]["env"])
+        for _, kwargs in calls[1:]:
+            self.assertEqual(kwargs["env"]["GSN_TRIGGER_USB_PRODUCT"], "106b")
         self.assertEqual(calls[1][1]["env"]["GSN_TRIGGER_SESSION"], manifest[0][1]["session"])
 
     def test_periodic_manager_busy_does_not_randomly_block_launch(self):

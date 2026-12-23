@@ -449,11 +449,6 @@ static int usb_interrupt_msg(struct usb_device *d, unsigned ep, void *buf, int l
 			     int timeout)
 {
 	assert(ep == 2 && timeout == 250 && len > 0 && len <= 64);
-	if (d->descriptor.idProduct == 0x106b) {
-		const u8 *bytes = buf;
-		assert(bytes[0] != 0x09);
-		assert(!(bytes[0] == 0x0f && len >= 5 && bytes[4] == 0xfe));
-	}
 	assert(query_count == (direct_native ? 0u : 1u));
 	assert((d == &old_usb && old_g->io_lock.held) || (d == &new_usb && new_g->io_lock.held));
 	if (direct_native && tx_count < 6) {
@@ -1067,7 +1062,7 @@ static unsigned persistent_cases(void)
 	return cases;
 }
 
-static void private_bridge_case(void)
+static void private_bridge_case(unsigned int pid)
 {
 	struct file fd;
 	struct gsn_pulse p = {.abi_version = 1, .duration_ms = 1000};
@@ -1077,27 +1072,23 @@ static void private_bridge_case(void)
 	unsigned count;
 
 	setup(2, 6, true);
+	new_usb.descriptor.idProduct = pid;
 	persistent_mode = true;
 	assert(!run(GSN_BOOT_ALLOW_XPAD_HANDOVER));
+	assert(new_g->rt.pid == pid);
 	fd.private_data = &new_g->misc;
 	assert(!gsn_open(NULL, &fd));
 	/* Bootstrap already authorizes the persistent runtime: no START duplication. */
 	for (unsigned motor = 0; motor < 4; motor++) {
 		p.motor = motor;
 		p.percent = 11 * (motor + 1);
-		mutex_lock(&new_g->io_lock);
-		assert(!gs_runtime_pulse(&new_g->rt, &p, gsn_now_ms()));
-		assert(!gsn_flush_motors(new_g));
-		mutex_unlock(&new_g->io_lock);
+		assert(!gsn_ioctl(&fd, GSN_PULSE, (unsigned long)&p));
 	}
 	assert(!memcmp(new_g->tx_buf + 6, (u8[]){11, 22, 33, 44}, 4));
 	assert(!gsn_play_effect(new_g->input, NULL, &effect));
 	gsn_service(&new_g->service.work);
 	assert(!memcmp(new_g->tx_buf + 6, (u8[]){11, 22, 100, 50}, 4));
-	mutex_lock(&new_g->io_lock);
-	assert(!gs_runtime_pulse(&new_g->rt, &cancel, gsn_now_ms()));
-	assert(!gsn_flush_motors(new_g));
-	mutex_unlock(&new_g->io_lock);
+	assert(!gsn_ioctl(&fd, GSN_PULSE, (unsigned long)&cancel));
 	assert(!memcmp(new_g->tx_buf + 6, (u8[]){0, 22, 100, 50}, 4));
 	count = tx_count;
 	gsn_release(NULL, &fd); /* Neither ordinary FF nor the other channel is stopped. */
@@ -1298,7 +1289,7 @@ static unsigned upgrade_cases(unsigned int pid)
 		control.private_data = &g->misc;
 		assert(gsn_open(NULL, &control) == -ENODEV);
 		disconnect_fake(g);
-		assert(tx_count == count + (n < 2 && pid == 0x109c));
+		assert(tx_count == count + (n < 2));
 		assert(old_intf.refs == 1 && new_intf.refs == 1 && hub.refs == 1 && root.refs == 1);
 		old_g = new_g = NULL;
 	}
@@ -1328,7 +1319,7 @@ static unsigned direct_native_cases(unsigned int pid)
 		       status.port_token == old_g->identity.port);
 		assert(!gsn_ioctl(&old_fd, GSN_GET_INFO, (unsigned long)&info));
 		assert(info.pid == pid && info.session_active);
-		assert(gsn_ioctl(&old_fd, GSN_START_SESSION, 0) == (pid == 0x106b ? -EOPNOTSUPP : 0));
+		assert(!gsn_ioctl(&old_fd, GSN_START_SESSION, 0));
 		assert(tx_count == 6);
 		if (persistent) {
 			assert(!gsn_suspend(&old_intf, PMSG_SUSPEND));
@@ -1820,7 +1811,7 @@ static unsigned receiver_wait_adapter_cases(void)
 				assert(!gsn_open(NULL, &fd));
 				if (g == old_g) old_fd = fd;
 				assert(!gsn_ioctl(&fd, GSN_END_SESSION, 0));
-				assert(tx_count == count + (pid != 0x106b));
+				assert(tx_count == count + 1);
 			} else if (action == 1) {
 				assert(!gsn_ioctl(&fd, GSN_END_SESSION, 0));
 				assert(g->stopping && g->boot->core.error == -ECANCELED && tx_count == count);
@@ -1845,7 +1836,7 @@ static unsigned receiver_wait_adapter_cases(void)
 				g->identity.instance--;
 				assert(!gsn_ioctl(&fd, GSN_END_SESSION, 0));
 			}
-			assert(run(0) == -EBUSY && tx_count == count + (action == 0 && pid != 0x106b));
+			assert(run(0) == -EBUSY && tx_count == count + (action == 0));
 			if (g != old_g) gsn_release(NULL, &fd);
 			cleanup(); cases++;
 		}
@@ -1866,7 +1857,8 @@ static void tmr_receive(unsigned active, unsigned done)
 	gsn_rx(old_g->rx_urb);
 }
 
-static void dd2_input_only(void)
+/* A stale or corrupted runtime PID must never authorize motor or TMR traffic. */
+static void unknown_output_denied(void)
 {
 	struct gsn_pulse pulse = {.abi_version = 1, .percent = 40, .duration_ms = 25};
 	struct ff_effect effect = {.type = FF_RUMBLE, .u.rumble.strong_magnitude = 65535};
@@ -1876,7 +1868,8 @@ static void dd2_input_only(void)
 
 	setup_native(0x106b, true);
 	experimental_tmr = true;
-	assert(!run(0) && tx_count == 6 && !old_g->output_used);
+	assert(!run(0) && tx_count == 6 && old_g->output_used);
+	old_g->rt.pid = 0x106a;
 	tmr_receive(0, 0);
 	assert(!old_g->tmr.number && !old_g->tmr.held && old_g->imu_packets);
 	assert(gsn_play_effect(old_g->input, NULL, &effect) == -EOPNOTSUPP);
@@ -1890,13 +1883,14 @@ static void dd2_input_only(void)
 	gsn_release(NULL, &old_fd);
 	old_fd.private_data = &old_g->misc;
 	assert(!gsn_open(NULL, &old_fd) && old_g->rt.session_active);
-	/* Exercise the last send gate too. Guide ACK is a different 13-byte packet. */
+	/* Exercise the last send gate too, then restore the simulated identity. */
 	mutex_lock(&old_g->io_lock);
 	assert(gsn_send(old_g, NULL, 13, false) == -EPERM);
 	gs_motor_packet(packet, 1, (const u8[4]){0});
 	assert(gsn_send(old_g, packet, 13, true) == -EPERM);
 	assert(gsn_send(old_g, packet, 13, false) == -EPERM);
 	assert(tx_count == 6 && !old_g->rt.dirty);
+	old_g->rt.pid = 0x106b;
 	gs_guide_ack(packet, 1);
 	assert(!gsn_send(old_g, packet, 13, false) && tx_count == 7);
 	mutex_unlock(&old_g->io_lock);
@@ -1904,7 +1898,7 @@ static void dd2_input_only(void)
 	assert(old_g->end_succeeded && old_g->rt.state == GS_QUIESCED);
 	experimental_tmr = false;
 	cleanup();
-	assert(tx_count == 7);
+	assert(tx_count == 8); /* One final zero packet. */
 }
 
 static unsigned tmr_adapter_cases(void)
@@ -1913,9 +1907,10 @@ static unsigned tmr_adapter_cases(void)
 	struct gsn_tmr_request q;
 	unsigned cases = 0;
 	assert(sizeof(q) == 48 && sizeof(s) == 144);
-	for (unsigned model = 0; model < 2; model++) {
+	const unsigned pids[] = {0x109c, 0x105e, 0x106b};
+	for (unsigned model = 0; model < ARRAY_SIZE(pids); model++) {
 		for (unsigned scenario_tmr = 0; scenario_tmr < 10; scenario_tmr++) {
-			setup_native(model ? 0x105e : 0x109c, true);
+			setup_native(pids[model], true);
 			assert(!run(0));
 			unsigned before = tx_count;
 			experimental_tmr = false;
@@ -1927,6 +1922,7 @@ static unsigned tmr_adapter_cases(void)
 			admin = true;
 			tmr_receive(0, 0);
 			assert(!gsn_ioctl(&old_fd, GSN_TMR_GET, (unsigned long)&s));
+			assert(s.pid == pids[model] && s.instance_token == old_g->identity.instance);
 			assert(s.flags == 3 && s.report_number == 1 && s.report[4] == 0xe0);
 			q = (struct gsn_tmr_request){.abi_version=1, .operation=GSN_TMR_ACQUIRE,
 				.port_token=s.port_token, .instance_token=s.instance_token,
@@ -2027,7 +2023,7 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	cases += xinput_query_cases();
-	dd2_input_only();
+	unknown_output_denied();
 	cases++;
 	cases += tmr_adapter_cases();
 	cases += receiver_wait_adapter_cases();
@@ -2123,8 +2119,9 @@ int main(int argc, char **argv)
 	cases += persistent_cases();
 	cases += upgrade_cases(0x109c);
 	cases += upgrade_cases(0x106b);
-	private_bridge_case();
-	cases++;
+	private_bridge_case(0x109c);
+	private_bridge_case(0x106b);
+	cases += 2;
 	cases += failed_boot_end_cases();
 	cases += direct_native_cases(0x105e);
 	cases += direct_native_cases(0x109c);
@@ -2134,7 +2131,7 @@ int main(int argc, char **argv)
 	    "root/hub ports, handover permission/race, signal/disconnect/deadline/transfer "
 	    "failures, parallel reservation isolation, balanced refs, finite/persistent runtime, "
 	    "atomic bounded FF, explicit END, failed suspend STOP, one-shot checked PM resume, "
-	    "one-shot captured 100a control-IN query and post-transfer gates, actual-ioctl failed-bootstrap attestation and local END, direct109c/experimental105e/106b/PM/same-instance rejection, 106b no motor or TMR, "
+	    "one-shot captured 100a control-IN query and post-transfer gates, actual-ioctl failed-bootstrap attestation and local END, direct109c/experimental105e/106b/PM/same-instance rejection, TMR on all three PIDs and unknown PID denial, "
 	    "delayed USB removal/RX completion/resubmit ordering with strict final OUT/deadline/ownership gates, "
 	    "immutable first RX cause, narrow post-OUT9 EPIPE/EPROTO wait, logical RX retirement, READY and supervisor-signal fault races\n",
 	    cases);

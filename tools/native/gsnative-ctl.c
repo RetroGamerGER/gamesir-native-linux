@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #define _POSIX_C_SOURCE 200809L
 #include "../../include/uapi/gs_native.h"
+#include "../../src/gs_protocol.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -127,12 +128,11 @@ static int info(int fd, bool motor_session)
 		perror("GET_INFO");
 		return 1;
 	}
-	if (i.abi_version != GSN_ABI_VERSION ||
-	    (i.pid != 0x100a && i.pid != 0x109c && i.pid != 0x106b && i.pid != 0x105e)) {
+	if (i.abi_version != GSN_ABI_VERSION || (i.pid != 0x100a && !gs_pid_native(i.pid))) {
 		fputs("Unexpected device/ABI; stop\n", stderr);
 		return 1;
 	}
-	if (motor_session && i.pid != 0x109c && i.pid != 0x105e) {
+	if (motor_session && !gs_pid_native(i.pid)) {
 		fputs("Motor tests are unavailable on this device\n", stderr);
 		return 1;
 	}
@@ -363,7 +363,7 @@ static int shutdown_end(int fd, unsigned long long port, unsigned long long inst
 	struct gsn_info before = {0}, after = {0};
 
 	/* HANDED_OFF=7 requires IMU evidence. WAIT_RECEIVER=9 is passive. */
-	if ((pid != 0x109c && pid != 0x106b) || !port || !instance || get_boot_status(fd, &boot) ||
+	if (!gs_pid_transition_target(pid) || !port || !instance || get_boot_status(fd, &boot) ||
 	    boot.port_token != port || boot.instance_token != instance ||
 	    boot.error || boot.failed_stage || boot.pad_seen > 1 ||
 	    boot.imu_seen > 1 || boot.handover_attempted > 1 ||

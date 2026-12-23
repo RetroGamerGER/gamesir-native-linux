@@ -315,7 +315,7 @@ def main():
     compiled = subprocess.run(command, capture_output=True, text=True, check=True, timeout=30)
     cases = []
     logs = compiled.stdout + compiled.stderr
-    for pid in ("109c", "105e"):
+    for pid in ("109c", "105e", "106b"):
         tested = subprocess.run([str(binary), pid], capture_output=True, text=True, check=True, timeout=20)
         lines = tested.stdout.splitlines()
         assert len(lines) == 18 and all(line.startswith("PASS: ") for line in lines)

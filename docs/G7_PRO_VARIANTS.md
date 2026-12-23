@@ -287,12 +287,14 @@ Alle Zeilen betreffen VID `3537`. Die zweite Geräteaufnahme steht im
 und HID-Treiber. Das ähnelt `109c`, nicht `100a` (`ff/5d/01`, 32 Byte).
 Die Endpunkt-Maximalgröße beweist keine tatsächliche Eingabeberichtslänge.
 
-**Hypothese zur App-Zuordnung:** [tester] vermutet, dass `109c` gegenüber
-`105e` die editionsabhängige Darstellung samt Bild in der GameSir-App
-ermöglicht. Eine solche Verwendung der PID ist plausibel, hier aber nicht
-anhand des App-Codes oder einer Sitzung nachgewiesen. Daraus folgt weder ein
-anderes Protokoll noch, dass die PID ausschließlich kosmetische Bedeutung
-hat. Im ersten Exemplar ist zusätzlich der Wechsel `100a→109c` belegt.
+**Beobachtung zur Windows-App (23. Dezember 2026):** Der Tester bestätigt,
+dass die GameSir-App nach dem Erkennen seiner roten Edition und seiner
+ZZZ-Edition jeweils ein anderes, passendes Controllerbild zeigt. Ob die App
+das Bild allein anhand der USB-Produktkennung auswählt oder weitere Daten
+auswertet, ist offen. Die Bilder belegen weder die Gleichheit der Platinen
+noch eine rein kosmetische Funktion der Kennung.
+
+Im ersten Exemplar ist zusätzlich der Wechsel `100a→109c` belegt.
 Für unsere Erweiterung prüfen wir gezielt die beobachtete Kennung und den
 Startablauf; vorhandene Datenformate und Motorlogik bleiben gemeinsam, solange
 keine tatsächliche Abweichung nachgewiesen wird.

@@ -12,7 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from trigger_bridge import protocol, relay
+from trigger_bridge import launch, protocol, relay
 
 
 def load(name, path):
@@ -32,21 +32,23 @@ PRODUCER = r"""
 #define _DEFAULT_SOURCE
 #include <dlfcn.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <unistd.h>
 int main(int argc, char **argv) {
-    if(argc != 2) return 90;
+    if(argc != 3) return 90;
+    void *joystick = (void *)(uintptr_t)strtoul(argv[2], NULL, 10);
     void *sdl = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     if(!sdl) return 91;
     int (*rumble)(void *,uint16_t,uint16_t,uint32_t) = dlsym(sdl,"SDL_JoystickRumbleTriggers");
     void (*finish)(void *) = dlsym(sdl,"SDL_JoystickClose");
     if(!rumble || !finish) return 92;
-    if(rumble((void *)1,10000,20000,120)) return 93;
+    if(rumble(joystick,10000,20000,120)) return 93;
     usleep(150000);
-    if(rumble((void *)1,0,0,0)) return 94;
+    if(rumble(joystick,0,0,0)) return 94;
     usleep(60000);
-    if(rumble((void *)1,30000,40000,120)) return 95;
+    if(rumble(joystick,30000,40000,120)) return 95;
     usleep(150000);
-    finish((void *)1);
+    finish(joystick);
     return 0;
 }
 """
@@ -71,10 +73,15 @@ class Pipeline(unittest.TestCase):
         hook_fixture.Hook.tearDownClass()
 
     def test_actual_hook_stream_session_binding_stop_expiry_and_restart(self):
+        for product, joystick in (("109c", 1), ("105e", 3), ("106b", 7)):
+            with self.subTest(product=product):
+                self.run_pipeline(product, joystick)
+
+    def run_pipeline(self, product, joystick):
         fixture = hook_fixture.Hook()
         with tempfile.TemporaryDirectory() as directory:
             metadata = relay_fixture.Metadata(Path(directory))
-            entries = [metadata.add("8-6", 24, "event17")]
+            entries = [metadata.add("8-6", 24, "event17", product=product)]
             target = metadata.discover(entries)[0]
             path = self.path / "events.sock"
             path.unlink(missing_ok=True)
@@ -83,8 +90,10 @@ class Pipeline(unittest.TestCase):
                 server.bind(str(path))
                 server.listen(1)
                 server.settimeout(3)
-                process = subprocess.Popen([str(self.path / "pipeline-producer"), str(self.path / "libSDL2-fake.so")],
-                                           env=fixture.environment(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                process = subprocess.Popen([str(self.path / "pipeline-producer"), str(self.path / "libSDL2-fake.so"),
+                                            str(joystick)],
+                                           env=launch.game_environment({}, target, path, hook_fixture.TOKEN, fixture.shim),
+                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 connection, _address = server.accept()
                 with connection:
                     pending = bytearray()

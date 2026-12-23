@@ -433,7 +433,12 @@ int main(void)
 	_Static_assert(sizeof(struct gsn_info) == 56, "stable info ABI");
 	_Static_assert(sizeof(struct gsn_sample) == 48, "stable sample ABI");
 	_Static_assert(sizeof(struct gsn_pulse) == 32, "stable pulse ABI");
-	const unsigned int pids[] = {0x109c, 0x105e};
+	for (unsigned int pid = 0; pid < 65536; pid++) {
+		int target = pid == 0x109c || pid == 0x106b;
+		assert(gs_pid_transition_target(pid) == target);
+		assert(gs_pid_native(pid) == (target || pid == 0x105e));
+	}
+	const unsigned int pids[] = {0x109c, 0x105e, 0x106b};
 	for (unsigned int i = 0; i < sizeof(pids) / sizeof(pids[0]); i++) {
 		native_pid = pids[i];
 		mode_policy();
@@ -447,6 +452,6 @@ int main(void)
 		application_ff_duration();
 		four_motor_private_bridge();
 	}
-	puts("PASS: shared 109c/experimental 105e finite/persistent sessions, 30-day runtime, 5s/60s/1h FF with wire leases, simultaneous four-motor bridge, per-channel cancel/FF ownership, stop/overlap/overflow, idle recovery, ABI and fault/suspend/disconnect gates");
+	puts("PASS: exact 109c/105e/106b family, finite/persistent sessions, 30-day runtime, 5s/60s/1h FF with wire leases, simultaneous four-motor bridge, per-channel cancel/FF ownership, stop/overlap/overflow, idle recovery, ABI and fault/suspend/disconnect gates");
 	return 0;
 }

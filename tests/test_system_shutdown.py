@@ -373,8 +373,6 @@ class Shutdown(unittest.TestCase):
             host.start('shutdown-end', d, [12, 34])
             self.assertEqual(popen.call_args.args[0][-6:], [
                 '--expect-port', '12', '--expect-instance', '34', '--expect-pid', '106b'])
-            with self.assertRaises(s.Unsafe):
-                host.haptics(d, [(0, 40, 100, False)])
 
     def test_host_passes_both_exact_tokens_without_shell(self):
         host = s.Host('/offline/client', '/unused')

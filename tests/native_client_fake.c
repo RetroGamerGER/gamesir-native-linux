@@ -20,6 +20,7 @@ static const char *commands = "info\nsample\npulse left 100 400\nstop\nquit\n";
 static int starts, ends, pulses, stops, opens, closes, allow_open;
 static unsigned long fail_request;
 static unsigned int expected_pulse_ms = 400;
+static unsigned int native_pid = 0x109c;
 static unsigned int boot_calls, expected_boot_flags;
 static int boot_case;
 static int waiting_case;
@@ -95,7 +96,7 @@ static int fake_ioctl(int fd, unsigned long request, ...)
 			.imu_seen = !fail_request && !waiting_case, .port_token = 11, .instance_token = 22 };
 	} else if (request == GSN_GET_INFO) {
 		struct gsn_info *info = va_arg(args, struct gsn_info *);
-		*info = (struct gsn_info){ .abi_version = 1, .pid = boot_case ? 0x100a : 0x109c, .state = 1,
+		*info = (struct gsn_info){ .abi_version = 1, .pid = boot_case ? 0x100a : native_pid, .state = 1,
 			.output_enabled = 1, .session_active = 1, .accel_counts_per_g_num = 8192,
 			.accel_counts_per_g_den = 1, .input_packets = 10, .imu_packets = 20 };
 	} else if (request == GSN_GET_SAMPLE) {
@@ -144,6 +145,7 @@ int main(int argc, char **argv)
 	int boundary = !strcmp(mode, "limit-300") || !strcmp(mode, "limit-301") ||
 		!strcmp(mode, "default-session");
 	int invalid_pulse = !strcmp(mode, "pulse-1001");
+	int family = !strncmp(mode, "family-", 7);
 	unsigned int duration = !strcmp(mode, "limit-300") ? 300 :
 		!strcmp(mode, "default-session") ? 20 : 1;
 	unsigned long long initial_ns = virtual_ns;
@@ -190,7 +192,14 @@ int main(int argc, char **argv)
 	} else if (invalid_pulse) {
 		commands = "pulse left 100 1001\nquit\n";
 	}
-	if (boundary) {
+	if (family) {
+		char *client_argv[] = {"gsnative-ctl", "session", "/dev/gsnative-offline-test", "1", NULL};
+		native_pid = strtoul(mode + 7, NULL, 16);
+		assert(native_pid == 0x109c || native_pid == 0x105e || native_pid == 0x106b);
+		allow_open = 1;
+		result = unused_client_main(4, client_argv);
+		assert(opens == 1 && closes == 1);
+	} else if (boundary) {
 		char *client_argv[] = {"gsnative-ctl", "session", "/dev/gsnative-offline-test",
 			!strcmp(mode, "limit-301") ? "301" : "300", NULL};
 		allow_open = strcmp(mode, "limit-301") != 0;

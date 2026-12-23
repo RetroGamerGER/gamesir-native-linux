@@ -397,7 +397,7 @@ static void setup_upgrade(unsigned int pid)
 	target_intf.data = &session;
 	session = (struct gsn_device){.ref.refs = 1, .udev = &target_usb, .intf = &target_intf, .boot = &boot,
 		.rt = {.state = GS_QUIESCED, .pid = pid}, .end_succeeded = true, .stopping = true,
-		.output_used = pid == 0x109c, .stop_sent = pid == 0x109c};
+		.output_used = true, .stop_sent = true};
 	session.identity.port = session.identity.instance = 4000000000000000004ULL;
 	assert(!gsn_describe(&target_intf, &session.identity));
 	boot = (struct gsn_boot){.origin = &target_usb, .root = &root_usb, .parent = &root_usb,
@@ -489,7 +489,7 @@ static unsigned int upgrade_cases(unsigned int pid)
 	}
 	for (unsigned int waiting = 0; waiting < 2; waiting++) {
 		setup_upgrade(pid);
-		session.output_used = session.stop_sent = !waiting && pid == 0x109c;
+		session.output_used = session.stop_sent = !waiting;
 		assert(run_upgrade(release_request) == (ssize_t)strlen(release_request));
 		assert(releases == 1 && !target_intf.dev.driver && !target_intf.data);
 		assert(run_upgrade(release_request) < 0 && releases == 1);

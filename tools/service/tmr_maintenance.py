@@ -7,6 +7,8 @@ The manager event loop serializes this policy. Backend is injectable.
 from dataclasses import dataclass
 import secrets
 
+from g7_family import NATIVE_PIDS
+
 
 class TmrError(RuntimeError):
     pass
@@ -45,7 +47,7 @@ class Maintenance:
         e = m.entries.get(port)
         if (m.inhibited or m.scan_error or port in m.port_errors or not e
                 or e.phase != 'active' or e.error or e.job is not None
-                or e.device.driver != 'gs_native' or e.device.pid not in ('109c', '105e')
+                or e.device.driver != 'gs_native' or e.device.pid not in NATIVE_PIDS
                 or m.observed.get(port) != e.device or len(e.kernel_tokens) != 2):
             raise TmrError('Exact managed active instance is unavailable')
         # Display reads/lease watchdog already hold an exclusive kernel FD.

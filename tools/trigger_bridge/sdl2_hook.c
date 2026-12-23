@@ -44,6 +44,7 @@ static pthread_once_t once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int active, fatal, transport = -1;
 static uint8_t usb_bus, usb_address, session[16];
+static uint16_t usb_product;
 static char socket_path[sizeof(((struct sockaddr_un *)0)->sun_path)];
 static char source_path[64];
 static uint64_t sequence;
@@ -97,10 +98,18 @@ static void initialize(void)
     const char *path = getenv("GSN_TRIGGER_SOCKET");
     const char *source = getenv("GSN_TRIGGER_SOURCE");
     const char *token = getenv("GSN_TRIGGER_SESSION");
+    const char *product = getenv("GSN_TRIGGER_USB_PRODUCT");
     if (!lookup || !path || !*path || strlen(path) >= sizeof(socket_path) ||
         !event_path(source) || !token || strlen(token) != 32 ||
         !decimal(getenv("GSN_TRIGGER_USB_BUS"), 255, &usb_bus) ||
         !decimal(getenv("GSN_TRIGGER_USB_ADDRESS"), 127, &usb_address)) return;
+    /* A launch selects exactly one product. Never substitute another family
+     * member at the same event path or USB address. */
+    if (!product) return;
+    if (!strcmp(product, "109c")) usb_product = 0x109c;
+    else if (!strcmp(product, "105e")) usb_product = 0x105e;
+    else if (!strcmp(product, "106b")) usb_product = 0x106b;
+    else return;
     unsigned int nonzero = 0;
     for (size_t i = 0; i < sizeof(session); i++) {
         int a = hex_digit(token[2 * i]), b = hex_digit(token[2 * i + 1]);
@@ -139,7 +148,7 @@ static int eligible(void *joystick, int32_t *instance)
 {
     const char *path = sdl.path(joystick);
     *instance = sdl.instance(joystick);
-    return sdl.vendor(joystick) == 0x3537 && sdl.product(joystick) == 0x109c &&
+    return sdl.vendor(joystick) == 0x3537 && sdl.product(joystick) == usb_product &&
            event_path(path) && !strcmp(path, source_path) && *instance >= 0;
 }
 
@@ -268,7 +277,7 @@ int libusb_open(libusb_device *device, libusb_device_handle **handle)
     pthread_mutex_unlock(&lock);
     if (!original) return LIBUSB_ERROR_OTHER;
     if (active && usb.bus(device) == usb_bus && usb.address(device) == usb_address &&
-        !usb.descriptor(device, &descriptor) && descriptor.idVendor == 0x3537 && descriptor.idProduct == 0x109c) {
+        !usb.descriptor(device, &descriptor) && descriptor.idVendor == 0x3537 && descriptor.idProduct == usb_product) {
         if (handle) *handle = NULL;
         return LIBUSB_ERROR_ACCESS;
     }

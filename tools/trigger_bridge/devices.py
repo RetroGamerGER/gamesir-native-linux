@@ -16,6 +16,7 @@ from .protocol import EVENT_PATH, VERSION
 
 IDENTITY = re.compile(r"[0-9a-f]{64}\Z")
 PORT = re.compile(r"[1-9][0-9]*-[1-9][0-9]*(?:\.[1-9][0-9]*)*\Z")
+NATIVE_PRODUCTS = (0x109c, 0x105e, 0x106b)
 
 
 class IdentityError(RuntimeError):
@@ -58,7 +59,8 @@ class Target:
             raise IdentityError("Invalid target numeric metadata")
         if (not IDENTITY.fullmatch(target.instance) or not EVENT_PATH.fullmatch(target.source_path) or
                 not PORT.fullmatch(target.port) or not 1 <= target.bus <= 255 or
-                not 1 <= target.address <= 127 or target.vendor != 0x3537 or target.product != 0x109c):
+                target.port.partition("-")[0] != str(target.bus) or not 1 <= target.address <= 127 or
+                target.vendor != 0x3537 or target.product not in NATIVE_PRODUCTS):
             raise IdentityError("Unsupported or malformed target")
         return target
 
@@ -99,11 +101,13 @@ def _snapshot(event, instance, sysfs_root, dev_root, node_stat):
             break
     if usb is None or interface is None or interface.name != usb.name + ":1.0":
         raise IdentityError("Missing exact native USB interface 0 parent")
-    vendor, product = int(_text(usb / "idVendor"), 16), int(_text(usb / "idProduct"), 16)
+    if (_text(usb / "idVendor") != "3537" or _text(input_path / "id/vendor") != "3537"):
+        raise IdentityError("Unexpected USB or input vendor")
+    product = _text(usb / "idProduct").lower()
+    if (not re.fullmatch(r"[0-9a-f]{4}", product) or
+            _text(input_path / "id/product").lower() != product or int(product, 16) not in NATIVE_PRODUCTS):
+        raise IdentityError("Unsupported or mismatched USB/input product")
     bus, address = int(_text(usb / "busnum")), int(_text(usb / "devnum"))
-    if (_text(input_path / "id/vendor").lower() != f"{vendor:04x}" or
-            _text(input_path / "id/product").lower() != f"{product:04x}"):
-        raise IdentityError("Input and USB identities disagree")
     node = node_stat(dev_root / "input" / event)
     major, minor = (int(part) for part in _text(entry / "dev").split(":"))
     if (not stat.S_ISCHR(node.st_mode) or major != 13 or
@@ -112,7 +116,7 @@ def _snapshot(event, instance, sysfs_root, dev_root, node_stat):
     input_stat, usb_stat = input_path.stat(), usb.stat()
     return Target.from_dict(dict(instance=instance, source_path=f"/dev/input/{event}",
         sysfs_input=str(input_path), sysfs_usb=str(usb), sysfs_interface=str(interface), port=usb.name,
-        bus=bus, address=address, vendor=vendor, product=product,
+        bus=bus, address=address, vendor=0x3537, product=int(product, 16),
         input_inode=input_stat.st_ino, input_device=input_stat.st_dev,
         node_inode=node.st_ino, node_device=node.st_dev, node_rdev=node.st_rdev,
         usb_inode=usb_stat.st_ino, usb_device=usb_stat.st_dev))

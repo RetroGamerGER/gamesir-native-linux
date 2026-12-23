@@ -1,13 +1,17 @@
 # Optional game trigger bridge — integration and local acceptance
 
-Status: 2026-10-17, PRE-ALPHA. Optional revision `0.1.0.alpha1-2` passed
-one approved integrated Forza/Xodus test after correction of a failed first
-trial. Both triggers, effect pauses/restarts and quiet normal exit were felt;
-normal input and grip rumble remained usable. This is limited acceptance,
-not general game, reconnect, suspend or crash validation.
-Gyroscope calibration remains paused.
-Kernel, manager, paddle mapping, firmware and controller settings are unchanged.
-[Provenance and licensing](TRIGGER_BRIDGE_PROVENANCE.md) were checked first.
+The optional `gamesir-native-trigger-bridge 0.1.0.alpha2-1` supports the
+native G7 Pro receivers `3537:109c` (standard), `3537:105e` (ZZZ) and
+`3537:106b` (Dragon’s Dogma 2). The installed driver must expose the
+selected controller as an active broker instance. The bridge cannot claim
+a receiver, activate haptics on an unsupported driver or switch USB modes.
+
+All three products have offline coverage using the compiled hook and
+synthetic devices. Physical feedback was confirmed only on the standard
+model with the earlier `0.1.0.alpha1-2` package in one Forza/Xodus run.
+Its results and [provenance](TRIGGER_BRIDGE_PROVENANCE.md) are recorded below.
+Testing vibration in the desktop app uses the broker directly and does
+not require this optional game adapter.
 
 ## Evidence and supported scope
 
@@ -22,7 +26,7 @@ The adapter intercepts explicit `dlsym()` lookup of SDL2
 `SDL_JoystickRumbleTriggers`/`SDL_JoystickClose` on glibc x86_64.
 SDL2 >= 2.24 and `SDL_JoystickPath` exposing the real canonical evdev path are
 required. SDL3, direct SDL symbol calls, 32-bit Wine, Steam Runtime/Pressure
-Vessel, other Wine backends and the ZZZ edition are not validated.
+Vessel and other Wine backends remain outside the tested adapter scope.
 
 ## Architecture and ownership
 
@@ -42,8 +46,8 @@ can therefore conflict, although normal kernel grip FF remains available.
 The launcher opens only the broker socket and reads sysfs/node metadata,
 never evdev or USB nodes. Exactly one eligible native target is required;
 zero/multiple candidates stop the adapted launch rather than choosing first.
-Selection verifies name `GameSir G7 Pro`, input/USB `3537:109c`, native IF0
-ownership, matching character-device number, inode/device metadata, and a
+Selection verifies the name `GameSir G7 Pro`, matching input and USB IDs
+from the three models above, native IF0 ownership, matching character-device number, inode/device metadata, and a
 unique active opaque broker instance at the current physical USB path.
 Temporary manager `busy` is availability, not identity loss: the same exact
 instance remains valid, and the existing broker serializes and defers hardware
@@ -104,8 +108,12 @@ the per-launch USB filter remains. Startup failures currently stop that
 explicit adapted launch. There is no fallback that silently removes USB
 ownership protection. Reconnect/failure requires a fresh explicit launch.
 
-The libusb filter matches only the authorized bus/address plus `3537:109c`
-in the game process tree. Other devices pass through. This is a compatibility
+The launcher sets `GSN_TRIGGER_USB_PRODUCT` to the exact four-character
+lowercase product ID from the selected device. The SDL2 hook requires that
+product, vendor `3537` and the selected event path. The libusb filter
+requires the same vendor and product plus the authorized bus and address.
+A missing or invalid product leaves both hooks inactive. Other devices
+pass through. This is a compatibility
 filter for inspected libusb paths, **not a sandbox** against every USB access
 method. No native ownership guard is bypassed.
 
@@ -137,7 +145,8 @@ logged; bounded diagnostics stay in the ephemeral private runtime directory.
 not a universal GameSir correction or sensor calibration. No effects are
 inferred from axes or grip rumble.
 
-Device-free plans:
+The `plan` command lists supported USB IDs without inspecting devices.
+Use it to check the selected profile and launcher.
 
 ```sh
 python -B tools/trigger_bridge/launch.py plan --adapter nexus-sdl2
@@ -157,6 +166,11 @@ separate trigger-command path do not acquire it merely through this package.
 make test-trigger-bridge
 make trigger-bridge-source
 ```
+
+For all three products, the pipeline exercises effect start, expiry, explicit
+zero, restart and close. Simulated concurrent grip effects must remain intact.
+A mismatched product at the same event path or USB address cannot become the
+new target. Unsupported IDs, including `3537:100a`, are rejected.
 
 Tests use fake sysfs/node metadata, fake SDL/libusb libraries, source compiler
 outputs and synthetic socket/broker backends. No installed client/broker

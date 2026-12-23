@@ -149,7 +149,7 @@ def source_files(root=ROOT):
              'scripts/package_alpha.py', 'scripts/kernel_toolchain.py',
              'tools/native/gsnative-ctl.c',
              'tools/service/gamesir_native.py', 'tools/service/haptics_broker.py',
-             'tools/service/tmr_maintenance.py', 'tools/service/tmr_native.py',
+             'tools/service/g7_family.py', 'tools/service/tmr_maintenance.py', 'tools/service/tmr_native.py',
              'tools/service/input_readiness.py', 'tools/sdl/input_pair_readiness.py',
              'tools/haptics/gamesir_haptics.py', 'tools/sdl/gamesir_mapping.py']
     packaging = ('VERSION', 'dkms.conf.in', 'prepare_remove.py', 'activate_first_install.py',
@@ -243,7 +243,7 @@ def stage(dest, client, root=ROOT):
     dkms.write_text((root / 'packaging/dkms.conf.in').read_text().replace('@VERSION@', ver))
     copy(client, 'usr/lib/gamesir-native/gsnative-ctl', 0o755)
     copy(root / 'tools/service/gamesir_native.py', 'usr/lib/gamesir-native/gamesir_native.py')
-    for name in ('tmr_maintenance.py', 'tmr_native.py'):
+    for name in ('g7_family.py', 'tmr_maintenance.py', 'tmr_native.py'):
         copy(root / 'tools/service' / name, 'usr/lib/gamesir-native/' + name)
     copy(root / 'tools/service/haptics_broker.py', 'usr/lib/gamesir-native/haptics_broker.py')
     copy(root / 'tools/service/input_readiness.py', 'usr/lib/gamesir-native/input_readiness.py')

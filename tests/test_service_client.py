@@ -120,7 +120,7 @@ class ServiceClient(unittest.TestCase):
                                  "open-disconnected", "fstat-busy", "ioctl-busy", "close-busy")]
         cases += [(command, "open-busy", 1)
                   for command in ("sample", "session", "bootstrap", "end", "resume")]
-        cases.append(("session", "dd2", 1))
+        cases += [("session", "stock", 1), ("session", "unknown-pid", 1)]
         cases += [(command, identity, status)
                   for command in ("info", "checked-info")
                   for identity, status in (("zzz", 0), ("dd2", 0), ("unknown-pid", 1))]
@@ -151,11 +151,10 @@ class ServiceClient(unittest.TestCase):
                 if failure == "zzz":
                     self.assertIn("pid=105e", result.stdout)
                 if failure == "dd2":
-                    if command == "session":
-                        self.assertIn("Motor tests are unavailable", result.stderr)
-                        self.assertNotIn("START_CALL", result.stdout)
-                    else:
-                        self.assertIn("pid=106b", result.stdout)
+                    self.assertIn("pid=106b", result.stdout)
+                if failure == "stock":
+                    self.assertIn("Motor tests are unavailable", result.stderr)
+                    self.assertNotIn("START_CALL", result.stdout)
                 if failure == "unknown-pid":
                     self.assertNotIn("pid=", result.stdout)
 
@@ -278,6 +277,7 @@ static int fake_ioctl(int fd, unsigned long request, ...)
         struct gsn_info *info = va_arg(ap, struct gsn_info *);
         memset(info, 0, sizeof(*info)); info->abi_version = 1; info->pid = 0x109c;
         if (!strcmp(failure, "zzz")) info->pid = 0x105e;
+        if (!strcmp(failure, "stock")) info->pid = 0x100a;
         if (strstr(failure, "dd2")) info->pid = 0x106b;
         if (!strcmp(failure, "unknown-pid")) info->pid = 0x105f;
         info->state = 1; info->output_enabled = info->session_active = 1;

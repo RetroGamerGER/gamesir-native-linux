@@ -49,9 +49,9 @@ class ReceiverPairTests(unittest.TestCase):
                 return m.target_identity()
 
     def test_native_receivers_require_two_nodes_of_same_product(self):
-        for product in ('109c', '106b'):
+        for product in ('109c', '105e', '106b'):
             self.assertEqual([node[-1] for node in self.pair(product, product)], [product, product])
-        for pair in (('109c', '106b'), ('106b', '109c'), ('100a', '100a'), ('106a', '106a')):
+        for pair in (('109c', '106b'), ('106b', '109c'), ('105e', '106b'), ('100a', '100a'), ('106a', '106a')):
             with self.subTest(pair=pair), self.assertRaises(m.Halt):
                 self.pair(*pair)
 

@@ -103,7 +103,7 @@ static void run_profile(unsigned pid, bool zzz) {
     }
     experimental_gyro=true; experimental_gyro_105e=zzz; persistent_mode=true;
     assert(!gsn_input_register(&a));
-    assert(a.gyro_registered && a.input->has_ff==(pid!=0x106b) && !a.gyro_input->has_ff);
+    assert(a.gyro_registered && a.input->has_ff && !a.gyro_input->has_ff);
     assert(a.input->id.product==pid && a.gyro_input->id.product==pid);
     assert(!memcmp(&a.input->id,&a.gyro_input->id,sizeof(a.input->id)));
     assert(!strcmp(a.input->name,"GameSir G7 Pro"));
@@ -186,7 +186,7 @@ static void run_profile(unsigned pid, bool zzz) {
     puts("PASS: actual sensor adapter emits eight fresh six-axis frames independently of Guide holds/releases; paddle state preserved");
     /* Disabled experiment never adds fake acceleration; other capabilities survive. */
     for(unsigned i=704;i<=707;i++) assert(d.input->key_capabilities[i]);
-    assert(d.input->has_ff==(pid!=0x106b) && !d.gyro_input->has_ff);
+    assert(d.input->has_ff && !d.gyro_input->has_ff);
     experimental_gyro_105e=false;
     for(unsigned i=0;i<2;i++) {
         struct gsn_device other={.udev=&u,.intf=&intf,.rt.pid=i?0x105e:0x100a,.accel_scale={8192,1}};
@@ -270,7 +270,8 @@ static void profile_matrix(void) {
                                                (pids[model]==0x105e && experimental_gyro_105e));
             bool deferred=sensor && experimental_accel && persistent_mode && defer_input;
             assert(!result && g.gyro_registered==sensor && !!g.input->uniq==sensor);
-            assert(g.input->has_ff==(persistent_mode && (pids[model]==0x109c || pids[model]==0x105e)));
+            bool native=pids[model]==0x109c || pids[model]==0x105e || pids[model]==0x106b;
+            assert(g.input->has_ff==(persistent_mode && native));
             assert(g.input_deferred==deferred && g.input_registered==!deferred);
         }
         free(g.input); free(g.gyro_input); cases++;

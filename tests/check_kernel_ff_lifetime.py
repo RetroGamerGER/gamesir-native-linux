@@ -50,9 +50,10 @@ cases = ["immediate", "control", "deferred", "deferred-control",
          "input-allocation-failure", "ff-create-failure", "input-register-failure"]
 fixed = build("fixed", source)
 env = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:halt_on_error=1", UBSAN_OPTIONS="halt_on_error=1")
-for pid in ("109c", "105e"):
+pids = ("109c", "105e", "106b")
+for pid in pids:
     for case in cases:
-        args = [str(fixed), case] + (["105e"] if pid == "105e" else [])
+        args = [str(fixed), case, pid]
         result = subprocess.run(args, env=env, capture_output=True, text=True, timeout=10)
         (RESULTS / f"kernel-ff-lifetime-fixed-{pid}-{case}.log").write_text(result.stdout + result.stderr)
         if result.returncode:
@@ -77,7 +78,7 @@ for case in ("immediate", "control", "deferred", "input-register-failure"):
     negative_results[case] = expected
 
 report = {
-    "passed": True, "hardware_access": False, "cases": cases, "native_pids": ["109c", "105e"],
+    "passed": True, "hardware_access": False, "cases": cases, "native_pids": pids,
     "negative_control": negative_results, "functions": names,
     "sanitizers": ["address", "undefined", "leak"],
     "method": "Actual extracted adapter functions; synthetic Linux input references and memless private-data destructor",
@@ -86,4 +87,4 @@ report = {
     "limits": ["No real kernel, USB, input handlers, locks, timers or workqueue execution.",
                "Model checks the confirmed ownership contract, not general race freedom or freeze causality."]}
 (RESULTS / "kernel-ff-lifetime.json").write_text(json.dumps(report, indent=2) + "\n")
-print(f"PASS: {len(cases) * 2} actual-adapter FF lifetime cases; 4 ownership-bug controls rejected by ASan")
+print(f"PASS: {len(cases) * len(pids)} actual-adapter FF lifetime cases; 4 ownership-bug controls rejected by ASan")
