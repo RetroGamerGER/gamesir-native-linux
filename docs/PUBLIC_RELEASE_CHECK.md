@@ -1,3 +1,39 @@
+# PRE-ALPHA.9 · Release checklist
+
+[Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md)
+· [Driver validation](RELEASE_AUDIT.md) · [Update policy](COMPACT_UPDATES.md)
+
+**GameSir Native Linux PRE-ALPHA.9 · Live Gyro Cube & Receiver Recovery (Driver -30)**
+pairs Control Center `0.1.0.alpha23` with `gamesir-native-dkms 0.1.0.alpha3-30`.
+
+- The [source tag](https://github.com/RetroGamerGER/gamesir-native-linux/tree/v0.1.0-pre-alpha.9)
+  identifies the tested build snapshot `3eba7d2c035cf8a09f163e5f7fa28e88ebb37944`.
+  [Source checks](https://github.com/RetroGamerGER/gamesir-native-linux/actions/runs/51370670632)
+  and [tag checks](https://github.com/RetroGamerGER/gamesir-native-linux/actions/runs/51370672726)
+  covered the public pages, licensing and source manifest.
+- The [alpha23 build guide](COMPACT_REBUILD.md) identifies driver source
+  `9580824`. The source archive includes the exact inputs and the earlier
+  alpha21 guide. Both copies of the driver package have SHA-256
+  `adaad8ae510a9ba01273fae42f0bd60690ba1d25c8a0d1dc6d7e81377a1b2aff`.
+- One approved signature binds compact revision 8 to the AppImage,
+  driver, corresponding source archive and build snapshot. It expires
+  on 22 January 2027 at 15:32:53 UTC. Alpha18, alpha19, alpha21 and
+  alpha23 verified the signature offline with revisions 5, 6 and 7 cached.
+- Check every public download before deploying the catalog and download
+  links on `main`. Preserve existing releases, the source tag and the
+  legacy catalog. Exclude private signing inputs, logs and device captures.
+  Further signatures and releases require separate approval.
+
+## Publication record for PRE-ALPHA.9
+
+The [December 23 pre-release](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.9)
+has [seven verified downloads](evidence/PRE_ALPHA9_PUBLICATION_20261223.json).
+All seven files downloaded without authentication matched the local sizes
+and SHA-256 digests. The public AppImage passed its six self-tests.
+The embedded package matched the standalone driver. The distribution
+check covered the source archive, build inputs and distribution lock.
+The eight earlier releases retained their asset IDs, names, sizes and digests.
+
 # PRE-ALPHA.8 · Release checklist
 
 [Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_8.md)

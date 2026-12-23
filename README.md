@@ -43,24 +43,25 @@ guided calibration without leaving the dashboard.
 
 ## Downloads
 
-**[Download the alpha21 AppImage](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.8/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha21-x86_64.AppImage)** · [Checksums](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.8/SHA256SUMS) · [All files and release notes](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.8)
+**[Download the alpha23 AppImage](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.9/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha23-x86_64.AppImage)** · [Checksums](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.9/SHA256SUMS) · [All files and release notes](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.9)
 
-For **CachyOS and Garuda Linux on x86-64**. The AppImage includes driver `-28`.
-You only need the AppImage for setup. [Check its SHA-256 digest](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_8.md)
-before opening it.
+For **CachyOS and Garuda Linux on x86-64**. The AppImage includes driver `-30`.
+[Check its SHA-256 digest](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md)
+before opening it. This release adds a live gyro cube and fixes a bug
+that could leave the receiver unresponsive after a service restart.
 
 | Version | Setup and older downloads |
 | --- | --- |
-| Control Center alpha21 with driver `-28` | [PRE-ALPHA.8](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.8) · [Setup and recovery](docs/DESKTOP_SETUP.md) |
+| Control Center alpha23 with driver `-30` | [PRE-ALPHA.9](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.9) · [Setup and recovery](docs/DESKTOP_SETUP.md) |
+| Control Center alpha21 with driver `-28` | [PRE-ALPHA.8](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.8) · [Earlier release](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_8.md) |
 | Control Center alpha19 with driver `-26` | [PRE-ALPHA.7](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.7) · [Earlier release](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md) |
 | Control Center alpha18 with driver `-25` | [PRE-ALPHA.6](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.6) · [Earlier release](docs/RELEASE_PRE_ALPHA_6.md) |
 | Earlier driver `-20.1` | [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5) · [Manual installation and verification](docs/INSTALLATION.md) |
 | Older Garuda app `alpha2` | [PRE-ALPHA.4 archive](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4) · Its signed package list has expired. |
 
-**Using alpha18 or alpha19?** Keep the driver installed and download
-alpha21. **Check for updates** shows available versions. If your desktop
-menu still opens the old app, replace the AppImage there. **Uninstall**
-in the app removes the driver.
+**Using alpha18, alpha19 or alpha21?** Keep the driver installed.
+**Check for updates** shows available versions. Download alpha23 and point your
+desktop shortcut to the new AppImage. **Uninstall** removes the driver.
 
 **Already using alpha2?** Download the AppImage above once to switch to
 the new update key. Keep your working installation in place.
@@ -79,12 +80,12 @@ the new update key. Keep your working installation in place.
 3. Plug in the receiver and switch on the controller. Check the battery and
    move both sticks. The driver keeps running after you close the app.
 
-| Already installed? | What happens when you open alpha21 |
+| Already installed? | What happens when you open alpha23 |
 | --- | --- |
 | Public `-20.1` | If the checks pass, choose **Repair** and review the change. |
-| Verified local `-23` or `-24` | The app offers `-28` automatically. It can schedule the update for the next boot if needed. |
-| Verified `-25`, `-26` or local `-27` | The app offers `-28` automatically. The connection may drop briefly. |
-| Current `-28` | Check inputs, pause the driver, **Repair** or **Uninstall**. |
+| Verified local `-23` or `-24` | The app offers `-30` automatically. It can schedule the update for the next boot if needed. |
+| Verified `-25` through `-29` | The app offers `-30` automatically. The connection may drop briefly. |
+| Current `-30` | Check inputs, pause the driver, **Repair** or **Uninstall**. |
 
 **Leave the receiver plugged in.** Restart the PC yourself if prompted.
 If the Steam mapping changes, sign out and back in once.
@@ -101,8 +102,9 @@ If the Steam mapping changes, sign out and back in once.
   library from the app to assign them for each game in Steam Input.
 - **Vibration** · Test the two grips and two triggers individually.
   [Trigger effects in games](docs/TRIGGER_BRIDGE.md) depend on game support.
-- **Motion** · Try the experimental gyro with [Steam Input or Eden](docs/SDL_EDEN_GYRO.md).
-  The scale is uncalibrated. Steam may display zero even when motion works in a game.
+- **Test gyro** · Turn the controller to rotate the cube. **Recenter** resets
+  only the view. The scale is experimental. [Steam Input or Eden](docs/SDL_EDEN_GYRO.md)
+  can use gyro data even if Steam displays zero.
 
 <a id="project-status-and-supported-scope"></a>
 
@@ -112,13 +114,18 @@ If the Steam mapping changes, sign out and back in once.
 | --- | --- |
 | Standard G7 Pro with 2.4 GHz receiver (`109c`) | Main test device. Wired and Bluetooth operation remain unverified. |
 | G7 Pro Zenless Zone Zero Edition (`105e`) | Experimental support with limited hardware coverage. |
-| G7 Pro Dragon’s Dogma 2 Edition (`106b`) | Experimental 2.4 GHz support. M1 and Share are separate. Calibration and all four motors passed simulated tests. Hardware validation is pending. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) remains open. |
-| CachyOS desktop, x86-64 | Updated `-26` to `-28` without rebooting, with the standard receiver plugged in and idle. After a later reboot, all 50 samples included stick, trigger and gyro data. [Test details](docs/RELEASE_AUDIT.md) |
+| G7 Pro Dragon’s Dogma 2 Edition (`106b`) | Experimental 2.4 GHz support. M1 and Share are separate. Tests of service restart, calibration and all four motors used simulated devices. Hardware validation is pending. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) remains open. |
+| CachyOS desktop, x86-64 | Updated `-29` to `-30` without rebooting, with the standard receiver plugged in and the controller on. The direct update from `-28` was simulated. |
 | Garuda Linux desktop, x86-64 | Coverage is limited to isolated checks. A clean hardware installation is still pending. |
 | Gamescope / Gaming Mode | Run setup from the desktop. [Gamescope integration](docs/STEAM_GAMESCOPE.md) is optional. |
 
-A controller may still lose inputs after a long wireless idle period or a
-reconnect. Alpha21 does not support firmware updates.
+**Standard receiver (`109c`) on CachyOS** · During a separate service restart,
+the service stopped in 1.32 s. The gap between valid gyro readings was
+2.564 s. During a later PC reboot, the service stopped in 1.28 s and
+started automatically on boot. [Test details](docs/RELEASE_AUDIT.md)
+
+Inputs may still drop out after long wireless idle periods or reconnects.
+Alpha23 does not support firmware updates.
 
 ## Help and development
 

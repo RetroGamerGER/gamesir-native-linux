@@ -16,6 +16,17 @@ changes locally. No public remote, tag, upload or push without explicit
 maintainer approval. Preserve third-party notices and source provenance.
 Own sources use GPL-2.0-only; preserve the UAPI Linux-syscall-note exception.
 
+## PRE-ALPHA.9 · Control Center alpha23 and driver -30
+
+Follow the [release checklist](docs/PUBLIC_RELEASE_CHECK.md) and
+[compact update policy](docs/COMPACT_UPDATES.md). Keep driver inputs
+`9580824`, build snapshot `3eba7d2`, catalog revision 8 and prior releases
+immutable. The [hardware checks](docs/RELEASE_AUDIT.md) covered an active
+standard `109c`, a service restart and a PC reboot. Tests of `-30` with
+an existing block or a `106b` restart used simulated devices. Keep
+issue #2 open for hardware testing. Further signatures,
+live installations, activation and publication require separate approval.
+
 ## PRE-ALPHA.8 · Control Center alpha21 and driver -28
 
 Read the [release checklist](docs/PUBLIC_RELEASE_CHECK.md),

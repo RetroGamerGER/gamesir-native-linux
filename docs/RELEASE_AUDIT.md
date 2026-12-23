@@ -1,3 +1,76 @@
+# PRE-ALPHA.9 · Driver -30 · 23 December 2026
+
+[Control Center alpha23](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md)
+bundles `gamesir-native-dkms 0.1.0.alpha3-30`. The build snapshot is
+`3eba7d2` and the driver inputs are from `9580824`. The session service
+changed between `-29` and `-30`. The kernel module sources stayed the same.
+
+## What failed before the update
+
+On `-28` a service restart after a package update failed to confirm a
+return to `100a/xpad`. During a later PC reboot the service spent 75.06 s
+stopping and exited with status 1. The logs were consistent with an
+existing block. Its exact state could no longer be checked after reboot.
+
+On the intermediate `-29` build the service stopped in 1.37 s and released
+the interface. The next process rejected the handover because it compared
+the saved boot ID before reading the current one. The initial simulation
+had already populated that value. Recovery required unplugging the
+receiver, confirming its absence during pause, resuming and reconnecting.
+
+## Active standard receiver on CachyOS
+
+The `3537:109c` receiver stayed plugged in throughout the following checks
+on Linux `7.4.0-1-cachyos`.
+
+| Operation | Observed result with alpha23 and `-30` |
+| --- | --- |
+| Upgrade from `-29` with the controller on | The USB instance stayed the same. All 50 samples before and all 50 after the upgrade were valid. |
+| One additional service restart | The service stopped in 1.32 s. The new process acquired the same free interface. The gap between valid sensor readings was 2.564 s, followed by 100 valid readings. |
+| PC reboot | The service stopped successfully in 1.28 s with `shutdown_quiesced`. The session ended cleanly. A return to `100a/xpad` was never observed. |
+| Automatic startup | After controller power-on all 100 samples included both sticks, both triggers and all three gyro axes. Battery status was available. The app reported ready and another 50 samples passed. The service confirmed 60 s of stable operation without restarting. |
+
+The two PC reboot timings describe different starting conditions. The
+1.28 s measurement covers a healthy session. Only the simulation below
+repeated the blocked-session case with `-30`.
+
+All 220 regular files in the driver, calibration and Steam packages
+matched the AppImage. The module built for `7.4.0-1-cachyos`,
+`6.18.69-1-cachyos-lts` and `7.3.9-arch1-1`. Only the first kernel was
+booted in this test. DKMS warned about the deprecated CLEAN option.
+The kernel reported an external module with an unverified signature
+and loaded it on this host.
+
+## Gyro display and remaining hardware checks
+
+The live motion test used the alpha22 gyro dialog with the real sensor
+reader and isolated setup. All 710 samples were valid. The cube rotated
+and could be recentered. Alpha23 retains this view. The `-30` service
+also returned 320 valid gyro samples at rest. Angular accuracy remains
+unverified.
+
+The hardware run did not cover a separate power-off, direct upgrade from
+`-28` to `-30`, Garuda installation, full stick travel, individual buttons,
+motor response or calibration writes. The Dragon’s Dogma 2 receiver
+still needs physical testing under
+[issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2).
+
+## Offline checks for alpha23
+
+- Two builds matched byte for byte for the AppImage, corresponding
+  sources and driver package. The checks included builds from Git and
+  from the source archive.
+- 2,412 automated tests, 67 SDL cases, kernel build and static checks,
+  and six AppImage self-tests passed. Upgrade tests simulated `-28` and
+  `-29` on CachyOS and Garuda.
+- With a fresh service host and simulated USB devices, the packaged
+  `-29` service rejected both `109c` and `106b` handovers. Both became
+  active under `-30` after the first successful scan and boot ID check.
+- With a previously blocked session and a stable replacement under
+  `xpad`, the wait fell from 75.1 to 1.1 simulated seconds. Both versions
+  reported failure. Driver `-30` retained the block and logged
+  `shutdown_blocked`.
+
 # PRE-ALPHA.8 · Driver -28 · 23 December 2026
 
 [Control Center alpha21](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_8.md)

@@ -4,29 +4,67 @@ Alle Make-Ziele sind offline. Keine Installation, erhöhten
 Rechte, USB-Kommandos, Modulaktivierung oder Treiberwechsel sind Bestandteil.
 Voraussetzung: vorhandenes Python ≥ 3.11, Make und clang mit ASan/UBSan.
 
-## G7-Pro-Gerätefamilie mit alpha21 und Treiber -28
+## PRE-ALPHA.9 mit alpha23 und Treiber -30
 
-Die [Anleitung zu PRE-ALPHA.8](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_8.md#deutsch)
-beschreibt die Downloads. Mit `make test-alpha` lassen sich die
-Diensttests ohne Hardware wiederholen. `tests/test_service_haptics.py`
+Die [Anleitung zu PRE-ALPHA.9](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md#deutsch)
+beschreibt die Downloads. Die folgenden Prüfungen laufen ohne Controller.
+
+- `make test-alpha` führt unter anderem `tests/test_system_shutdown.py` aus.
+  Ein neuer Dienstprozess darf bei `109c` und `106b` erst nach erfolgreicher
+  Geräteerkennung die Kennung des Systemstarts vergleichen und nur dieselbe
+  freigegebene Schnittstelle übernehmen. Pausieren und Deinstallieren
+  erfordern die bestätigte Rückgabe oder die stabile Abwesenheit des Geräts.
+- Ist die Rückgabe bereits gesperrt und bei einem Systemstopp am selben
+  Anschluss eine andere Instanz desselben Modells unter xpad zu sehen,
+  muss der Dienst nach erneuter Prüfung `shutdown_blocked` melden. Er
+  behält die Sperre und endet mit Fehler. Im simulierten Paketvergleich
+  sank die Wartezeit von 75,1 auf 1,1 virtuelle Sekunden. Diese Zeit
+  beschreibt nur diesen Fehlerfall.
+- `tests/test_upgrade_handoff.py` prüft die Übergabe beim Update.
+  `make test-control-center` enthält `tests/test_desktop_runtime.py`
+  mit den simulierten Wechseln von `-28` und `-29` auf `-30`. Die
+  Upgrade-Prüfungen deckten CachyOS und Garuda ab.
+- `make test-control-center-ui` prüft in `tests/test_compact.py` die
+  Bewegung des Gyro-Würfels, **Zentrieren** und den Verlust des Signals.
+  Der Test darf weder eine Kalibrierung noch einen Motorimpuls oder
+  andere Schreibzugriffe auf den Controller auslösen.
+- `--bundle-desktop-self-test` prüft die AppImage ohne erhöhte Rechte
+  und simuliert die Einrichtung auf beiden Distributionen.
+
+Für den Build `3eba7d2` bestanden 2.181 Tests aus `make test` und 231
+aus `make test-control-center-ui`. Hinzu kamen 67 SDL-Prüfungen und
+sechs Selbsttests der AppImage.
+
+**Echter Standardempfänger auf CachyOS.** Die AppImage aktualisierte
+`-29` auf `-30` bei eingeschaltetem Controller und eingestecktem
+`3537:109c` ohne Rechnerneustart. Bei einem anschließenden Dienstneustart
+dauerte der Stopp 1,32 Sekunden. Zwischen den gültigen Sensorabfragen
+lagen 2,564 Sekunden. Danach kamen 100 gültige Antworten von derselben
+USB-Instanz.
+
+Beim späteren Rechnerneustart stoppte der Dienst in 1,28 Sekunden mit
+`shutdown_quiesced`. Eine Rückkehr zu `100a/xpad` wurde nicht beobachtet.
+Der Dienst startete automatisch. Nach dem Einschalten des Controllers
+lieferten alle 100 Abfragen gültige Stick-, Trigger- und Gyrowerte.
+Der frühere Stopp mit `-28` dauerte nach einer fehlgeschlagenen Rückgabe
+75,06 Sekunden. Die Protokolle deuten auf eine bestehende Sperre hin.
+Mit `-30` war die Sitzung vor dem Neustart intakt. Ein vollständiges
+Ausschalten und der Fehlerfall mit bestehender Sperre wurden mit `-30`
+am Gerät nicht geprüft. Weitere Ergebnisse stehen im
+[Prüfbericht](RELEASE_AUDIT.md).
+
+## G7-Pro-Gerätefamilie und frühere Prüfung mit alpha21 und Treiber -28
+
+Die [Anleitung zu PRE-ALPHA.8](RELEASE_PRE_ALPHA_8.md#deutsch)
+beschreibt den früheren Download. `tests/test_service_haptics.py`
 und `tests/test_tmr_maintenance.py` prüfen die vier Motoren und die
 Kalibrierung mit simulierten Geräten für `109c`, `105e` und `106b`.
 Bei unbekannten Kennungen oder einem Gerätewechsel müssen die Befehle
-abgelehnt werden. `tests/test_upgrade_handoff.py` prüft die Übergabe
-beim Update mit simulierten Empfängern.
+abgelehnt werden. `make test-control-center-ui` prüft die Auswahl des
+Empfängers und der Motoren.
 
-`tests/test_system_shutdown.py` trennt das Herunterfahren des Rechners
-von Stopp und Neustart des Dienstes. Bei `106b` und ab dem lokalen
-Teststand `-30` auch bei `109c` darf der Dienst nur
-die nachweislich freigegebene USB-Instanz erneut übernehmen. Pausieren
-und Deinstallieren erfordern weiterhin die bestätigte Rückgabe oder die
-stabile Abwesenheit des Geräts. `make test-control-center-ui` prüft die
-Bedienung einschließlich der Auswahl des Empfängers und der Motoren.
-Der Aufruf `--bundle-desktop-self-test` mit der geprüften AppImage
-simuliert die Einrichtung auf CachyOS und Garuda.
-
-**Ergebnisse am Standardempfänger auf CachyOS.** Während des Updates
-von `-26` auf `-28` blieb der Empfänger im Ruhemodus `0575` eingesteckt.
+Beim Wechsel von `-26` auf `-28` unter CachyOS blieb der Standardempfänger
+im Ruhemodus `0575` eingesteckt.
 Der Treiberwechsel gelang ohne Neustart. Bei einem späteren Neustart
 stoppte der Dienst ohne aktive Funkverbindung in 36,35 ms. Nach dem
 Systemstart wechselte der Empfänger von `0575` zu `109c`. Alle 50
@@ -34,7 +72,6 @@ lesenden Stichproben lieferten beide Sticks, beide Trigger und drei
 Gyroachsen. Diese Werte belegen die Datenübertragung. Der vollständige
 Stickweg, Motorimpulse und das Schreiben einer Kalibrierung wurden dabei
 nicht geprüft. Die Abnahme mit echter `106b`-Hardware steht noch aus.
-Weitere Ergebnisse stehen im [Prüfbericht](RELEASE_AUDIT.md).
 
 ## Frühere Prüfung von Herunterfahren und Neustart mit Treiber -26
 
@@ -55,7 +92,7 @@ verwendet keine Geräte. `make test-alpha` muss auch direkt nach dem Entpacken
 ohne vorhandenes `build/` funktionieren.
 
 `make test-public-readme` prüft beide Sprachen, die Links und die Trennung
-zwischen alpha21 und den älteren Downloads. `make test-control-center`
+zwischen alpha23 und den älteren Downloads. `make test-control-center`
 prüft die archivierte, signierte Paketliste aus PRE-ALPHA.4 zum Ausgabezeitpunkt
 und ihre Ablehnung nach Ablauf. Der kompakte Schlüssel muss den alten Katalog
 abweisen. `python3 -B scripts/maintain_release_catalog.py` meldet für diese

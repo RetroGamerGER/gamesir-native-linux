@@ -1,3 +1,35 @@
+# PRE-ALPHA.9 · Receiver recovery and live gyro view · Driver -30
+
+[Control Center alpha23](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md)
+targets x86-64 CachyOS and Garuda Linux. The build for
+`v0.1.0-pre-alpha.9` uses snapshot `3eba7d2`, driver inputs `9580824`
+and [compact catalog](COMPACT_UPDATES.md) revision 8.
+
+**Test gyro** shows a cube that turns with the controller. **Recenter**
+resets the view only. Rotation is relative to the starting position and
+can drift. The display skips gaps longer than 250 ms and resets when the
+receiver changes. The numeric readings retain the original sensor values.
+
+The standard `3537:109c` receiver now shares the checked service restart
+path with `3537:106b`. When the service confirms a clean end to a session
+and releases the exact USB interface, it saves the handover. The next
+process reads the current boot ID during device discovery before comparing
+it with the saved ID. Reuse requires the same boot and the same free
+interface. Pause and uninstall still require a verified return to
+`100a/xpad` or stable absence.
+
+During reboot or power-off the service can report a previous return
+timeout sooner. This requires a confirmed `END`, a different instance
+of the same model stable under `xpad` on that port and a second check of
+the system shutdown job. The service logs `shutdown_blocked`, keeps the
+block and exits with an error. [Runtime rules](ALPHA_RUNTIME.md)
+
+The [hardware checks on CachyOS](RELEASE_AUDIT.md) covered an active
+standard receiver across a `-29` to `-30` upgrade, a service restart and a
+PC reboot. The blocked-session case and `106b` restart were simulated.
+[Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2)
+still needs Dragon’s Dogma 2 hardware validation.
+
 # PRE-ALPHA.8 · GameSir G7 Pro family · Driver -28
 
 [Download and verify alpha21](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_8.md)
