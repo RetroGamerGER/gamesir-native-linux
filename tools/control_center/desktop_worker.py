@@ -55,10 +55,11 @@ def transaction(action, fingerprint, uid, package, progress):
         def handover():
             nonlocal warm, original
             snapshot = handover_snapshot(prior)
-            if snapshot:
+            if snapshot or previous_source:
                 original = upgrade_source(host['kernel'], public['installed'])
                 if previous_source and previous_source != original:
                     raise BackendError('host_changed')
+            if snapshot:
                 progress('receiver_handover')
                 warm = snapshot
             return False
@@ -91,6 +92,7 @@ def transaction(action, fingerprint, uid, package, progress):
         return manager_change(action, host['kernel'], TARGET, progress, prior_paused=prior)['state']
     result = finish_change(action, host['kernel'], TARGET, progress,
                            prior_paused=prior, replaced=plan['reinstall'], previous_source=previous_source,
+                           verified_from=public['installed'] if previous_source else None,
                            warm=warm)
     if action in ('install', 'repair'):
         # Use the verified Polkit caller, never an account supplied by the UI.

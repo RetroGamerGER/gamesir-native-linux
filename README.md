@@ -33,7 +33,7 @@ Use the **GameSir G7 Pro** on Linux with its **2.4 GHz USB receiver**.
 The native driver exposes the four extra buttons separately, reports battery
 level and gives games access to motion data and vibration.
 
-The new **GameSir Control Center** brings setup and testing into one window
+The **GameSir Control Center** brings setup and testing into one window
 on CachyOS and Garuda Linux. Watch both sticks move, test a trigger or start
 guided calibration without leaving the dashboard.
 
@@ -43,17 +43,22 @@ guided calibration without leaving the dashboard.
 
 ## Downloads
 
-**[Download the alpha18 AppImage](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.6/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha18-x86_64.AppImage)** · [Checksums](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.6/SHA256SUMS) · [All files and release notes](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.6)
+**[Download the alpha19 AppImage](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.7/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha19-x86_64.AppImage)** · [Checksums](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.7/SHA256SUMS) · [All files and release notes](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.7)
 
-For **CachyOS and Garuda Linux on x86-64**. The AppImage includes driver `-25`.
-You only need the AppImage for setup. [Check its SHA-256 digest](docs/RELEASE_PRE_ALPHA_6.md)
+For **CachyOS and Garuda Linux on x86-64**. The AppImage includes driver `-26`.
+You only need the AppImage for setup. [Check its SHA-256 digest](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md)
 before opening it.
 
 | Version | Setup and older downloads |
 | --- | --- |
-| Control Center alpha18 with driver `-25` | [PRE-ALPHA.6](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.6) · [Setup and recovery](docs/DESKTOP_SETUP.md) |
+| Control Center alpha19 with driver `-26` | [PRE-ALPHA.7](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.7) · [Setup and recovery](docs/DESKTOP_SETUP.md) |
+| Control Center alpha18 with driver `-25` | [PRE-ALPHA.6](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.6) · [Earlier release](docs/RELEASE_PRE_ALPHA_6.md) |
 | Earlier driver `-20.1` | [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5) · [Manual installation and verification](docs/INSTALLATION.md) |
 | Older Garuda app `alpha2` | [PRE-ALPHA.4 archive](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4) · Its signed package list has expired. |
+
+**Using alpha18?** Download alpha19 above. The update check reports
+available versions. Keep driver `-25` installed. The new AppImage includes
+the fix for long shutdown delays with the standard receiver plugged in.
 
 **Already using alpha2?** Download the AppImage above once to switch to
 the new update key. Keep your working installation in place.
@@ -72,11 +77,12 @@ the new update key. Keep your working installation in place.
 3. Plug in the receiver and switch on the controller. Check the battery and
    move both sticks. The driver keeps running after you close the app.
 
-| Already installed? | What happens when you open alpha18 |
+| Already installed? | What happens when you open alpha19 |
 | --- | --- |
 | Public `-20.1` | If the checks pass, choose **Repair** and review the change. |
-| Verified local `-23` or `-24` | The app offers the update to `-25` automatically. You can cancel. |
-| Current `-25` | Check inputs, pause the driver, **Repair** or **Uninstall**. Removing the AppImage alone leaves the driver installed. |
+| Verified local `-23` or `-24` | The app offers the update to `-26` automatically. You can cancel. |
+| Verified `-25` | The app offers `-26`. An in-place transfer briefly interrupts the connection with the receiver still plugged in. |
+| Current `-26` | Check inputs, pause the driver, **Repair** or **Uninstall**. Removing the AppImage alone leaves the driver installed. |
 
 **Leave the receiver plugged in.** If the old driver cannot release it, the
 app can prepare the update for your next boot. Restart when convenient.
@@ -104,12 +110,13 @@ The app never reboots the PC on its own. [Update and recovery steps](docs/DESKTO
 | --- | --- |
 | Standard G7 Pro with 2.4 GHz receiver | Main test device. Wired and Bluetooth operation remain unverified. |
 | G7 Pro Zenless Zone Zero Edition | Experimental support with limited hardware coverage. |
-| CachyOS desktop, x86-64 | Verified `-24` → `-25` with the receiver attached, one restart and live inputs afterward. |
-| Garuda Linux desktop, x86-64 | Alpha18 passed isolated checks. A clean hardware installation is still pending. |
+| G7 Pro Dragon’s Dogma 2 Edition (`106b`) | Unsupported. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) remains open. |
+| CachyOS desktop, x86-64 | Verified `-25` → `-26` with the receiver attached. On two later reboots the service stopped in 1.21 and 1.26 seconds. [Test details](docs/RELEASE_AUDIT.md) |
+| Garuda Linux desktop, x86-64 | Coverage is limited to isolated checks. A clean hardware installation is still pending. |
 | Gamescope / Gaming Mode | Run setup from the desktop. [Gamescope integration](docs/STEAM_GAMESCOPE.md) is optional. |
 
 A controller may still lose inputs after a long wireless idle period or a
-reconnect. Alpha18 does not support firmware updates.
+reconnect. Alpha19 does not support firmware updates.
 
 ## Help and development
 

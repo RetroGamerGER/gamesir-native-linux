@@ -13,12 +13,13 @@ from package_host import command, DEPENDENCIES, read
 CORE = 'gamesir-native-dkms'
 LEGACY = '0.1.0.alpha3-23'
 PREVIOUS = '0.1.0.alpha3-24'
-PREDECESSORS = (LEGACY, PREVIOUS)
-TARGET = '0.1.0.alpha3-25'
-HANDOVER_VERSIONS = ('0.1.0.alpha3-25',)
-SOURCE = 'e842b46f878a12285ae4f2dc3bfb589b5635a7ec'
-# Historical guards cannot release an in-place 109c. Only -25's upgrade
-# path may use that operation. Keep every old package pinned separately.
+PUBLIC_25 = '0.1.0.alpha3-25'
+BOOT_PREDECESSORS = (LEGACY, PREVIOUS)
+PREDECESSORS = (*BOOT_PREDECESSORS, PUBLIC_25)
+TARGET = '0.1.0.alpha3-26'
+HANDOVER_VERSIONS = (PUBLIC_25, TARGET)
+SOURCE = 'a7cae5e715d499783c0c1a29aa6fc0f1de55c4fd'
+# Only the -25 and -26 upgrade guards can release a managed 109c in place.
 OLD_GUARDS = {
     'usr/lib/gamesir-native/prepare_remove.py': 'e0409e421cea644f1db05947cd16afbdd30bf4e51c2d141c6bc2d3d92f02547f',
     'usr/share/libalpm/hooks/60-gamesir-native-release.hook': '4a478c84c0bc347c0bc76968ac918e1063e374f49b1040381f343adf6769b44b',
@@ -32,11 +33,12 @@ ACTIVATION_FILES = {
 }
 HISTORY = (*(f'0.1.0.alpha3-{n}' for n in ('16', '17', '18', '19', '20', '20.1', '20.2')), *PREDECESSORS)
 GUARDS = {version: OLD_GUARDS for version in HISTORY}
-for version in PREDECESSORS:
+for version in BOOT_PREDECESSORS:
     GUARDS[version] = {**OLD_GUARDS, **ACTIVATION_FILES}
-GUARDS[TARGET] = {**GUARD_FILES, **ACTIVATION_FILES}
-REVIEW = Review('core', TARGET, '7e092a7fc6b196ccb538365dce45e8fe1cb38f45a7af8cd29d914ee3333255d3',
-                1339078, SOURCE, 'vlocal-25', DEPENDENCIES, HISTORY, tuple(GUARD_FILES.items()))
+for version in HANDOVER_VERSIONS:
+    GUARDS[version] = {**GUARD_FILES, **ACTIVATION_FILES}
+REVIEW = Review('core', TARGET, '6d425c2723e526a62548eaec406c52ea4fa02069689f20e35ae0fcb18e9f8183',
+                2026491, SOURCE, 'vlocal-26', DEPENDENCIES, HISTORY, tuple(GUARD_FILES.items()))
 CORE_ACTIONS = ('install', 'repair', 'remove')
 MANAGER_ACTIONS = ('pause', 'resume')
 ACTIONS = (*CORE_ACTIONS, *MANAGER_ACTIONS, *INTEGRATIONS)

@@ -10,7 +10,7 @@ Mit dem **GameSir G7 Pro** und seinem **2,4-GHz-USB-Empfänger** kannst du
 unter Linux alle vier Zusatztasten getrennt nutzen, den Akkustand ablesen
 und Bewegungssensoren und Vibration ausprobieren.
 
-Das neue **GameSir Control Center** für CachyOS und Garuda Linux zeigt dir
+Das **GameSir Control Center** für CachyOS und Garuda Linux zeigt dir
 beide Sticks live an. Im selben Fenster kannst du den Treiber einrichten,
 die Tasten und Motoren testen oder die Kalibrierung starten.
 
@@ -20,20 +20,26 @@ die Tasten und Motoren testen oder die Kalibrierung starten.
 
 ## Downloads
 
-**[AppImage alpha18 herunterladen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.6/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha18-x86_64.AppImage)** · [Prüfsummen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.6/SHA256SUMS) · [Alle Dateien und Versionshinweise](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.6)
+**[AppImage alpha19 herunterladen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.7/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha19-x86_64.AppImage)** · [Prüfsummen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.7/SHA256SUMS) · [Alle Dateien und Versionshinweise](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.7)
 
-Für **CachyOS und Garuda Linux auf x86-64**. Der Treiber `-25` ist in der AppImage
+Für **CachyOS und Garuda Linux auf x86-64**. Der Treiber `-26` ist in der AppImage
 enthalten. Du brauchst für die Einrichtung nur diese eine Datei. Prüfe vor dem
-ersten Start den [SHA-256-Wert](docs/RELEASE_PRE_ALPHA_6.md#deutsch).
+ersten Start den [SHA-256-Wert](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md#deutsch).
 
 | Version | Anleitung und ältere Downloads |
 | --- | --- |
-| Control Center alpha18 mit Treiber `-25` | [PRE-ALPHA.6](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.6) · [Einrichtung und Hilfe](docs/DESKTOP_SETUP.md) |
+| Control Center alpha19 mit Treiber `-26` | [PRE-ALPHA.7](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.7) · [Einrichtung und Hilfe](docs/DESKTOP_SETUP.md) |
+| Control Center alpha18 mit Treiber `-25` | [PRE-ALPHA.6](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.6) · [Frühere Version](docs/RELEASE_PRE_ALPHA_6.md#deutsch) |
 | Älterer Treiber `-20.1` | [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5) · [Manuelle Installation und Prüfung](docs/INSTALLATION.md) |
 | Ältere Garuda-App `alpha2` | [PRE-ALPHA.4](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4) · Die signierte Paketliste ist abgelaufen. |
 
-**Du nutzt noch alpha2?** Lade die AppImage oben einmal direkt herunter.
-Sie verwendet einen neuen Schlüssel für Updates. Eine funktionierende
+**Du nutzt schon alpha18?** Lade alpha19 oben direkt herunter. Die
+Update-Prüfung zeigt verfügbare Versionen an. Lass den Treiber `-25`
+installiert. Die neue AppImage enthält die Korrektur für die lange
+Wartezeit beim Herunterfahren mit eingestecktem Standardempfänger.
+
+**Du nutzt noch alpha2?** Mit alpha19 wechselst du auf den neuen
+Schlüssel für Updates. Eine funktionierende
 Installation kannst du behalten. [Mehr zum Wechsel](docs/COMPACT_UPDATES.md#deutsch)
 
 ## Einrichtung
@@ -48,11 +54,12 @@ Installation kannst du behalten. [Mehr zum Wechsel](docs/COMPACT_UPDATES.md#deut
    Sticks und prüfe die Anzeige. Du kannst die App danach schließen.
    Der Treiber läuft weiter.
 
-| Dein Treiber | Beim Öffnen von alpha18 |
+| Dein Treiber | Beim Öffnen von alpha19 |
 | --- | --- |
 | Öffentliche `-20.1` | Wenn alle Prüfungen bestanden sind, kannst du über **Reparieren** den Wechsel prüfen und bestätigen. |
-| Geprüfte lokale `-23` oder `-24` | Die App bietet das Update auf `-25` automatisch an. Du kannst abbrechen. |
-| Aktuelle `-25` | Du kannst Eingaben testen, den Treiber pausieren, **Reparieren** oder **Deinstallieren** wählen. Das Löschen der AppImage entfernt den Treiber nicht. |
+| Geprüfte lokale `-23` oder `-24` | Die App bietet das Update auf `-26` automatisch an. Du kannst abbrechen. |
+| Geprüfte `-25` | Die App bietet `-26` an. Bei direkter Übergabe bleibt der Empfänger eingesteckt und die Verbindung setzt kurz aus. |
+| Aktuelle `-26` | Du kannst Eingaben testen, den Treiber pausieren, **Reparieren** oder **Deinstallieren** wählen. Das Löschen der AppImage entfernt den Treiber nicht. |
 
 **Der Empfänger kann beim Update eingesteckt bleiben.** Kann der alte Treiber
 ihn nicht freigeben, bereitet die App das Update für den nächsten Systemstart vor.
@@ -77,12 +84,13 @@ Du bestimmst selbst, wann du neu startest. [Ablauf und Hilfe bei Problemen](docs
 | --- | --- |
 | G7 Pro mit 2,4-GHz-Empfänger | Hauptgerät der Entwicklung. Kabel und Bluetooth sind noch nicht bestätigt. |
 | G7 Pro Zenless Zone Zero Edition | Experimentell, bisher nur teilweise am Gerät getestet. |
-| CachyOS-Desktop, x86-64 | Wechsel von `-24` auf `-25` mit eingestecktem Empfänger, einem Neustart und anschließender Live-Prüfung. |
-| Garuda-Linux-Desktop, x86-64 | Alpha18 hat isolierte Tests bestanden. Eine Neuinstallation auf echter Hardware steht noch aus. |
+| G7 Pro Dragon’s Dogma 2 Edition (`106b`) | Noch nicht unterstützt. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) bleibt offen. |
+| CachyOS-Desktop, x86-64 | Wechsel von `-25` auf `-26` mit eingestecktem Empfänger. Bei zwei späteren Neustarts stoppte der Dienst nach 1,21 und 1,26 Sekunden. [Testdetails](docs/RELEASE_AUDIT.md) |
+| Garuda-Linux-Desktop, x86-64 | Bisher nur isolierte Prüfungen. Eine Neuinstallation auf echter Hardware steht noch aus. |
 | Gamescope und Gaming Mode | Richte den Treiber auf dem Desktop ein. Die [Gamescope-Anbindung](docs/STEAM_GAMESCOPE.md) ist optional. |
 
 Nach längeren Funkpausen oder erneutem Verbinden können Eingaben ausfallen.
-Alpha18 unterstützt keine Firmware-Updates.
+Alpha19 unterstützt keine Firmware-Updates.
 
 ## Hilfe und Mitarbeit
 

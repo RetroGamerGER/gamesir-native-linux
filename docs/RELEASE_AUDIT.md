@@ -1,3 +1,54 @@
+# PRE-ALPHA.7 · Driver -26 · 23 December 2026
+
+[Control Center alpha19](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md) bundles
+`gamesir-native-dkms 0.1.0.alpha3-26`. The following measurements concern
+the driver package. The hardware upgrade used a local installation worker
+before the alpha19 AppImage was built.
+
+## Standard G7 Pro receiver on CachyOS
+
+The same standard `3537:109c` receiver stayed plugged in during the upgrade
+from `-25` to `-26`. The old service released the receiver and unloaded the
+module. The new service reacquired that USB instance without a reboot.
+All 204 installed regular files matched the reviewed `-26` package. The
+kernel sources are unchanged. The service and `gsnative-ctl` implement
+the fix.
+
+| System operation | Driver | GameSir service stop time | Observed result |
+| --- | --- | --- | --- |
+| Two power-offs with the delay | `-25` | 75.08 s and 75.06 s | After 30 s the receiver was still `109c`. The service eventually exited with status 1. |
+| Two reboots after the update | `-26` | 1.21 s and 1.26 s | The service logged `shutdown_quiesced` and exited successfully both times. |
+
+These measurements use systemd's monotonic journal timestamps from
+“Stopping” to “Stopped” on CachyOS 7.4.0-1. They cover only the service.
+The delay was intermittent on `-25`. A return to `100a/xpad` was not
+confirmed on either `-26` reboot. The service retained the receiver record.
+
+The driver started automatically after both reboots. After the first,
+turning on the controller changed the receiver from `0575` to `109c`.
+All 50 passive samples reported both sticks, both triggers, the battery
+and three gyro axes. This check measured data availability. Physical
+range, calibration, vibration and sustained gameplay need separate tests.
+
+## Simulated receiver and failure cases
+
+- With a simulated clock and receiver held at `109c`, the packaged services
+  took 75.1 s on `-25` and 1.1 s on `-26`. The comparisons covered active
+  and waiting states during both power-off and reboot.
+- In a VM with real systemd jobs and simulated USB, manager stop took
+  1.014 s at power-off and 1.013 s at reboot. Manual service stop and
+  restart still required a simulated return to `100a/xpad`. An empty
+  reply could not establish a successful session stop.
+- Tests also covered a changed device instance, failed motor stop,
+  invalid system jobs and disconnection. Without confirmation the ordinary
+  return checks and deadlines remain in force.
+
+A complete power-off with `-26` on hardware, clean installations on both
+desktops and the direct `-20.1` upgrade still need hardware coverage.
+[Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2)
+concerns the Dragon’s Dogma 2 Edition (`106b`). This release covers the
+standard receiver. The cause of missing firmware transitions remains open.
+
 # Control Center alpha18 · 21 December 2026
 
 [PRE-ALPHA.6](RELEASE_PRE_ALPHA_6.md) includes driver `0.1.0.alpha3-25`.

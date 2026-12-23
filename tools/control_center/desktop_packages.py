@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 from artifacts import BackendError, CORE_GUARDS, HEX, MAX_PACKAGE
 from backend import digest
-from desktop_plan import ACTIVATION_FILES, LEGACY, PREDECESSORS, PREVIOUS, TARGET
+from desktop_plan import ACTIVATION_FILES, LEGACY, PREDECESSORS, PREVIOUS, PUBLIC_25, TARGET
 from desktop_tmr import (GAMESCOPE, INTEGRATIONS, STEAM, TMR, VERSIONS,
                          archive_bytes, helper_installed, override_enabled)
 from package_alpm import Alpm, C, version_compare
@@ -24,11 +24,11 @@ from package_host import SystemEvidence, SystemPackages, command, protected, rea
 
 
 CORE = 'gamesir-native-dkms'
-# These local builds are not in the public catalog. Each
-# installed, protected mtree identifies the reviewed build independently of
-# the user-visible version string. Different builds cannot auto-update.
+# Pin the protected local mtree independently of the visible version string.
 LEGACY_MTREE = '8391aa7fdb77c711f4786fad1645ee3b88b0bd46c742d7f4ccda9f5b54a2a346'
 PREVIOUS_MTREE = '0d074cbb0da2c13807b1d716d97314351ab3973b54cee8d9fec5c01253c1dd4e'
+PUBLIC_25_MTREE = '4e548505b96baa32a897f05032fb27ad771dc03f08113711b22c0616dd5b678c'
+TARGET_MTREE = 'e34a29e40c650583f78d562b0f4fc964707a76dc6c612f71d02f5e6cc9adf8fb'
 DEPENDENCIES = (*DRIVER_DEPENDENCIES, 'polkit')
 OPTIONAL = {
     GAMESCOPE: (VERSIONS[GAMESCOPE],),
@@ -111,14 +111,15 @@ def _intact(current, name=CORE):
     return match[2] == '0'
 
 
-def _verified_previous(current=PREVIOUS):
-    if current not in PREDECESSORS:
-        return False
-    expected = LEGACY_MTREE if current == LEGACY else PREVIOUS_MTREE
+def _matches_mtree(current, expected):
     mtree = protected(DATABASE / 'local' / (CORE + '-' + current) / 'mtree')
     return (mtree.stat().st_size <= 1024 * 1024
-            and hashlib.sha256(mtree.read_bytes()).hexdigest() == expected
-            and _intact(current))
+            and hashlib.sha256(mtree.read_bytes()).hexdigest() == expected)
+
+
+def _verified_previous(current=PREVIOUS):
+    pins = {LEGACY: LEGACY_MTREE, PREVIOUS: PREVIOUS_MTREE, PUBLIC_25: PUBLIC_25_MTREE}
+    return current in pins and _matches_mtree(current, pins[current]) and _intact(current)
 
 
 def kernel_package(kernel, inventory):
@@ -501,6 +502,11 @@ def apply_packages(action, kernel, version, inventory, guards, plan, package_byt
             raise BackendError('verification_failed')
     if primary:
         after = {**inventory, **additions}
+        # The public -25 and -26 packages have the same kernel sources.
+        # Verify the replacement's own metadata before starting its manager.
+        if (reinstall and inventory.get(CORE) == PUBLIC_25
+                and not _matches_mtree(version, TARGET_MTREE)):
+            raise BackendError('verification_failed')
         if not _intact(version) or _header(kernel, after)[0] is not None or not helper_installed(after):
             raise BackendError('verification_failed')
         _check_guards(config, guards, version)

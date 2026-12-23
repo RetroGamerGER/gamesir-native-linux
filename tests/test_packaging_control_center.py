@@ -68,7 +68,7 @@ class Packaging(unittest.TestCase):
                 self.assertTrue((dest / 'entry.py').is_file())
 
     def test_assets_are_separate_from_driver_and_desktop_is_read_only(self):
-        self.assertEqual(package.version(), '0.1.0.alpha18')
+        self.assertEqual(package.version(), '0.1.0.alpha19')
         source = (package.ASSETS / 'gamesir-control-center.desktop').read_text()
         for expected in ('Type=Application', 'Exec=gamesir-control-center',
                          'Icon=gamesir-control-center', 'Terminal=false', 'nur lesend'):

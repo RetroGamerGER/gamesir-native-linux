@@ -67,17 +67,18 @@ class Planning(unittest.TestCase):
             self.assertEqual((item['state'], item['actions']), ('repair', ['repair', 'remove']))
         for order, expected in ((1, 'newer'), (-1, 'blocked'), (0, 'blocked')):
             with patch('package_alpm.version_compare', return_value=order):
-                item = snapshot('0.1.0.alpha3-26')[0]
+                item = snapshot('0.1.0.alpha3-27')[0]
                 self.assertEqual((item['state'], item['actions']), (expected, []))
 
     def test_only_healthy_attested_previous_build_is_auto_update_eligible(self):
         for distro in d.PLATFORMS:
-            for state in ('ready', 'waiting', 'active', 'missing', 'paused'):
-                result = snapshot(d.PREVIOUS, state=state, distro=distro, verified_previous=True)[0]
-                self.assertTrue(result['auto_update'])
-                self.assertEqual((result['installed'], result['version']),
-                                 ('0.1.0.alpha3-24', '0.1.0.alpha3-25'))
-                self.assertEqual(result['actions'], ['repair', 'remove'])
+            for installed in ('0.1.0.alpha3-23', '0.1.0.alpha3-24', '0.1.0.alpha3-25'):
+                for state in ('ready', 'waiting', 'active', 'missing', 'paused'):
+                    result = snapshot(installed, state=state, distro=distro, verified_previous=True)[0]
+                    self.assertTrue(result['auto_update'])
+                    self.assertEqual((result['installed'], result['version']), (installed, '0.1.0.alpha3-26'))
+                    self.assertEqual(result['actions'], ['repair', 'remove'])
+                self.assertFalse(snapshot(installed, distro=distro)[0]['auto_update'])
             for version in ('', '0.1.0.alpha3-20.2', d.TARGET):
                 self.assertFalse(snapshot(version, distro=distro, verified_previous=True)[0]['auto_update'])
             for condition in (dict(state='restart'), dict(state='blocked'), dict(state='repair'),
@@ -121,7 +122,7 @@ class Planning(unittest.TestCase):
             self.assertEqual((item['state'], item['actions']), ('repair', ['repair', 'remove']))
             self.assertFalse(item['tmr'])
             host['inventory'].update(VERSIONS)
-            host['inventory'][d.CORE] = '0.1.0.alpha3-26'
+            host['inventory'][d.CORE] = '0.1.0.alpha3-27'
             with patch('package_alpm.version_compare', return_value=1):
                 item = d.plan(host, dict(state='ready', unit=True), dict(helper=True))
             self.assertTrue(item['tmr'] and item['steam'] and item['gamescope'])
@@ -291,8 +292,14 @@ class Controller(unittest.TestCase):
 
 
 class Worker(unittest.TestCase):
-    def test_running_25_passes_verified_receiver_to_activation_without_scheduling(self):
-        review = snapshot(d.TARGET, state='active', reinstall=True)
+    def test_verified_upgrade_and_current_repair_hand_over_without_scheduling(self):
+        for version in (d.PUBLIC_25, d.TARGET):
+            for state in ('active', 'waiting'):
+                with self.subTest(version=version, state=state):
+                    self.handover(version, state)
+
+    def handover(self, version, phase):
+        review = snapshot(version, state=phase, reinstall=True, verified_previous=version == d.PUBLIC_25)
         witness = (71, {'1-3': 'original'})
         events = []
 
@@ -313,8 +320,22 @@ class Worker(unittest.TestCase):
             self.assertEqual(state, 'ready')
             self.assertEqual(events, ['checking', 'committing', 'locked', 'receiver_handover', 'committed'])
             self.assertEqual(finish.call_args.kwargs['warm'], witness)
-            self.assertIsNone(finish.call_args.kwargs['previous_source'])
+            self.assertEqual(finish.call_args.kwargs['previous_source'], 'SOURCE25' if version == d.PUBLIC_25 else None)
+            self.assertEqual(finish.call_args.kwargs['verified_from'], d.PUBLIC_25 if version == d.PUBLIC_25 else None)
             schedule.assert_not_called()
+
+    def test_upgrade_rechecks_attested_module_under_lock_even_without_receiver(self):
+        review = snapshot(d.PUBLIC_25, state='missing', verified_previous=True)
+        with (patch.object(worker, 'check_core'), patch.object(worker, 'inspect_plan', return_value=review),
+              patch('desktop_packages.apply_packages', side_effect=lambda *a, handover: handover()),
+              patch('desktop_runtime.pre_change', return_value=False),
+              patch('desktop_runtime.handover_snapshot', return_value=None),
+              patch('desktop_runtime.upgrade_source', side_effect=['original', 'changed']),
+              patch('desktop_runtime.finish_change') as finish):
+            with self.assertRaisesRegex(BackendError, 'host_changed'):
+                worker.transaction('repair', review[0]['fingerprint'], 1000, b'data', Mock())
+            finish.assert_not_called()
+            self.enroll.assert_not_called()
 
     def test_failed_upgrade_only_restores_an_intact_stopped_original(self):
         _, host, _ = snapshot(d.TARGET)
@@ -423,7 +444,8 @@ class Worker(unittest.TestCase):
                 self.enroll.assert_called_once_with(1000)
                 apply.assert_called_once()
                 self.assertEqual(finish.call_args.kwargs,
-                                 dict(prior_paused=True, replaced=True, previous_source='SOURCE23', warm=None))
+                                 dict(prior_paused=True, replaced=True, previous_source='SOURCE23',
+                                      verified_from=d.PREVIOUS, warm=None))
 
     def test_changed_module_before_update_never_mutates(self):
         review = snapshot(d.PREVIOUS, verified_previous=True)

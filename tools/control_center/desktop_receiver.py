@@ -16,16 +16,16 @@ import stat
 import sys
 
 
-ROOT = Path('/var/lib/gamesir-native-update-25')
-UNIT = Path('/etc/systemd/system/gamesir-native-update-25.service')
-OLDER_UNIT = UNIT.with_name('gamesir-native-update-24.service')
+ROOT = Path('/var/lib/gamesir-native-update-26')
+UNIT = Path('/etc/systemd/system/gamesir-native-update-26.service')
+OLDER_JOBS = ('gamesir-native-update-24', 'gamesir-native-update-25')
 LINK = UNIT.parent / 'multi-user.target.wants' / UNIT.name
 FAILED = 'receiver_update_failed'
 
 
 def _unit(digest):
     return f"""[Unit]
-Description=GameSir G7 Pro driver update to revision 25
+Description=GameSir G7 Pro driver update to revision 26
 Before=gamesir-native.service
 RefuseManualStart=yes
 RequiresMountsFor=/var/lib /usr /boot
@@ -76,7 +76,7 @@ if __name__ == '__main__':
 from artifacts import BackendError
 import desktop_runtime as runtime
 from desktop_haptics import ensure_haptics, local_identity
-from desktop_plan import (CORE, GUARDS, PREDECESSORS, PREVIOUS, LEGACY, TARGET, check_core, inventory, token)
+from desktop_plan import (BOOT_PREDECESSORS, CORE, GUARDS, PREVIOUS, LEGACY, TARGET, check_core, inventory, token)
 from desktop_tmr import ARCHIVES, check_archive
 from package_alpm import version_compare
 from package_host import command, protected, read
@@ -111,9 +111,11 @@ def needs_restart(prior_paused):
 
 def pending():
     """Only recognize this exact root-owned job. Never follow a UI path."""
-    # A previous AppImage may already have scheduled an upgrade to -24.
+    # A previous AppImage may already have scheduled an upgrade to -24 or -25.
     # Never overwrite that approval or race it at boot.
-    _check(not os.path.lexists(OLDER_UNIT) and not os.path.lexists(LINK.with_name(OLDER_UNIT.name)))
+    for job in OLDER_JOBS:
+        _check(not any(os.path.lexists(path) for path in
+                       (ROOT.with_name(job), UNIT.with_name(job + '.service'), LINK.with_name(job + '.service'))))
     if not any(os.path.lexists(p) for p in (UNIT, LINK, ROOT)):
         return False
     protected(LINK.parent, directory=True)
@@ -129,7 +131,7 @@ def pending():
 def _approval(host, plan, uid, previous_source):
     from desktop_packages import kernel_package
 
-    _check(host['inventory'].get(CORE) in PREDECESSORS and not host['restricted']
+    _check(host['inventory'].get(CORE) in BOOT_PREDECESSORS and not host['restricted']
            and plan.get('verified_previous') is True and plan['reinstall']
            and not plan['install_error'] and not plan['remove_error']
            and not plan['dependencies'] and not plan['repair_integrations'] and previous_source
@@ -250,7 +252,7 @@ def _apply(approved):
 
     host = platform_facts()
     installed = host['inventory'].get(CORE)
-    _check(installed in PREDECESSORS)
+    _check(installed in BOOT_PREDECESSORS)
     kernel, uid = host['kernel'], approved['uid']
     _check(runtime.BOOT_FORMAT.fullmatch(host['boot']) and host['boot'] != approved['boot'])
     _offline_unit()

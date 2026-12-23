@@ -35,7 +35,7 @@ class Compact(unittest.TestCase):
                                               error='', gyro=[1, 0, -.5], buttons=['L4'], lt=.5)
         self.vibrate = Mock(return_value='ok')
         self.calibrate = Mock()
-        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha18'},
+        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha19'},
                                           'driver': {'version': TARGET}}, b'fixture'))
 
     def open(self, initial=None, auto=True):
@@ -89,7 +89,7 @@ class Compact(unittest.TestCase):
     def test_unverified_or_wrong_version_never_prompts(self):
         self.open(fixture('repair', installed=PREVIOUS, auto_update=False))
         self.assertFalse(self.controller.writes)
-        for changes in (dict(installed=TARGET), dict(installed='0.1.0.alpha3-26'),
+        for changes in (dict(installed=TARGET), dict(installed='0.1.0.alpha3-27'),
                         dict(installed='0.1.0.alpha3-20.2'), dict(distribution='arch'),
                         dict(error='host_changed'), dict(actions=[]), dict(fingerprint='')):
             self.model.auto_install = True
@@ -145,7 +145,7 @@ class Compact(unittest.TestCase):
         self.assertFalse(self.model.view['canInstall'])
 
     def test_newer_is_read_only_even_with_bogus_actions(self):
-        self.open(fixture('newer', installed='0.1.0.alpha3-26', tmr=True, actions=['remove', 'repair', 'pause']))
+        self.open(fixture('newer', installed='0.1.0.alpha3-27', tmr=True, actions=['remove', 'repair', 'pause']))
         self.wait(lambda: self.panel.view['connected'])
         for action in ('calibrate', 'vibration', 'pause', 'resume', 'steam', 'gamescope'):
             self.panel.action(action)
@@ -323,7 +323,7 @@ class Compact(unittest.TestCase):
         def slow(cancelled, *, previous):
             started.set()
             unblock.wait(3)
-            return {'app': {'version': '0.1.0.alpha19'}, 'driver': {'version': TARGET}}, b'late'
+            return {'app': {'version': '0.1.0.alpha20'}, 'driver': {'version': TARGET}}, b'late'
         self.update.side_effect = slow
         self.open()
         self.addCleanup(unblock.set)
@@ -341,13 +341,13 @@ class Compact(unittest.TestCase):
 
     def test_signed_app_update_with_unchanged_driver_and_failed_recheck(self):
         self.open()
-        self.update.return_value = ({'app': {'version': '0.1.0.alpha19'},
+        self.update.return_value = ({'app': {'version': '0.1.0.alpha20'},
                                      'driver': {'version': TARGET}}, b'fixture')
         self.panel.action('updates')
         self.wait(lambda: not self.panel.task)
         self.assertEqual(self.panel.view['updateStatus'], 'published')
-        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha19')
-        self.assertIn('0.1.0.alpha19', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
+        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha20')
+        self.assertIn('0.1.0.alpha20', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
         self.window.findChild(QObject, 'compactDialog').close()
         self.wait(lambda: not self.panel.reserved())
         self.update.side_effect = ValueError('untrusted')

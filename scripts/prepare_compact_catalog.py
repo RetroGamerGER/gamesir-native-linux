@@ -9,10 +9,13 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/control_center'))
-from compact_catalog import (APP_VERSION, MIN_REVISION, POLICY_NAME, REPOSITORY, TAG,
+from compact_catalog import (APP_VERSION, POLICY_NAME, REPOSITORY, TAG,
                              filenames, policy, validate)
 from desktop_plan import REVIEW
 from package_wire import encode
+
+
+RELEASE_REVISION = 6
 
 
 def measure(path):
@@ -23,7 +26,7 @@ def measure(path):
                 'sha256': hashlib.file_digest(stream, 'sha256').hexdigest()}
 
 
-def build(directory, source_commit, issued_at, revision=MIN_REVISION):
+def build(directory, source_commit, issued_at, revision=RELEASE_REVISION):
     policy((ROOT / 'packaging/control-center' / POLICY_NAME).read_bytes())
     rows = {name: measure(directory / filename)
             for name, filename in filenames(APP_VERSION, REVIEW.version).items()}
@@ -49,7 +52,7 @@ def main():
     parser.add_argument('--assets', type=Path, required=True)
     parser.add_argument('--source-commit', help='full reviewed Git commit, required for preparation')
     parser.add_argument('--issued-at', type=int, help='UTC Unix time, defaults to now')
-    parser.add_argument('--revision', type=int, default=MIN_REVISION)
+    parser.add_argument('--revision', type=int, default=RELEASE_REVISION)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--prepare', type=Path, help='new file ending in .payload.json')
     action.add_argument('--verify', type=Path, help='check unsigned payload and all three artifacts')

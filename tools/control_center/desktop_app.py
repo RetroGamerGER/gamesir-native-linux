@@ -51,7 +51,7 @@ def smoke(base):
     from PySide6.QtCore import QCoreApplication, QEvent, QObject
     from PySide6.QtGui import QGuiApplication
     from compact import CompactModel, EMPTY
-    from desktop_plan import TARGET, PREVIOUS, CORE, PLATFORMS, plan, require_action
+    from desktop_plan import TARGET, PREDECESSORS, CORE, PLATFORMS, plan, require_action
     from desktop_tmr import TMR, VERSIONS, HELPER_FILES
     from desktop_ui import create_desktop
     from stick_calibration import Calibration
@@ -70,14 +70,14 @@ def smoke(base):
         raise RuntimeError('Invalid packaged calibration pins')
 
     class Synthetic:
-        def __init__(self, distro, previous=False):
+        def __init__(self, distro, previous=None):
             self.calls = []
-            initial = {CORE: PREVIOUS, TMR: VERSIONS[TMR]} if previous else {}
+            initial = {CORE: previous, TMR: VERSIONS[TMR]} if previous else {}
             self.host = dict(distribution=distro, kernel='7.3.9-2-' + distro, inventory=initial, restricted=False)
 
         def inspect(self):
             installed = CORE in self.host['inventory']
-            previous = self.host['inventory'].get(CORE) == PREVIOUS
+            previous = self.host['inventory'].get(CORE) in PREDECESSORS
             return plan(self.host, {'state': 'ready', 'token': 'simulated', 'receiver': 'connected', 'unit': installed},
                         {'dependencies': [], 'install_error': '', 'remove_error': '', 'helper': installed,
                          'verified_previous': previous, 'remove': [TMR, CORE] if installed else [],
@@ -129,7 +129,7 @@ def smoke(base):
         raise RuntimeError('Desktop self-test timed out at ' + phase)
 
     with tempfile.TemporaryDirectory() as temp:
-        for distro, previous in ((d, p) for d in PLATFORMS for p in (False, True)):
+        for distro, previous in ((d, p) for d in PLATFORMS for p in (None, *PREDECESSORS)):
             controller = Synthetic(distro, previous)
             calls = []
             first = 'repair' if previous else 'install'
@@ -176,6 +176,7 @@ def smoke(base):
                 engine.window.close()
                 engine.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    print('PASS: CachyOS and Garuda auto-install, verified -24 to -25 upgrade, live sticks, calibration, repair and removal '
+    print(f'PASS: CachyOS and Garuda auto-install, upgrades from {PREDECESSORS} to {TARGET}, '
+          'live sticks, calibration, repair and removal '
           '(synthetic), isolated payload probe, 0 system changes')
     return 0

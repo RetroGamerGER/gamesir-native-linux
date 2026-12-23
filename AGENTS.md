@@ -16,7 +16,18 @@ changes locally. No public remote, tag, upload or push without explicit
 maintainer approval. Preserve third-party notices and source provenance.
 Own sources use GPL-2.0-only; preserve the UAPI Linux-syscall-note exception.
 
-## Current PRE-ALPHA.5 source follow-up — 20 December 2026
+## PRE-ALPHA.7 · Control Center alpha19 and driver -26
+
+Read the [release checklist](docs/PUBLIC_RELEASE_CHECK.md),
+[project state](docs/PROJECT_STATE.md) and [compact update policy](docs/COMPACT_UPDATES.md).
+Use `GameSir Native Linux <release version> · <main change>` as the release
+title. Keep the approved driver package and its source inputs at `a7cae5e`
+immutable. Report actual hardware results separately from simulated tests.
+The shutdown change applies to the standard `109c` receiver. The `106b`
+report in issue #2 remains open. Signing, live installation, activation
+and publication each require separate maintainer approval.
+
+## Earlier PRE-ALPHA.5 source follow-up — 20 December 2026
 
 The public driver release is [PRE-ALPHA.5](docs/RELEASE_PRE_ALPHA_5.md)
 from c16610f. The local repairs are based on GitHub main 7764c36.

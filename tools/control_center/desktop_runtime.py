@@ -469,8 +469,17 @@ def _wait_handover(pid, targets):
         time.sleep(0.2)
 
 
-def finish_change(action, kernel, version, progress, *, prior_paused, replaced, previous_source=None, warm=None):
+def finish_change(action, kernel, version, progress, *, prior_paused, replaced,
+                  previous_source=None, verified_from=None, warm=None):
     """Verify the confirmed operation independently of the package exit status."""
+    def verified_build(source):
+        # The attested -25 -> -26 upgrade changes only userspace. Both
+        # packages' mtree pins and integrity were checked by the worker.
+        # Do not extend this exception to future releases or other origins.
+        if (verified_from, version) == ('0.1.0.alpha3-25', '0.1.0.alpha3-26'):
+            return action == 'repair' and replaced and bool(source) and source == previous_source
+        return bool(source) and source != previous_source
+
     failure = 'removal_failed' if action == 'remove' else 'verification_failed'
     try:
         _require(action in ('install', 'repair', 'remove') and os.geteuid() == 0)
@@ -487,7 +496,7 @@ def finish_change(action, kernel, version, progress, *, prior_paused, replaced, 
             if previous_source is not None:
                 # A reboot cannot repair a stale on-disk build.
                 disk = _module(kernel, base)
-                _require(disk and disk != previous_source, 'verification_failed')
+                _require(verified_build(disk), 'verification_failed')
             return _result('restart')
         source = _module(kernel, base)
         if source is None and loaded is None:
@@ -502,7 +511,7 @@ def finish_change(action, kernel, version, progress, *, prior_paused, replaced, 
             return _result('restart')
         # A stale DKMS build can still report the same module version and
         # vermagic after a failed package hook. Never activate that build.
-        _require(source and source != previous_source, 'verification_failed')
+        _require(verified_build(source), 'verification_failed')
         progress('activating')
         failure = 'activation_failed'
         unit = _service()

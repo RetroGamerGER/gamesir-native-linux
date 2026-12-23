@@ -4,7 +4,16 @@ Alle Make-Ziele sind offline. Keine Installation, erhöhten
 Rechte, USB-Kommandos, Modulaktivierung oder Treiberwechsel sind Bestandteil.
 Voraussetzung: vorhandenes Python ≥ 3.11, Make und clang mit ASan/UBSan.
 
-## Nachprüfung auf Basis von PRE-ALPHA.5
+## Herunterfahren und Neustart mit Treiber -26
+
+`make test-alpha` prüft mit `tests/test_system_shutdown.py` die Erkennung
+der systemd-Aufträge und den Sitzungsstopp für `109c`. Fehlende Bestätigung,
+ein anderer Empfänger am selben Anschluss und eine unbestätigte Rückgabe
+beim manuellen Stopp müssen als Fehler erkennbar bleiben. Die Tests
+verwenden simulierte Geräte. Die [Ergebnisse am echten Standardempfänger](RELEASE_AUDIT.md)
+erfassen die Zeit zum Beenden des Dienstes bei zwei Rechnerneustarts.
+
+## Weitere Prüfungen
 
 `make test-startup` verbindet die simulierten Kernel-Funktionen mit dem
 echten Statusclient und der Dienstlogik. Es prüft zwei Schlafzyklen vor der
@@ -14,7 +23,7 @@ verwendet keine Geräte. `make test-alpha` muss auch direkt nach dem Entpacken
 ohne vorhandenes `build/` funktionieren.
 
 `make test-public-readme` prüft beide Sprachen, die Links und die Trennung
-zwischen alpha18 und den älteren Downloads. `make test-control-center`
+zwischen alpha19 und den älteren Downloads. `make test-control-center`
 prüft die archivierte, signierte Paketliste aus PRE-ALPHA.4 zum Ausgabezeitpunkt
 und ihre Ablehnung nach Ablauf. Der kompakte Schlüssel muss den alten Katalog
 abweisen. `python3 -B scripts/maintain_release_catalog.py` meldet für diese

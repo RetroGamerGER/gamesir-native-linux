@@ -136,7 +136,7 @@ class PublicReadmeTests(unittest.TestCase):
                             ids.add(re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-"))
                         self.assertIn(unquote(parsed.fragment), ids)
 
-    def test_downloads_point_to_alpha18_and_preserve_earlier_releases(self):
+    def test_downloads_point_to_alpha19_and_preserve_earlier_releases(self):
         releases = "https://github.com/RetroGamerGER/gamesir-native-linux/releases/"
         for lang, page in (('en', 'README.md'), ('de', 'README.de.md')):
             text = read_document(page)
@@ -145,16 +145,16 @@ class PublicReadmeTests(unittest.TestCase):
             with self.subTest(page=page):
                 self.assertIn(f'docs/images/gamesir-alpha17-{lang}.png', links)
                 self.assertIn('README.md' if lang == 'de' else 'README.de.md', links)
-                for version, tag in (('-20.1', '5'), ('alpha2', '4')):
+                for version, tag in (('alpha18', '6'), ('-20.1', '5'), ('alpha2', '4')):
                     row = next(line for line in table.splitlines() if version in line)
                     self.assertIn(releases + 'tag/v0.1.0-pre-alpha.' + tag, row)
-                current = next(line for line in table.splitlines() if line.startswith('|') and '-25' in line)
+                current = next(line for line in table.splitlines() if line.startswith('|') and '-26' in line)
                 self.assertIn('docs/DESKTOP_SETUP.md', current)
-                self.assertIn('alpha18', current)
-                self.assertIn(releases + 'tag/v0.1.0-pre-alpha.6', current)
-                download = releases + 'download/v0.1.0-pre-alpha.6/'
+                self.assertIn('alpha19', current)
+                self.assertIn(releases + 'tag/v0.1.0-pre-alpha.7', current)
+                download = releases + 'download/v0.1.0-pre-alpha.7/'
                 self.assertEqual([url for url in links if url.endswith('.AppImage')],
-                                 [download + 'GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha18-x86_64.AppImage'])
+                                 [download + 'GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha19-x86_64.AppImage'])
                 self.assertIn(download + 'SHA256SUMS', link_targets(table))
 
     def test_public_entry_guides_do_not_include_private_machine_details(self):

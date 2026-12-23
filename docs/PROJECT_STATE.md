@@ -1,3 +1,24 @@
+# PRE-ALPHA.7 · Shutdown and reboot · 23 December 2026
+
+[Control Center alpha19](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md) includes
+driver `0.1.0.alpha3-26` for x86-64 CachyOS and Garuda desktops. Download
+alpha19 directly to upgrade from alpha18. Both apps use the same [compact
+update key](COMPACT_UPDATES.md). A catalog check reports versions and
+never replaces the AppImage.
+
+With a standard G7 Pro receiver on CachyOS, the installed `-26` service
+stopped in 1.21 and 1.26 seconds during two reboots. The receiver stayed
+plugged in. The driver started automatically and input readings resumed
+after controller power-on. [Hardware and simulation results](RELEASE_AUDIT.md)
+
+On system shutdown or reboot the service verifies the systemd job and
+the end of the exact `109c` session. It records an unconfirmed return to
+`100a/xpad` explicitly. Manual service stops and removal retain their
+existing checks. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) for
+the Dragon’s Dogma 2 Edition (`106b`) remains open.
+
+[Setup and recovery](DESKTOP_SETUP.md) · [Build guide](COMPACT_REBUILD.md)
+
 # Compact Control Center · 21 December 2026
 
 [PRE-ALPHA.6](RELEASE_PRE_ALPHA_6.md) pairs Control Center alpha18 and

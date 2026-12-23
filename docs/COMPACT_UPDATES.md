@@ -7,41 +7,53 @@
 The **AppImage** contains the interface and a specific **driver package**.
 You can close the app after setup. Linux loads the installed driver on its own.
 
+**Already using alpha18?** Download [alpha19](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md) directly.
+Both versions use the same compact update key. **Check for updates**
+reports versions. You choose when to download the new AppImage. The app
+can only install the specific driver bundled with that download.
+
 | Your starting point | What to do |
 | --- | --- |
-| The public alpha2 app | Its package list expired on 21 November 2026. Preserve a working installation. Download [alpha18](RELEASE_PRE_ALPHA_6.md) once to switch update keys. |
-| The public driver `0.1.0.alpha3-20.1` | Alpha18 checks the installed files. If it offers **Repair**, review the plan before accepting. A direct automatic upgrade from this release has not been validated. |
-| A verified development installation of `-23` or `-24` | On opening, the compact app asks once for permission to install `-25`. An attached receiver may cause the update to run at the next normal boot. |
-| The local alpha17 AppImage | Its online check still uses the old channel. An unavailable catalog does not prevent a local driver check or repair. |
-| Control Center alpha18 | **Check for updates** requests the new signed catalog. Without a verified response the app compares local versions only. |
+| Driver `-25` | Leave the receiver plugged in. Close games and controller tools. Open alpha19 and review the automatic offer to install `-26`. An in-place transfer may briefly interrupt the connection. |
+| A verified development installation of `-23` or `-24` | Alpha19 requests permission to install `-26`. An attached receiver may cause the update to run at the next normal boot. |
+| The public driver `0.1.0.alpha3-20.1` | If alpha19 offers **Repair**, review the changes before accepting. A complete upgrade on hardware remains unverified. |
+| The public alpha2 app | Its package list expired on 21 November 2026. Preserve a working installation. Download alpha19 once to switch update keys. |
+| Driver `-26` | Use alpha19 to test inputs, repair or uninstall. Alpha18 treats this driver as newer than its own. |
 
-The old app cannot learn a new trusted key from an online message. Never
+Complete any previously scheduled driver update before starting another
+one. [Receiver handover and recovery](DESKTOP_SETUP.md)
+
+Alpha2 cannot learn a new trusted key from an online message. Never
 change the clock, bypass the signature check or install a key from an issue
-comment. Follow the [download verification instructions](RELEASE_PRE_ALPHA_6.md) before starting alpha18.
+comment. Follow the [download verification instructions](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md)
+before starting alpha19.
 
 ## Deutsch
 
 [Zurück zur deutschen Übersicht](../README.de.md)
 
-Die **AppImage** enthält die Oberfläche und eine feste **Treiberversion**.
-Nach der Einrichtung lädt Linux den Treiber selbstständig. Die App muss
-dafür nicht geöffnet bleiben.
+**Du nutzt schon alpha18?** Lade [alpha19](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md#deutsch)
+direkt herunter. Beide Versionen kennen denselben Update-Schlüssel.
+**Updates prüfen** zeigt Versionsinformationen an. Du entscheidest, wann
+du die neue AppImage herunterlädst. Die App installiert ausschließlich den
+mitgelieferten Treiber. Danach lädt Linux ihn selbstständig.
 
-- **Öffentliche alpha2** · Die Paketliste ist seit dem 21. November 2026
-  abgelaufen. Eine funktionierende Installation kann bleiben. Lade
-  [alpha18](RELEASE_PRE_ALPHA_6.md#deutsch) einmal direkt herunter.
-  Die alte App kennt den neuen Schlüssel nicht.
-- **Öffentliche `-20.1`** · Die kompakte App prüft die vorhandenen Dateien.
-  Wird **Reparieren** angeboten, prüfe die Änderungen vor der Bestätigung.
+- **Treiber `-25`** · Lass den Empfänger eingesteckt. Schließe Spiele und
+  Controller-Programme. Öffne alpha19 und prüfe das angebotene Update auf
+  `-26`. Bei der Übergabe kann die Verbindung kurz aussetzen.
 - **Lokale `-23` und `-24`** · Nach erfolgreicher Prüfung erscheint die
-  Systemabfrage für `-25` automatisch. Lass den Empfänger eingesteckt.
-  Bei **Update vorbereitet** entscheidest du, wann du neu startest.
-- **Lokale alpha17** · Sie fragt noch den alten Katalog ab. Die Prüfung
-  kann fehlschlagen. Die lokale Reparatur bleibt davon unabhängig.
-- **Testversion alpha18** · Nur **Updates prüfen** fragt den neuen
-  Katalog bei GitHub ab. Bei einem Verbindungsfehler oder einer ungültigen Signatur
-  vergleicht die App nur den installierten Treiber mit dem in der AppImage.
-  Der Abgleich lädt keine Programme und ändert keinen Treiber.
+  Systemabfrage für `-26` automatisch. Bei **Update vorbereitet** entscheidest
+  du, wann du neu startest.
+- **Öffentliche `-20.1`** · Wird **Reparieren** angeboten, prüfe die Änderungen
+  vor der Bestätigung. Der vollständige Wechsel am Gerät steht noch aus.
+- **Öffentliche alpha2** · Die Paketliste ist seit dem 21. November 2026
+  abgelaufen. Eine funktionierende Installation kann bleiben. Lade alpha19
+  direkt herunter. Die alte App kennt den neuen Schlüssel nicht.
+- **Treiber `-26`** · Verwende alpha19 zum Testen, Reparieren und Deinstallieren.
+  Für alpha18 ist der Treiber zu neu.
+
+Schließe ein bereits vorbereitetes Update vor dem nächsten Wechsel ab.
+[Hilfe beim Update](DESKTOP_SETUP.md#bedienung)
 
 Bitte ändere bei einer abgelaufenen Paketliste weder die Systemzeit noch
 die Prüfung der Signatur. Den öffentlichen Schlüssel brauchst du nicht
@@ -52,7 +64,9 @@ selbst zu installieren.
 The compact policy in `packaging/control-center/compact-signing-policy.json`
 pins a single Ed25519 public key. Its SHA-256 identifier is
 `8e636f45c6384da13039ff5a0df8fc2576a5935974331a122ae731995b067b80`.
-The minimum revision is **5**, above all previous catalog revisions.
+The minimum revision is **5** for both alpha18 and alpha19. PRE-ALPHA.7
+uses revision **6**. Keep the existing key and verify the transition from
+a cached revision 5 in both clients.
 The legacy `release-signing-policy.json` and `updates/pre-alpha.json` in the
 repository remain available for historical verification. They are excluded from the compact app's
 update settings. Existing helpers and installed systems retain their policy.

@@ -1,3 +1,33 @@
+# PRE-ALPHA.7 · Release checklist
+
+[Release guide](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md) · [Driver validation](RELEASE_AUDIT.md) ·
+[Catalog verification](COMPACT_UPDATES.md)
+
+Use the GitHub title format `GameSir Native Linux <release version> · <main change>`.
+Name the affected component when it helps users choose a download. For
+`v0.1.0-pre-alpha.7` use **GameSir Native Linux PRE-ALPHA.7 · Shutdown & Reboot Fix (Driver -26)**.
+Keep Git tags in the established `v0.1.0-pre-alpha.N` format. State the
+actual AppImage and driver versions in both languages in the release notes.
+
+- Review public ancestry from `89dd12e`, the staged files, history and
+  distribution inputs for private material. Preserve existing source
+  attributions, the legacy catalog and all published assets.
+- Check that the standalone `-26` package and the archive in alpha19
+  match the accepted package SHA-256
+  `6d425c2723e526a62548eaec406c52ea4fa02069689f20e35ae0fcb18e9f8183`.
+  Its [build inputs](COMPACT_REBUILD.md) are frozen at `a7cae5e`. The
+  application and current guides use the newer release source snapshot.
+- Check the AppImage, corresponding sources, distribution lock, build
+  inputs, driver package, bilingual release notes and checksums together.
+  Keep hardware results separate from simulated receiver and installer tests.
+- Obtain separate signing and publication approvals. Verify compact
+  revision 6 against the final artifacts and the release source commit.
+  Check the change from revision 5 with alpha18 and alpha19.
+- Attach the reviewed files to the exact source tag. Verify the public
+  downloads before deploying the signed catalog and download links on
+  `main`. Keep private signing inputs, workstation logs and captures out
+  of source and release assets.
+
 # PRE-ALPHA.6 · 21 December 2026
 
 The maintainer approved the [alpha18 release](RELEASE_PRE_ALPHA_6.md)

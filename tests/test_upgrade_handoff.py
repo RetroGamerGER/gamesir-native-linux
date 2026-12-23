@@ -246,8 +246,9 @@ class Handoff(unittest.TestCase):
         self.assertTrue(rt._saved()['paused'])
         if self.failure == 'different-device':
             (self.device / 'devnum').write_text('12')
-        result = rt.finish_change('repair', self.system.release, VERSION, self.system.steps.append,
-                                  prior_paused=previous, replaced=True, warm=witness)
+        result = rt.finish_change('repair', self.system.release, '0.1.0.alpha3-26', self.system.steps.append,
+                                  prior_paused=previous, replaced=True, warm=witness,
+                                  previous_source=desktop.SOURCE, verified_from=VERSION)
         self.assertEqual(self.host.scan()[PORT], old)
         self.assertEqual(self.interface.stat().st_ino, inode)
         self.assertEqual(rt._saved()['boot_id'], desktop.BOOT)

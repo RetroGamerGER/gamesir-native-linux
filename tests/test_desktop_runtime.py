@@ -18,7 +18,7 @@ import desktop_runtime as rt
 from artifacts import BackendError
 
 KERNEL = '7.3.8-1-cachyos'
-VERSION = '0.1.0.alpha3-25'
+VERSION = '0.1.0.alpha3-26'
 BASE = '0.1.0.alpha3'
 SOURCE = '8AF4202815708402A51EAB3'
 SERVICE = ROOT / 'packaging/systemd' / rt.UNIT
@@ -256,6 +256,36 @@ class RuntimeTests(unittest.TestCase):
         result = rt.finish_change('repair', self.release, VERSION, self.steps.append,
                                   prior_paused=False, replaced=True, previous_source='old')
         self.assertEqual(result['state'], 'missing')
+
+    def test_only_attested_25_to_26_expects_an_identical_kernel_build(self):
+        self.package()
+        self.build()
+        self.uid = 0
+        old = '0.1.0.alpha3-25'
+        for before, after, source in (
+                ('0.1.0.alpha3-24', VERSION, SOURCE),
+                (old, '0.1.0.alpha3-27', SOURCE),
+                (old, VERSION, 'unexpected'),
+                (old, VERSION, None)):
+            with self.subTest(before=before, after=after, source=source), self.assertRaisesRegex(
+                    BackendError, 'verification_failed'):
+                rt.finish_change('repair', self.release, after, self.steps.append, prior_paused=False,
+                                 replaced=True, previous_source=source, verified_from=before)
+        self.assertFalse(self.changes or self.received)
+        state = rt.finish_change('repair', self.release, VERSION, self.steps.append, prior_paused=False,
+                                 replaced=True, previous_source=SOURCE, verified_from=old)
+        self.assertEqual(state['state'], 'missing')
+
+    def test_unchanged_source_does_not_authorize_reusing_a_running_module(self):
+        self.running()
+        self.uid = 0
+        args = dict(prior_paused=False, replaced=True, previous_source=SOURCE, verified_from='0.1.0.alpha3-25')
+        result = rt.finish_change('repair', self.release, VERSION, self.steps.append, **args)
+        self.assertEqual(result['state'], 'restart')
+        self.info['srcversion'] = 'unexpected'
+        with self.assertRaisesRegex(BackendError, 'verification_failed'):
+            rt.finish_change('repair', self.release, VERSION, self.steps.append, **args)
+        self.assertFalse(self.changes or self.received)
 
     def test_restart_after_upgrade_still_requires_a_new_on_disk_build(self):
         self.running()

@@ -12,12 +12,14 @@ the `SHA256SUMS` from the same release. After [checking the target system](#1-ch
 go to [package verification and installation](#3-review-and-install-the-package-with-the-service-inactive).
 [Section 2](#2-build-without-installing) is for building your own package from source.
 
-**Public downloads.** For [PRE-ALPHA.6](RELEASE_PRE_ALPHA_6.md) on CachyOS
-or Garuda, the [alpha18 AppImage](DESKTOP_SETUP.md) includes the same `-25`
-package offered separately as `gamesir-native-dkms-0.1.0.alpha3-25-x86_64.pkg.tar.gz`.
-Choose one installation method. [PRE-ALPHA.5](RELEASE_PRE_ALPHA_5.md)
+**Public downloads.** For [PRE-ALPHA.7](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md) on CachyOS
+or Garuda, the [alpha19 AppImage](DESKTOP_SETUP.md) includes the same `-26`
+package offered separately as `gamesir-native-dkms-0.1.0.alpha3-26-x86_64.pkg.tar.gz`.
+Choose one installation method. For an existing `-25` installation from
+[PRE-ALPHA.6](RELEASE_PRE_ALPHA_6.md), download alpha19 and leave the driver
+installed for the upgrade. [PRE-ALPHA.5](RELEASE_PRE_ALPHA_5.md)
 contains the earlier `-20.1` driver. The alpha2 online installer depends
-on an expired package list. [Switching to alpha18](COMPACT_UPDATES.md)
+on an expired package list. [Switching to alpha19](COMPACT_UPDATES.md)
 
 The receiver-wait lifecycle passed one scoped CachyOS insertion and late-power-on test.
 See the [functional audit](FUNCTIONAL_INTEGRATION_AUDIT.md) and the selected release's notes

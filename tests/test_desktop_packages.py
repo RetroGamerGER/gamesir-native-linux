@@ -91,7 +91,7 @@ class Inspection(unittest.TestCase):
         self.db.assert_not_called()
 
     def test_unrecognized_downgrade_and_changed_guards_block_every_action(self):
-        self.inv[pkg.CORE] = '0.1.0.alpha3-26'
+        self.inv[pkg.CORE] = '0.1.0.alpha3-27'
         self.assertEqual(self.inspect()['install_error'], 'unsupported_version')
         self.assertEqual(self.inspect()['remove_error'], 'unsupported_version')
         self._check_guards.assert_not_called()
@@ -160,6 +160,23 @@ class Inspection(unittest.TestCase):
         with patch.object(pkg.os, 'geteuid', return_value=0):
             pkg.apply_packages('repair', KERNEL, TARGET, self.inv, GUARDS, self.inspect(), b'', Mock())
         self.db.assert_not_called()
+
+    def test_public_upgrade_checks_replacement_mtree_even_when_payload_is_intact(self):
+        self.inv.update({pkg.CORE: pkg.PUBLIC_25, pkg.TMR: pkg.VERSIONS[pkg.TMR]})
+        self.helper_installed.return_value = True
+        self.db.side_effect = None
+        with (tempfile.TemporaryDirectory() as cache,
+              patch.object(pkg.os, 'geteuid', return_value=0),
+              patch.object(pkg, 'protected', return_value=Path(cache)),
+              patch.object(pkg, '_verified_previous', return_value=True),
+              patch.object(pkg, '_commit') as commit,
+              patch.object(pkg, '_matches_mtree', return_value=False) as matches):
+            plan = self.inspect()
+            self.assertTrue(plan['verified_previous'])
+            with self.assertRaisesRegex(BackendError, 'verification_failed'):
+                pkg.apply_packages('repair', KERNEL, TARGET, self.inv, GUARDS, plan, b'new', Mock())
+            commit.assert_called_once()
+            matches.assert_called_once_with(TARGET, pkg.TARGET_MTREE)
 
     def test_helper_fresh_upgrade_repair_and_guards(self):
         self.assertTrue(self.inspect()['add_helper'])
@@ -345,12 +362,13 @@ class Evidence(unittest.TestCase):
                 intact.assert_not_called()
 
     def test_local_activation_hook_and_helper_require_extra_ownership_and_hash_checks(self):
-        for version in (pkg.LEGACY, PREVIOUS, TARGET):
+        for version in (pkg.LEGACY, PREVIOUS, pkg.PUBLIC_25, TARGET):
             with (patch.object(pkg.SystemPackages, 'attest_core_guard') as attest,
                   patch.object(pkg.os.path, 'lexists', return_value=False)):
                 pkg._check_guards(CONFIG, GUARDS, version)
                 checked = dict(attest.call_args.args[1].guards)
                 self.assertTrue(ACTIVATION_FILES.items() <= checked.items())
+                self.assertEqual(checked == GUARDS[TARGET], version in (pkg.PUBLIC_25, TARGET))
                 self.assertEqual(len(checked), 5)
                 for name in ACTIVATION_FILES:
                     forged = dict(GUARDS[version])
@@ -365,6 +383,20 @@ class Evidence(unittest.TestCase):
                 for version in (None, '0.1.0.alpha3-20.2', PREVIOUS, TARGET):
                     with self.assertRaisesRegex(BackendError, 'runtime_conflict'):
                         pkg._check_guards(dict(CONFIG, hooks=[tmp]), GUARDS, version)
+
+    def test_public_25_requires_its_own_mtree_and_intact_payload(self):
+        with (patch.object(pkg, '_matches_mtree', return_value=True) as matches,
+              patch.object(pkg, '_intact', return_value=True) as intact):
+            self.assertTrue(pkg._verified_previous(pkg.PUBLIC_25))
+            matches.assert_called_once_with(pkg.PUBLIC_25, pkg.PUBLIC_25_MTREE)
+            self.assertNotIn(pkg.PUBLIC_25_MTREE, (pkg.LEGACY_MTREE, pkg.PREVIOUS_MTREE, pkg.TARGET_MTREE))
+            self.assertFalse(pkg._verified_previous(TARGET))
+            intact.return_value = False
+            self.assertFalse(pkg._verified_previous(pkg.PUBLIC_25))
+            intact.reset_mock()
+            matches.return_value = False
+            self.assertFalse(pkg._verified_previous(pkg.PUBLIC_25))
+            intact.assert_not_called()
 
     def test_package_integrity_requires_complete_check_and_trusted_metadata(self):
         with patch.object(pkg, 'protected') as protect, patch.object(pkg, 'command') as run:
