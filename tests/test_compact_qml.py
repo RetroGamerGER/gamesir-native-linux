@@ -151,7 +151,7 @@ class CompactDashboard(unittest.TestCase):
             self.item('desktopConfirm')
             self.click('desktopCancel')
             self.item('compactDashboard')
-        self.model.receive(fixture('newer', installed='0.1.0.alpha3-29'))
+        self.model.receive(fixture('newer', installed='0.1.0.alpha3-30'))
         for name in ('Repair', 'Remove'):
             self.assertFalse(self.item('compact' + name).isEnabled())
         self.assertFalse(self.driver.writes)
@@ -186,7 +186,7 @@ class CompactDashboard(unittest.TestCase):
         self.wait(lambda: self.model.step == 'building')
         self.assertIn('aktualisieren', self.item('compactSetupTitle').property('text'))
         self.assertEqual(self.item('compactStep2').property('text'),
-                         '0.1.0.alpha3-26  →  0.1.0.alpha3-28')
+                         '0.1.0.alpha3-26  →  0.1.0.alpha3-29')
         self.assertFalse(self.model.review)
         self.assertIn('Neustart', self.item('compactInstallationNotice').property('text'))
         self.assertIn('Vibrationsmotoren', self.item('compactInstallationNotice').property('text'))
@@ -212,7 +212,7 @@ class CompactDashboard(unittest.TestCase):
             status = self.item('compactInstallationStatus')
             self.assertIn(keep, status.property('text'))
             self.assertIn(restart, status.property('text'))
-            self.assertEqual(self.item('compactStep2').property('text'), '0.1.0.alpha3-24  →  0.1.0.alpha3-28')
+            self.assertEqual(self.item('compactStep2').property('text'), '0.1.0.alpha3-24  →  0.1.0.alpha3-29')
             self.assertFalse(self.model.review)
         self.driver.result = fixture('scheduled', installed='0.1.0.alpha3-24', actions=[], auto_update=False,
                                      fingerprint='', step='', error='')
@@ -225,7 +225,7 @@ class CompactDashboard(unittest.TestCase):
             self.assertEqual(self.item('compactSetupTitle').property('text'), title)
             self.assertIn(close, self.item('compactInstallationStatus').property('text'))
             self.assertEqual(self.item('compactStep1').property('text'), installed + '  ·  0.1.0.alpha3-24')
-            self.assertEqual(self.item('compactStep2').property('text'), planned + '  ·  0.1.0.alpha3-28')
+            self.assertEqual(self.item('compactStep2').property('text'), planned + '  ·  0.1.0.alpha3-29')
             self.assertIn('kernel', self.item('compactInstallationStatus').property('text').lower())
         self.assertFalse(self.model.timer.isActive())
         self.assertFalse(self.model.view['busy'])

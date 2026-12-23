@@ -34,6 +34,14 @@ class Decision(unittest.TestCase):
         stack.enter_context(patch.multiple(rt, _service=lambda: self.service, _manager=self.manager,
                                            _saved=lambda: self.saved))
 
+    def test_boot_job_matches_bundled_revision(self):
+        revision = r.TARGET.rsplit('-', 1)[1]
+        job = 'gamesir-native-update-' + revision
+        self.assertEqual(r.ROOT.name, job)
+        self.assertEqual(r.UNIT.name, job + '.service')
+        self.assertEqual(r.LINK.name, r.UNIT.name)
+        self.assertIn('update to revision ' + revision + '\n', r._unit('a' * 64))
+
     def test_only_affected_managed_receiver_is_deferred(self):
         for pid in (None, '105e', '100a', '109c'):
             self.state['devices'] = {PORT: dict(observed_pid=pid)} if pid else {}
@@ -167,7 +175,8 @@ class Migration(unittest.TestCase):
         self.apply.assert_called_once()
 
     def test_previous_pending_job_blocks_a_second_approval(self):
-        for job in ('gamesir-native-update-24', 'gamesir-native-update-25', 'gamesir-native-update-26'):
+        for revision in (24, 25, 26, 27, 28):
+            job = f'gamesir-native-update-{revision}'
             for path in (r.UNIT.with_name(job + '.service'), r.LINK.with_name(job + '.service'),
                          r.ROOT.with_name(job)):
                 path.symlink_to(self.source / 'absent')
@@ -177,7 +186,7 @@ class Migration(unittest.TestCase):
         self.apply.assert_not_called()
 
     def test_handover_revisions_never_enter_boot_path(self):
-        for revision in (plan.PUBLIC_25, plan.PUBLIC_26, plan.LOCAL_27, plan.TARGET):
+        for revision in (plan.PUBLIC_25, plan.PUBLIC_26, plan.LOCAL_27, plan.PUBLIC_28, plan.TARGET):
             self.host['inventory'][r.CORE] = revision
             with self.assertRaisesRegex(BackendError, r.FAILED):
                 r.schedule(self.host, self.plan, False, 'old', self.progress)

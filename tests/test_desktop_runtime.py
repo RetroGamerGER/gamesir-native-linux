@@ -18,7 +18,7 @@ import desktop_runtime as rt
 from artifacts import BackendError
 
 KERNEL = '7.3.8-1-cachyos'
-VERSION = '0.1.0.alpha3-28'
+VERSION = '0.1.0.alpha3-29'
 PUBLIC_26 = '0.1.0.alpha3-26'
 BASE = '0.1.0.alpha3'
 SOURCE = '8AF4202815708402A51EAB3'
@@ -241,11 +241,13 @@ class RuntimeTests(unittest.TestCase):
     def test_upgrade_26_requires_existing_features_then_the_new_106b_interface(self):
         self.running()
         self.receiver()
-        self.assertEqual(rt.upgrade_source(KERNEL, rt.LOCAL_27), SOURCE)
+        for revision in (rt.LOCAL_27, rt.PUBLIC_28):
+            self.assertEqual(rt.upgrade_source(KERNEL, revision), SOURCE)
         (rt.DRIVER / 'acquire_106b').unlink()
-        self.assertEqual(rt.inspect_runtime(KERNEL, rt.LOCAL_27)['state'], 'restart')
-        with self.assertRaisesRegex(BackendError, 'host_changed'):
-            rt.upgrade_source(KERNEL, rt.LOCAL_27)
+        for revision in (rt.LOCAL_27, rt.PUBLIC_28):
+            self.assertEqual(rt.inspect_runtime(KERNEL, revision)['state'], 'restart')
+            with self.assertRaisesRegex(BackendError, 'host_changed'):
+                rt.upgrade_source(KERNEL, revision)
         self.assertEqual(rt.inspect_runtime(KERNEL, PUBLIC_26)['state'], 'ready')
         self.assertEqual(rt.upgrade_source(KERNEL, PUBLIC_26), SOURCE)
         self.assertEqual(self.inspect()['state'], 'restart')
@@ -347,7 +349,7 @@ class RuntimeTests(unittest.TestCase):
                                   prior_paused=False, replaced=True, previous_source='old')
         self.assertEqual(result['state'], 'missing')
 
-    def test_only_attested_25_to_26_expects_an_identical_kernel_build(self):
+    def test_only_attested_userspace_updates_expect_an_identical_kernel_build(self):
         self.package()
         self.build()
         self.uid = 0
@@ -356,6 +358,10 @@ class RuntimeTests(unittest.TestCase):
                 ('0.1.0.alpha3-24', PUBLIC_26, SOURCE),
                 (old, VERSION, SOURCE),
                 (PUBLIC_26, VERSION, SOURCE),
+                (rt.LOCAL_27, VERSION, SOURCE),
+                (rt.PUBLIC_28, '0.1.0.alpha3-30', SOURCE),
+                (rt.PUBLIC_28, VERSION, 'unexpected'),
+                (rt.PUBLIC_28, VERSION, None),
                 (old, PUBLIC_26, 'unexpected'),
                 (old, PUBLIC_26, None)):
             with self.subTest(before=before, after=after, source=source), self.assertRaisesRegex(
@@ -367,15 +373,51 @@ class RuntimeTests(unittest.TestCase):
                                  replaced=True, previous_source=SOURCE, verified_from=old)
         self.assertEqual(state['state'], 'missing')
 
+    def test_28_to_29_requires_repair_and_package_replacement(self):
+        self.package()
+        self.build()
+        self.uid = 0
+        for action, replaced in (('install', True), ('repair', False)):
+            with self.subTest(action=action), self.assertRaisesRegex(BackendError, 'verification_failed'):
+                rt.finish_change(action, self.release, VERSION, self.steps.append, prior_paused=False,
+                                 replaced=replaced, previous_source=SOURCE, verified_from=rt.PUBLIC_28)
+        self.assertFalse(self.changes or self.received)
+
+    def test_28_to_29_reacquires_same_109c_after_module_reload(self):
+        self.package()
+        self.build()
+        self.uid = 0
+        port = '1-2.3'
+        lease = self.handover_fixture(port, '109c')
+        entry = self.reply['devices'].pop(port)
+        self.reply['paused'] = True
+        self.save(paused=True)
+
+        def manager(pid, request='status'):
+            if request == 'resume':
+                self.receiver()
+                self.save(leases={port: lease})
+                self.reply['devices'][port] = entry
+            return self.manager(pid, request)
+
+        with patch.object(rt, '_manager', manager):
+            result = rt.finish_change('repair', self.release, VERSION, self.steps.append, prior_paused=False,
+                                      replaced=True, previous_source=SOURCE, verified_from=rt.PUBLIC_28,
+                                      warm=(76, {port: lease['device']['token']}))
+        self.assertEqual(result['state'], 'ready')
+        self.assertEqual(self.received, ['status', 'resume', 'status'])
+        self.assertEqual([a[2] for a in self.changes], ['start', 'enable'])
+
     def test_unchanged_source_does_not_authorize_reusing_a_running_module(self):
         self.running()
         self.uid = 0
-        args = dict(prior_paused=False, replaced=True, previous_source=SOURCE, verified_from='0.1.0.alpha3-25')
-        result = rt.finish_change('repair', self.release, PUBLIC_26, self.steps.append, **args)
-        self.assertEqual(result['state'], 'restart')
-        self.info['srcversion'] = 'unexpected'
-        with self.assertRaisesRegex(BackendError, 'verification_failed'):
-            rt.finish_change('repair', self.release, PUBLIC_26, self.steps.append, **args)
+        for before, after in (('0.1.0.alpha3-25', PUBLIC_26), (rt.PUBLIC_28, VERSION)):
+            args = dict(prior_paused=False, replaced=True, previous_source=SOURCE, verified_from=before)
+            result = rt.finish_change('repair', self.release, after, self.steps.append, **args)
+            self.assertEqual(result['state'], 'restart')
+            with patch.dict(self.info, srcversion='unexpected'), self.assertRaisesRegex(
+                    BackendError, 'verification_failed'):
+                rt.finish_change('repair', self.release, after, self.steps.append, **args)
         self.assertFalse(self.changes or self.received)
 
     def test_restart_after_upgrade_still_requires_a_new_on_disk_build(self):
@@ -429,6 +471,17 @@ class RuntimeTests(unittest.TestCase):
                 with self.assertRaisesRegex(BackendError, 'verification_failed'):
                     self.finish()
         self.assertFalse(any(c[0] == rt.SYSTEMCTL for c in self.changes))
+
+    def test_older_blocked_receiver_stops_update_before_any_change(self):
+        self.running()
+        self.uid = 0
+        self.save()
+        for pid in ('109c', '106b'):
+            self.reply['devices'] = {'1-2': dict(pid=pid, phase='blocked', observed_driver='xpad')}
+            with self.assertRaisesRegex(BackendError, 'receiver_blocked'):
+                rt.pre_change('repair', rt.PUBLIC_28)
+        self.assertEqual(self.received, ['status', 'status'])
+        self.assertEqual(self.changes, [])
 
     def test_preflight_observes_and_preserves_existing_pause(self):
         self.running()

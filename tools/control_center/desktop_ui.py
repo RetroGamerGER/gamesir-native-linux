@@ -92,6 +92,10 @@ ERRORS = {
                             'Package verification failed. Use a verified package for your system.'),
     'package_failed': ('Der Paketvorgang konnte nicht abgeschlossen werden. Prüfe den aktuellen Zustand.',
                        'The package operation could not finish. Check the current state.'),
+    'receiver_blocked': ('Der GameSir-Dienst hat den Empfänger gesperrt. Lass ihn eingesteckt, '
+                         'starte den PC neu und öffne die App erneut.',
+                         'The GameSir service has blocked the receiver. Leave it plugged in, '
+                         'restart your computer and reopen the app.'),
     'receiver_update_failed': ('Die App konnte die Vorbereitung für den nächsten Neustart nicht bestätigen. '
                                'Wähle „Aktualisieren“, um den Status zu prüfen.',
                                'The app could not confirm that the update is scheduled for your next restart. '

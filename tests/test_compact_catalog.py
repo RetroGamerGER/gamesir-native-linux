@@ -3,6 +3,7 @@
 """Offline compact metadata and draft checks. No signatures generated."""
 import base64
 import copy
+from dataclasses import replace
 from pathlib import Path
 import sys
 import tempfile
@@ -73,9 +74,11 @@ class CompactMetadata(unittest.TestCase):
                              ('0.1.0.alpha21', '0.1.0.alpha3-28', 'v0.1.0-pre-alpha.8'))
             with self.assertRaisesRegex(BackendError, 'rollback'):
                 feed.validate(payload, now=issued_at)
-            # The signed release remains current for alpha21 even though the
-            # local alpha22 build already shares its exact driver.
-            with patch.object(feed, 'APP_VERSION', '0.1.0.alpha21'), patch.object(feed, 'TAG', 'v0.1.0-pre-alpha.8'):
+            # The signed release still has to work with the public alpha21 client.
+            public = replace(REVIEW, version='0.1.0.alpha3-28', size=2034434,
+                             digest='a6905f2aa786fcb42fa9f08a47cc489ab4bf9def0ab5deddd31fb8d8844f9639')
+            with (patch.object(feed, 'APP_VERSION', '0.1.0.alpha21'),
+                  patch.object(feed, 'TAG', 'v0.1.0-pre-alpha.8'), patch.object(feed, 'REVIEW', public)):
                 current, received = feed.check(ASSETS, lambda: False, now=issued_at,
                                                downloader=ReleaseDownloader(Client([Reply(raw)])))
             self.assertEqual((current, received), (item, raw))

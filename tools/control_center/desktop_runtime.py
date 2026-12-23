@@ -17,7 +17,7 @@ import subprocess
 import time
 
 from artifacts import BackendError
-from desktop_plan import HISTORY, LOCAL_27
+from desktop_plan import HISTORY, LOCAL_27, PUBLIC_28
 from desktop_tmr import INTEGRATIONS
 from package_host import ENV, MODINFO, checked_executable, command, protected, read
 
@@ -108,7 +108,7 @@ def _loaded():
 
 def _matches(loaded, base, source, version):
     # Older packages use the same DKMS version but predate acquire_106b.
-    required = LEGACY_PIDS if version in HISTORY and version != LOCAL_27 else PIDS
+    required = LEGACY_PIDS if version in HISTORY and version not in (LOCAL_27, PUBLIC_28) else PIDS
     return (bool(source) and loaded == (base, source) and
             all((DRIVER / ('acquire_' + pid)).is_file() for pid in required))
 
@@ -297,6 +297,11 @@ def pre_change(action, installed):
             reply = _manager(int(unit['MainPID']))
             _require(not saved or saved['paused'] == reply['paused'])
             _require(not reply.get('tmr', {}).get('busy_ports'))
+            if action == 'repair':
+                # The installed manager still owns the handover. An older
+                # failed END cannot be recovered by replacing its package.
+                _require(not any(e.get('phase') == 'blocked' and e.get('pid') in HANDOVER_PIDS
+                                 for e in reply['devices'].values()), 'receiver_blocked')
             return reply['paused']
         _require(action in ('install', 'repair', 'remove'))
         _require(not os.path.lexists(SOCKET))
@@ -491,10 +496,11 @@ def finish_change(action, kernel, version, progress, *, prior_paused, replaced,
                   previous_source=None, verified_from=None, warm=None):
     """Verify the confirmed operation independently of the package exit status."""
     def verified_build(source):
-        # The attested -25 -> -26 upgrade changes only userspace. Both
-        # packages' mtree pins and integrity were checked by the worker.
-        # Do not extend this exception to future releases or other origins.
-        if (verified_from, version) == ('0.1.0.alpha3-25', '0.1.0.alpha3-26'):
+        # Only these reviewed pairs have byte-identical DKMS inputs.
+        # Both packages' mtree pins and integrity were checked by the worker.
+        # Keep each destination literal so a later TARGET cannot inherit it.
+        if (verified_from, version) in (('0.1.0.alpha3-25', '0.1.0.alpha3-26'),
+                                        ('0.1.0.alpha3-28', '0.1.0.alpha3-29')):
             return action == 'repair' and replaced and bool(source) and source == previous_source
         return bool(source) and source != previous_source
 

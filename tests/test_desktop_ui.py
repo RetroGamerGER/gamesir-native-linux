@@ -21,7 +21,7 @@ from desktop_client import DesktopController
 from desktop_ui import ERRORS, create_desktop
 
 
-VERSION = '0.1.0.alpha3-28'
+VERSION = '0.1.0.alpha3-29'
 CORE = 'gamesir-native-dkms'
 REMOVALS = ['gamesir-native-trigger-bridge', 'gamesir-native-steam-gamescope',
             'gamesir-native-steam', 'gamesir-native-tmr-helper', CORE]
@@ -190,6 +190,13 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.model.view['title'], 'Treiber pausiert')
         self.assertFalse(self.controller.writes)
 
+    def test_blocked_receiver_explains_recovery_in_both_languages(self):
+        self.open(fixture('failed', error='receiver_blocked', actions=[]))
+        self.assertIn('starte den PC neu', self.item('Body').property('text'))
+        self.click('En')
+        self.assertIn('restart your computer', self.item('Body').property('text'))
+        self.assertFalse(self.controller.writes)
+
     def test_receiver_preparation_and_error_in_manual_upgrade(self):
         self.controller.hold_step = 'receiver_update'
         self.controller.proceed.clear()
@@ -285,7 +292,7 @@ class Desktop(unittest.TestCase):
         self.assertFalse(self.controller.writes)
 
     def test_newer_install_is_untouched_even_when_offered_an_action(self):
-        self.open(fixture('newer', installed='0.1.0.alpha3-29', error='unsupported_version'))
+        self.open(fixture('newer', installed='0.1.0.alpha3-30', error='unsupported_version'))
         self.assertIn('bleibt erhalten', self.model.view['body'])
         for action in ('install', 'repair', 'remove', 'resume', 'unexpected'):
             self.model.request(action)
