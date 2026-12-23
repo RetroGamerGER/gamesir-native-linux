@@ -50,15 +50,15 @@ class Rebase(unittest.TestCase):
     def test_compact_build_requires_verified_companion_sources(self):
         with self.assertRaisesRegex(ValueError, 'separate matching'):
             prepare.stage_desktop_sources(None, self.root / 'result')
-        (self.root / 'driver-29').mkdir()
-        (self.root / 'driver-29/SHA256SUMS').write_text('not reviewed')
+        (self.root / 'driver-30').mkdir()
+        (self.root / 'driver-30/SHA256SUMS').write_text('not reviewed')
         with self.assertRaisesRegex(ValueError, 'Unreviewed'):
             prepare.stage_desktop_sources(self.root, self.root / 'result')
 
     def test_driver_kit_pins_match_rebuild_inputs(self):
         manifest = ''.join(f'{digest}  {name}\n' for name, digest in desktop_driver.INPUTS.items())
-        self.assertEqual(prepare.DESKTOP_SOURCES['driver-29'], hashlib.sha256(manifest.encode()).hexdigest())
-        self.assertEqual(desktop_driver.NAME, 'gamesir-native-dkms-0.1.0.alpha3-29-x86_64.pkg.tar')
+        self.assertEqual(prepare.DESKTOP_SOURCES['driver-30'], hashlib.sha256(manifest.encode()).hexdigest())
+        self.assertEqual(desktop_driver.NAME, 'gamesir-native-dkms-0.1.0.alpha3-30-x86_64.pkg.tar')
 
     def test_new_app_uses_exact_previous_dependency_and_its_version(self):
         meta, owners = self.run_rebase()
