@@ -259,6 +259,12 @@ class SnapshotTests(unittest.TestCase):
         self.r.write('/sys/bus/usb/devices/8-6/idVendor', '045e')
         self.assertEqual(self.c.collect().facts['receiver'].state, 'absent')
 
+    def test_dd2_identity_does_not_claim_a_wireless_connection(self):
+        self.r.receiver(pid='106b')
+        s = self.c.collect()
+        self.assertEqual([d.identity.value for d in s.devices], ['3537:106b'])
+        self.assertEqual(s.facts['connection'].state, 'unobserved')
+
     def test_partial_usb_identity_cannot_prove_absence(self):
         self.r.receiver()
         self.r.map('/sys/bus/usb/devices/8-6/idProduct').unlink()

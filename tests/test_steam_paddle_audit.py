@@ -18,13 +18,14 @@ from steam_mapping_audit import AuditError, read_regular_log
 
 GUID = '03004535373500009c10000053010000'
 ZZZ_GUID = '03004535373500005e10000007060000'  # SDL fixture-derived 105e/0607 candidate; logs remain synthetic.
+DD2_GUID = '03004535373500006b10000053010000'  # Synthetic 106b/0153 SDL candidate.
 STAMP = '2026-01-01 12:00:00'
 NEW_UI_SHA256 = '5a28c25041d07e69cf591a414519e0cf970b6884c1a0106659dcd9f1fb9586f9'
 NEW_CLIENT_VERSION = '1791918634'
 
 
 def mapping_log(paddles=True, guid=GUID, pid='109c'):
-    value = mapping(guid).replace('misc2:b15,', '')
+    value = mapping(guid) if guid == DD2_GUID else mapping(guid).replace('misc2:b15,', '')
     if not paddles:
         value = ','.join(p for p in value.split(',') if not p.startswith('paddle'))
     return f'[{STAMP}] SDL Mapping for 3537/{pid}: {value}\n'
@@ -72,6 +73,18 @@ class SteamPaddleAudit(unittest.TestCase):
         self.assertFalse(r['ui_capability_gate']['LeftGrip_Upper'])
         self.assertTrue(r['ui_capability_gate']['LeftGrip'])
 
+    def test_106b_catalogue_records_need_their_own_ui_and_exact_paddles(self):
+        value = mapping_log(guid=DD2_GUID, pid='106b')
+        attrs = ui_log(audit.GRIPS | audit.UPPER_GRIPS, pid=0x106b)
+        result = audit.classify(value, attrs, DD2_GUID, 0)
+        self.assertEqual(result['physical_paddle_labels'], 'unconfirmed')
+        self.assertEqual(result['paddle_bindings_match'],
+                         {f'paddle{n}': True for n in range(1, 5)})
+        wrong = audit.classify(value.replace('paddle3:b14', 'paddle3:b13'), attrs, DD2_GUID, 0)
+        self.assertFalse(wrong['paddle_bindings_match']['paddle3'])
+        with self.assertRaises(AuditError):
+            audit.classify(value, ui_log(), DD2_GUID, 0)
+
     def test_mixed_models_correlate_only_selected_guid_product_and_controller(self):
         mappings = mapping_log() + mapping_log(guid=ZZZ_GUID, pid='105e')
         attributes = ui_log(index=0) + ui_log(audit.GRIPS | audit.UPPER_GRIPS, index=1, pid=0x105e)
@@ -86,7 +99,7 @@ class SteamPaddleAudit(unittest.TestCase):
                 audit.classify(mappings, attributes, guid, index)
 
     def test_product_and_serial_family_each_match_selected_guid(self):
-        for guid, pid, wrong in ((GUID, 0x109c, 0x105e), (ZZZ_GUID, 0x105e, 0x109c)):
+        for guid, pid, wrong in ((GUID, 0x109c, 0x105e), (ZZZ_GUID, 0x105e, 0x109c), (DD2_GUID, 0x106b, 0x109c)):
             mapping_text = mapping_log(guid=guid, pid=f'{pid:04x}')
             for attributes in (ui_log(pid=pid).replace(f'ProductID: {pid}', f'ProductID: {wrong}'),
                                ui_log(pid=pid).replace(f'3537-{pid:04x}-', f'3537-{wrong:04x}-')):
@@ -94,7 +107,7 @@ class SteamPaddleAudit(unittest.TestCase):
                     audit.classify(mapping_text, attributes, guid, 0)
 
     def test_declared_mapping_pid_mismatch_is_rejected_before_attribute_matching(self):
-        for guid, pid, declared in ((GUID, 0x109c, '105e'), (ZZZ_GUID, 0x105e, '109c')):
+        for guid, pid, declared in ((GUID, 0x109c, '105e'), (ZZZ_GUID, 0x105e, '109c'), (DD2_GUID, 0x106b, '109c')):
             with self.subTest(guid=guid), self.assertRaisesRegex(AuditError, 'Declared mapping product'):
                 audit.classify(mapping_log(guid=guid, pid=declared), ui_log(pid=pid), guid, 0)
 

@@ -17,6 +17,7 @@ from gamesir_mapping import mapping  # noqa: E402
 GUID = "03004535373500009c10000001000000"
 OTHER_GUID = "03008665373500009c10000001000000"
 ZZZ_GUID = "03004535373500005e10000007060000"  # SDL fixture-derived 105e/0607 candidate; log below is synthetic.
+DD2_GUID = '03004535373500006b10000053010000'  # Synthetic 106b/0153 SDL candidate.
 
 
 def log_line(value, stamp="2026-01-01 12:00:00", pid="109c"):
@@ -58,6 +59,18 @@ class SteamMappingAudit(unittest.TestCase):
                 self.assertTrue(result["candidate_mapping"].endswith("crc:3545,"))
                 self.assertEqual(result["physical_paddle_labels"], "unconfirmed")
 
+    def test_106b_preserves_share_mode_and_selects_only_the_requested_log(self):
+        mixed = log_line(mapping(GUID)) + log_line(mapping(ZZZ_GUID), pid="105e")
+        value = mapping(DD2_GUID) + "crc:3545,"
+        result = audit.audit_text(mixed + log_line(value, pid="106B"), DD2_GUID)
+        self.assertEqual(result["selection"]["distinct_target_guids"], 3)
+        self.assertEqual(result["selection"]["last_matching_line"], 3)
+        self.assertEqual(result["candidate_mapping"], value)
+        self.assertEqual(result["physical_paddle_labels"], "unconfirmed")
+        swapped = value.replace("misc1:b16,misc2:b15,", "misc1:b15,misc2:b16,")
+        with self.assertRaisesRegex(audit.AuditError, "auxiliary buttons differ"):
+            audit.audit_text(log_line(swapped, pid="106b"))
+
     def test_mixed_products_require_selection_and_keep_each_products_latest_record(self):
         text = (log_line(standard_mapping(ZZZ_GUID), pid="105e") +
                 log_line(mapping(GUID)) +
@@ -77,7 +90,7 @@ class SteamMappingAudit(unittest.TestCase):
         self.assertNotIn("physical_paddle_labels", standard)
 
     def test_declared_product_must_match_guid_even_in_an_unselected_record(self):
-        for guid, declared in ((GUID, "105e"), (ZZZ_GUID, "109c")):
+        for guid, declared in ((GUID, "105e"), (ZZZ_GUID, "109c"), (DD2_GUID, "109c"), (GUID, "106b")):
             bad = log_line(mapping(guid), pid=declared)
             for text, selected in ((bad, None), (bad, guid),
                                    (log_line(mapping(GUID)) + bad, GUID)):

@@ -23,7 +23,7 @@ PACKAGES = ('gamesir-native-dkms', 'gamesir-native-steam',
             'gamesir-native-steam-gamescope', 'gamesir-native-trigger-bridge')
 DEPENDENCIES = ('dkms', 'python', 'systemd', 'kmod', 'clang', 'llvm', 'lld',
                 'make', 'gcc', 'binutils')
-PIDS = frozenset(('100a', '109c', '105e', '1022'))
+PIDS = frozenset(('100a', '109c', '105e', '106b', '1022'))
 TOKEN = re.compile(r'[A-Za-z0-9_.+\-]{1,160}\Z')
 
 

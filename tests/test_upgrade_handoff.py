@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Connected 109c across a -25 module replacement in the same simulated boot.
+"""Connected receivers across a module replacement in the same simulated boot.
 
 Run both installed CLIs, the manager, its socket dispatcher, the USB metadata
 adapter and the desktop activation checks. Only the temporary fixture's sysfs
@@ -24,7 +24,7 @@ from input_pair_readiness import Sensor
 rt = desktop.rt
 service = manager_tests.service
 PORT = '1-2.3'
-VERSION = '0.1.0.alpha3-25'
+VERSION = '0.1.0.alpha3-26'
 FIRST = (1 << 56) + 1
 SECOND = (1 << 58) + 1
 
@@ -49,7 +49,7 @@ class Handoff(unittest.TestCase):
         self.now = 10.
         self.generation = 0
         self.events = []
-        self.origin = '109c'
+        self.origin = self.native = '109c'
         self.failure = ''
         self.waiting = False
 
@@ -79,7 +79,7 @@ class Handoff(unittest.TestCase):
                        else [SECOND, SECOND])
         desktop.RuntimeTests.start(self.system)
         self.system.fields['MainPID'] = str(70 + self.generation)
-        for name in ('return_xpad_100a', 'return_xpad_105e', 'release_upgrade_109c'):
+        for name in ('return_xpad_100a', 'return_xpad_105e', 'release_upgrade_109c', 'release_upgrade_106b'):
             self.system.write(rt.DRIVER / name, '')
         self.host = service.Host('/never/executed', rt.STATE.parent, self.sysfs, self.system.root / 'proc')
         self.host.load = lambda: rt._saved() or {}
@@ -118,7 +118,7 @@ class Handoff(unittest.TestCase):
                 # Only the initial cold start may enumerate a new 109c.
                 self.assertEqual(self.generation, 1)
                 self.device.rename(self.system.root / 'before-startup')
-                manager_tests.Adapter.fixture(self, PORT, '109c')
+                manager_tests.Adapter.fixture(self, PORT, self.native)
                 (self.interface / 'driver').unlink()
                 (self.interface / 'driver').symlink_to(rt.DRIVER)
             if self.waiting:
@@ -131,14 +131,14 @@ class Handoff(unittest.TestCase):
                     f'port_token={port} instance_token={instance}\n{text}')
         if job in ('input-info', 'publish-input'):
             if job == 'publish-input':
-                self.system.receiver()
+                self.system.receiver(self.native)
             meta = dict(flags=7 if job == 'publish-input' else 5, port=port, instance=instance,
                         sensor='input7', uniq=f'gsn-{self.interface.name}-{instance}', gyro=100, accel=100)
             return 0, 'input-publication ' + json.dumps(meta)
         if job == 'info':
             if self.host.scan()[PORT].pid == '100a':
                 return 0, 'pid=100a state=1 error=0 OUT=0 session=0 pad=1'
-            return 0, 'pid=109c state=1 error=0 OUT=1 session=1 pad=1'
+            return 0, f'pid={self.native} state=1 error=0 OUT=1 session=1 pad=1'
         self.assertEqual(job, 'end')
         if self.failure == 'replaced':
             (self.device / 'devnum').write_text('11')
@@ -151,7 +151,7 @@ class Handoff(unittest.TestCase):
 
     def kernel_write(self, fd, data):
         """Stand in for the kernel only at the final write to our fake sysfs."""
-        self.assertTrue(os.path.samestat(os.fstat(fd), (rt.DRIVER / 'release_upgrade_109c').stat()))
+        self.assertTrue(os.path.samestat(os.fstat(fd), (rt.DRIVER / ('release_upgrade_' + self.native)).stat()))
         current = self.host.scan()[PORT]
         self.assertEqual(current.driver, 'gs_native')
         self.assertTrue(rt._saved()['leases'][PORT]['end_succeeded'])
@@ -235,9 +235,10 @@ class Handoff(unittest.TestCase):
         self.assertEqual(self.manager.entries[PORT].phase, 'receiver_wait' if self.waiting else 'active')
         self.assertEqual(self.manager.entries[PORT].origin_pid, self.origin)
         old = self.host.scan()[PORT]
-        self.assertEqual(old.pid, '109c')
+        self.assertEqual(old.pid, self.native)
         inode = self.interface.stat().st_ino
-        previous = rt.pre_change('repair', VERSION)
+        previous_version = desktop.VERSION if self.native == '106b' else VERSION
+        previous = rt.pre_change('repair', previous_version)
         witness = rt.handover_snapshot(previous)
         self.assertEqual(witness, (71, {PORT: old.token}))
         self.assertEqual(self.guard(), 0, self.diagnostic.getvalue())
@@ -246,9 +247,10 @@ class Handoff(unittest.TestCase):
         self.assertTrue(rt._saved()['paused'])
         if self.failure == 'different-device':
             (self.device / 'devnum').write_text('12')
-        result = rt.finish_change('repair', self.system.release, '0.1.0.alpha3-26', self.system.steps.append,
+        result = rt.finish_change('repair', self.system.release, desktop.VERSION, self.system.steps.append,
                                   prior_paused=previous, replaced=True, warm=witness,
-                                  previous_source=desktop.SOURCE, verified_from=VERSION)
+                                  previous_source='A' * 24 if previous_version != desktop.VERSION else None,
+                                  verified_from=previous_version)
         self.assertEqual(self.host.scan()[PORT], old)
         self.assertEqual(self.interface.stat().st_ino, inode)
         self.assertEqual(rt._saved()['boot_id'], desktop.BOOT)
@@ -259,6 +261,26 @@ class Handoff(unittest.TestCase):
                          ['start', 'claim', 'bootstrap', 'release-upgrade', 'end', 'detach',
                           'stop', 'unload', 'start', 'resume', 'claim', 'bootstrap'])
         return result
+
+    def test_direct_106b_repair_reacquires_exact_interface(self):
+        self.native = self.origin = '106b'
+        self.assertEqual(self.replace_module()['state'], 'ready')
+        self.assertEqual(self.events.count('publish-input'), 2)
+
+    def test_106b_from_stock_reacquires_standby_interface(self):
+        self.native = '106b'
+        self.origin = '100a'
+        self.waiting = True
+        self.assertEqual(self.replace_module()['state'], 'waiting')
+        self.waiting = False
+        self.sleep(4)
+        self.assertEqual(self.manager.entries[PORT].phase, 'active')
+        self.assertEqual(self.manager.entries[PORT].device.pid, '106b')
+
+    def test_106b_replacement_during_end_is_never_detached(self):
+        self.native = self.origin = '106b'
+        self.refuse('replaced')
+        self.assertNotIn('detach', self.events)
 
     def test_active_109c_republishes_input_on_same_usb_instance(self):
         self.assertEqual(self.replace_module()['state'], 'ready')

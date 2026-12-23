@@ -173,6 +173,36 @@ class InputTests(unittest.TestCase):
             self.assertEqual(value['buttons'], ['X'] + [('L4', 'R4', 'L5', 'R5')[i] for i in indices])
         self.assertEqual(self.opened, ['event4'])
 
+    def test_dd2_live_input_keeps_share_m_and_all_four_paddles_separate(self):
+        interface, supply = self.bind(pid='106b')
+        usb = interface.parent.resolve()
+        info = usb.stat()
+        token = f'{self.boot.read_text().strip()}:{usb}:{info.st_dev}:{info.st_ino}:2:4:106b'
+        self.axes[:6] = [32767, 32767, 511, -32768, -32768, 1023]
+        self.buttons = {167, 704, 705, 706, 707, 708}
+        self.assertEqual(self.reader.sample(), dict(
+            connected=True, port='2-1.3', pid='106b', error='', battery=67,
+            instance=hashlib.sha256(token.encode()).hexdigest(),
+            lx=1., ly=-1., rx=-1., ry=1., lt=511 / 1023, rt=1.,
+            buttons=['L4', 'R4', 'L5', 'R5', 'Share', 'M'], gyro=[.07, -2293.76, 2293.69]))
+        (supply / 'online').write_text('0')
+        self.inactive('offline')
+        (supply / 'online').write_text('1')
+        self.nodes['event4'].pid = '109c'
+        self.inactive('unavailable')
+
+    def test_dd2_never_enables_selection_by_itself_or_merges_multiple_streams(self):
+        self.bind(pid='106b')
+        self.bind(port='2-3', pid='106b', n=7)
+        for _ in range(2):
+            sample = self.reader.sample()
+            self.assertEqual(sample['error'], 'multiple')
+            self.assertFalse(sample['selection_available'])
+        self.bind(port='2-4', pid='105e', n=10)
+        self.now += 1
+        self.assertTrue(self.reader.sample()['selection_available'])
+        self.assertFalse(self.opened)
+
     def test_held_keys_and_release(self):
         self.bind()
         self.buttons = {167, 304, 305, 307, 308, 310, 311, 314, 315, 316, 317, 318, 708}
@@ -292,8 +322,8 @@ class InputTests(unittest.TestCase):
         self.axes[2] = 1024
         self.inactive('unavailable')
 
-    def broker(self):
-        interface, _ = self.bind()
+    def broker(self, pid='109c'):
+        interface, _ = self.bind(pid=pid)
         self.sample = self.reader.sample()
         self.target = dict(name='GameSir G7 Pro', port=self.sample['port'],
                            instance=self.sample['instance'], busy=False)
@@ -332,6 +362,15 @@ class InputTests(unittest.TestCase):
             self.assertEqual(len(self.fds), 2)
             self.timer.reset_mock()
             self.factory.reset_mock()
+
+    def test_dd2_and_unidentified_receivers_cannot_start_a_motor_or_ask_for_access(self):
+        self.broker('106b')
+        self.assertTrue(self.sample['connected'])
+        for pid in ('106b', '100a', '', None):
+            for motor in range(4):
+                self.assertEqual(vibration.pulse(dict(self.sample, pid=pid), motor), 'unavailable')
+        self.factory.assert_not_called()
+        self.process.run.assert_not_called()
 
     def test_pulse_requires_unprivileged_access_and_known_instance(self):
         self.broker()

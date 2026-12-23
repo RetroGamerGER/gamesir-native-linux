@@ -23,6 +23,10 @@ BOOT_ID = Path('/proc/sys/kernel/random/boot_id')
 INTERFACE = re.compile(r'([1-9][0-9]*-[1-9][0-9]*(?:\.[1-9][0-9]*)*):1\.0')
 PAD = 'GameSir G7 Pro'
 MOTION = PAD + ' Motion Sensors'
+# The DD2 receiver is accepted for passive telemetry only. Calibration and
+# motor tests require independent approval for this hardware.
+OUTPUT_PIDS = ('109c', '105e')
+LIVE_PIDS = (*OUTPUT_PIDS, '106b')
 ERRORS = (OSError, ValueError, RuntimeError, struct.error)
 KEYS = {
     304: 'A', 305: 'B', 307: 'X', 308: 'Y', 310: 'LB', 311: 'RB',
@@ -107,7 +111,7 @@ def _discover(port):
                 or _text(usb / 'idVendor').lower() != '3537'):
             continue
         pid = _text(usb / 'idProduct').lower()
-        if pid in ('109c', '105e'):
+        if pid in LIVE_PIDS:
             devices.append(_Receiver(interface, match[1], pid, _identity(interface), _instance(usb, pid)))
     return devices
 
@@ -207,6 +211,7 @@ class LiveReader:
         self._pad = self._sensor = self._receiver = None
         self._scan_at = 0.
         self._error = 'absent'
+        self._selection_available = False
 
     def close(self):
         for device in (self._sensor, self._pad):
@@ -214,6 +219,13 @@ class LiveReader:
                 device.close()
         self._pad = self._sensor = self._receiver = None
         self._scan_at = 0.
+        self._selection_available = False
+
+    def _inactive(self):
+        data = _empty(self._error, self._receiver)
+        if self._error == 'multiple':
+            data['selection_available'] = self._selection_available
+        return data
 
     def _motion(self, scan):
         if not self._pad.uniq:
@@ -241,15 +253,16 @@ class LiveReader:
             return _empty('permission', None)
         scan = now >= self._scan_at
         if not scan and not self._pad:
-            return _empty(self._error, self._receiver)
+            return self._inactive()
         try:
             if scan:
                 devices = _discover(self._port)
                 if len(devices) != 1:
                     self.close()
                     self._error = 'multiple' if devices else 'absent'
+                    self._selection_available = any(d.pid in OUTPUT_PIDS for d in devices)
                     self._scan_at = now + .4
-                    return _empty(self._error, None)
+                    return self._inactive()
                 if self._receiver != devices[0]:
                     self.close()
                     self._receiver = devices[0]

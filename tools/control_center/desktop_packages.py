@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 from artifacts import BackendError, CORE_GUARDS, HEX, MAX_PACKAGE
 from backend import digest
-from desktop_plan import ACTIVATION_FILES, LEGACY, PREDECESSORS, PREVIOUS, PUBLIC_25, TARGET
+from desktop_plan import ACTIVATION_FILES, LEGACY, PREDECESSORS, PREVIOUS, PUBLIC_25, PUBLIC_26, TARGET
 from desktop_tmr import (GAMESCOPE, INTEGRATIONS, STEAM, TMR, VERSIONS,
                          archive_bytes, helper_installed, override_enabled)
 from package_alpm import Alpm, C, version_compare
@@ -28,13 +28,14 @@ CORE = 'gamesir-native-dkms'
 LEGACY_MTREE = '8391aa7fdb77c711f4786fad1645ee3b88b0bd46c742d7f4ccda9f5b54a2a346'
 PREVIOUS_MTREE = '0d074cbb0da2c13807b1d716d97314351ab3973b54cee8d9fec5c01253c1dd4e'
 PUBLIC_25_MTREE = '4e548505b96baa32a897f05032fb27ad771dc03f08113711b22c0616dd5b678c'
-TARGET_MTREE = 'e34a29e40c650583f78d562b0f4fc964707a76dc6c612f71d02f5e6cc9adf8fb'
+PUBLIC_26_MTREE = 'e34a29e40c650583f78d562b0f4fc964707a76dc6c612f71d02f5e6cc9adf8fb'
+TARGET_MTREE = 'dee3b8f61ab28a0dedcbc1cea8784a43a6c10fa5355c0b3a3cc19aec4e6c584a'
 DEPENDENCIES = (*DRIVER_DEPENDENCIES, 'polkit')
 OPTIONAL = {
     GAMESCOPE: (VERSIONS[GAMESCOPE],),
     'gamesir-native-trigger-bridge': ('0.1.0.alpha1-2',),
     TMR: (VERSIONS[TMR], '0.1.0.alpha1-2'),
-    STEAM: (VERSIONS[STEAM], '0.1.0.alpha1-1'),
+    STEAM: (VERSIONS[STEAM], '0.1.0.alpha2-1', '0.1.0.alpha1-1'),
 }
 DATABASE = Path('/var/lib/pacman')
 PACMAN = '/usr/bin/pacman'
@@ -118,7 +119,8 @@ def _matches_mtree(current, expected):
 
 
 def _verified_previous(current=PREVIOUS):
-    pins = {LEGACY: LEGACY_MTREE, PREVIOUS: PREVIOUS_MTREE, PUBLIC_25: PUBLIC_25_MTREE}
+    pins = {LEGACY: LEGACY_MTREE, PREVIOUS: PREVIOUS_MTREE,
+            PUBLIC_25: PUBLIC_25_MTREE, PUBLIC_26: PUBLIC_26_MTREE}
     return current in pins and _matches_mtree(current, pins[current]) and _intact(current)
 
 
@@ -263,19 +265,25 @@ def _integrations(inventory, config, allow_local):
 
 
 def _repair_integrations(inventory, config):
-    """Repair only existing, reviewed packages. Never opt into a new feature."""
+    """Upgrade an enabled Steam mapping. Damaged integrations require manual repair."""
     damaged = []
+    upgrade_steam = False
     for name in (STEAM, GAMESCOPE):
-        if (inventory.get(name) != VERSIONS[name] or
-                any(fnmatch.fnmatchcase(name, pat) for pat in config['IgnorePkg'].splitlines())):
+        installed = inventory.get(name)
+        if (installed not in OPTIONAL[name] or any(fnmatch.fnmatchcase(name, pat)
+                for key in ('IgnorePkg', 'HoldPkg') for pat in config[key].splitlines())):
             continue
         if name == STEAM and 'bash' not in inventory:
             continue
-        if name == GAMESCOPE and (inventory.get(STEAM) != VERSIONS[STEAM] or SESSION not in inventory):
+        if name == GAMESCOPE and (SESSION not in inventory or
+                (inventory.get(STEAM) != VERSIONS[STEAM] and not upgrade_steam and STEAM not in damaged)):
             continue
-        if not _intact(VERSIONS[name], name) and (name == STEAM or _gamescope_supported(repairing=True)):
+        if _intact(installed, name):
+            if name == STEAM and installed != VERSIONS[STEAM]:
+                upgrade_steam = True
+        elif name == STEAM or _gamescope_supported(repairing=True):
             damaged.append(name)
-    return damaged
+    return damaged, upgrade_steam
 
 
 def _review(kernel, version, inventory, guards, *, locked=False):
@@ -290,6 +298,7 @@ def _review(kernel, version, inventory, guards, *, locked=False):
     verified_previous = False
     integrations = []
     repair_integrations = []
+    upgrade_steam = False
     if not locked and os.path.lexists(DATABASE / 'db.lck'):
         install_error = remove_error = 'package_database_locked'
     elif (version not in guards or current is not None and
@@ -332,7 +341,7 @@ def _review(kernel, version, inventory, guards, *, locked=False):
                    for pat in config['IgnorePkg'].splitlines()):
                 raise BackendError('missing_dependencies')
             if current and allow_local:
-                repair_integrations = _repair_integrations(inventory, config)
+                repair_integrations, upgrade_steam = _repair_integrations(inventory, config)
             if not reinstall and not rows and not add_helper:
                 integrations = _integrations(inventory, config, allow_local)
         except BackendError as error:
@@ -342,7 +351,8 @@ def _review(kernel, version, inventory, guards, *, locked=False):
         except (OSError, ValueError):
             install_error = 'package_changed'
     plan = dict(dependencies=sorted(rows), remove=remove, reinstall=reinstall,
-                verified_previous=verified_previous, helper=helper, add_helper=add_helper, integrations=integrations, repair_integrations=repair_integrations,
+                verified_previous=verified_previous, helper=helper, add_helper=add_helper,
+                integrations=integrations, repair_integrations=repair_integrations, upgrade_steam=upgrade_steam,
                 install_error=install_error, remove_error=remove_error,
                 policy=digest([config, local_levels, rows, repos]),
                 token=digest([kernel, version, inventory, config, local_levels, rows, repos]))
@@ -452,6 +462,8 @@ def apply_packages(action, kernel, version, inventory, guards, plan, package_byt
     reinstall = primary and review['reinstall']
     companions = [TMR] if primary and review['add_helper'] else []
     if action == 'repair':
+        if review['upgrade_steam']:
+            companions.append(STEAM)
         companions.extend(review['repair_integrations'])
     if primary and not reinstall and not rows and not companions:
         return
@@ -502,9 +514,8 @@ def apply_packages(action, kernel, version, inventory, guards, plan, package_byt
             raise BackendError('verification_failed')
     if primary:
         after = {**inventory, **additions}
-        # The public -25 and -26 packages have the same kernel sources.
-        # Verify the replacement's own metadata before starting its manager.
-        if (reinstall and inventory.get(CORE) == PUBLIC_25
+        # Both published predecessors require an attested replacement.
+        if (reinstall and inventory.get(CORE) in (PUBLIC_25, PUBLIC_26)
                 and not _matches_mtree(version, TARGET_MTREE)):
             raise BackendError('verification_failed')
         if not _intact(version) or _header(kernel, after)[0] is not None or not helper_installed(after):

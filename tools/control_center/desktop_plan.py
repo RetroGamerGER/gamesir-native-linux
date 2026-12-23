@@ -14,12 +14,13 @@ CORE = 'gamesir-native-dkms'
 LEGACY = '0.1.0.alpha3-23'
 PREVIOUS = '0.1.0.alpha3-24'
 PUBLIC_25 = '0.1.0.alpha3-25'
+PUBLIC_26 = '0.1.0.alpha3-26'
 BOOT_PREDECESSORS = (LEGACY, PREVIOUS)
-PREDECESSORS = (*BOOT_PREDECESSORS, PUBLIC_25)
-TARGET = '0.1.0.alpha3-26'
-HANDOVER_VERSIONS = (PUBLIC_25, TARGET)
-SOURCE = 'a7cae5e715d499783c0c1a29aa6fc0f1de55c4fd'
-# Only the -25 and -26 upgrade guards can release a managed 109c in place.
+PREDECESSORS = (*BOOT_PREDECESSORS, PUBLIC_25, PUBLIC_26)
+TARGET = '0.1.0.alpha3-27'
+HANDOVER_VERSIONS = (PUBLIC_25, PUBLIC_26, TARGET)
+SOURCE = 'dcdfc4ccb016a8d2f08bc87e227df2c93bf57213'
+# Revision 25 introduced in-place handover for managed receivers.
 OLD_GUARDS = {
     'usr/lib/gamesir-native/prepare_remove.py': 'e0409e421cea644f1db05947cd16afbdd30bf4e51c2d141c6bc2d3d92f02547f',
     'usr/share/libalpm/hooks/60-gamesir-native-release.hook': '4a478c84c0bc347c0bc76968ac918e1063e374f49b1040381f343adf6769b44b',
@@ -37,8 +38,8 @@ for version in BOOT_PREDECESSORS:
     GUARDS[version] = {**OLD_GUARDS, **ACTIVATION_FILES}
 for version in HANDOVER_VERSIONS:
     GUARDS[version] = {**GUARD_FILES, **ACTIVATION_FILES}
-REVIEW = Review('core', TARGET, '6d425c2723e526a62548eaec406c52ea4fa02069689f20e35ae0fcb18e9f8183',
-                2026491, SOURCE, 'vlocal-26', DEPENDENCIES, HISTORY, tuple(GUARD_FILES.items()))
+REVIEW = Review('core', TARGET, 'a3cd105e8e9a4cf7e1e40af1ad0b82250098036144ad603ed3b2a65d5ab70c9b',
+                2033553, SOURCE, 'vlocal-27', DEPENDENCIES, HISTORY, tuple(GUARD_FILES.items()))
 CORE_ACTIONS = ('install', 'repair', 'remove')
 MANAGER_ACTIONS = ('pause', 'resume')
 ACTIONS = (*CORE_ACTIONS, *MANAGER_ACTIONS, *INTEGRATIONS)
@@ -117,7 +118,8 @@ def view(state, error='', **kw):
     return dict({'state': state, 'error': error, 'distribution': '', 'kernel': '', 'installed': '',
                  'version': TARGET, 'actions': [], 'dependencies': [], 'remove': [],
                  'fingerprint': '', 'receiver': 'unknown', 'step': '',
-                 'tmr': False, 'steam': False, 'gamescope': False, 'auto_update': False}, **kw)
+                 'tmr': False, 'steam': False, 'gamescope': False, 'upgrade_steam': False,
+                 'auto_update': False}, **kw)
 
 
 def fault(code):
@@ -129,7 +131,8 @@ def plan(host, runtime, packages):
     version = rows.get(CORE, '')
     public = view('available', distribution=host['distribution'], kernel=kernel, installed=version,
                   receiver=runtime.get('receiver', 'unknown'), tmr=packages.get('helper', False),
-                  steam=STEAM in rows, gamescope=GAMESCOPE in rows)
+                  steam=STEAM in rows, gamescope=GAMESCOPE in rows,
+                  upgrade_steam=packages.get('upgrade_steam', False))
     if host['distribution'] not in PLATFORMS:
         raise BackendError('unsupported_platform')
     if version and version not in GUARDS:
@@ -151,6 +154,7 @@ def plan(host, runtime, packages):
         public.update(state=runtime['state'], error=runtime.get('error', ''))
         if (runtime['state'] != 'restart' and (packages['reinstall'] or packages['dependencies']
                                               or packages.get('add_helper') or packages.get('repair_integrations')
+                                              or public['upgrade_steam']
                                               or version != TARGET or runtime.get('unit') is False)):
             public.update(state='repair', error='')
         if not error and public['state'] != 'restart':
@@ -188,8 +192,9 @@ def inspect_plan(uid):
     from desktop_receiver import pending
     from desktop_runtime import inspect_runtime
     host = observe(uid)
-    runtime = inspect_runtime(host['kernel'], TARGET)
     installed = host['inventory'].get(CORE, '')
+    # Check the currently installed module against its own interface contract.
+    runtime = inspect_runtime(host['kernel'], installed if installed in GUARDS else TARGET)
     if installed and installed not in GUARDS:
         packages = dict(helper=helper_installed(host['inventory']))
     else:

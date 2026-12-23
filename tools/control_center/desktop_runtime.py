@@ -17,6 +17,7 @@ import subprocess
 import time
 
 from artifacts import BackendError
+from desktop_plan import HISTORY
 from desktop_tmr import INTEGRATIONS
 from package_host import ENV, MODINFO, checked_executable, command, protected, read
 
@@ -33,7 +34,9 @@ STATE = Path('/var/lib/gamesir-native/state.json')
 BOOT_ID = Path('/proc/sys/kernel/random/boot_id')
 BOOT_FORMAT = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 SOCKET = Path('/run/gamesir-native/control.sock')
-PIDS = ('100a', '109c', '105e')
+LEGACY_PIDS = ('100a', '109c', '105e')
+PIDS = (*LEGACY_PIDS, '106b')
+HANDOVER_PIDS = ('109c', '106b')
 PROPERTIES = ('LoadState', 'ActiveState', 'SubState', 'MainPID', 'ControlPID',
               'UnitFileState', 'FragmentPath', 'DropInPaths', 'NeedDaemonReload')
 ERRORS = (OSError, ValueError, RecursionError, subprocess.SubprocessError)
@@ -103,9 +106,11 @@ def _loaded():
     return version, source
 
 
-def _matches(loaded, base, source):
+def _matches(loaded, base, source, version):
+    # Older packages use the same DKMS version but predate acquire_106b.
+    required = LEGACY_PIDS if version in HISTORY else PIDS
     return (bool(source) and loaded == (base, source) and
-            all((DRIVER / ('acquire_' + pid)).is_file() for pid in PIDS))
+            all((DRIVER / ('acquire_' + pid)).is_file() for pid in required))
 
 
 def _receiver(manager=None):
@@ -148,7 +153,8 @@ def _result(state, token='', receiver='unknown', error='', *, unit=True):
     return dict(state=state, receiver=receiver, error=error, token=token, unit=unit)
 
 
-def _health(kernel, base, manager=None):
+def _health(kernel, version, manager=None):
+    base = _target(kernel, version)
     service, loaded = _service(), _loaded()
     missing = service['LoadState'] == 'not-found'
     source = None
@@ -162,7 +168,7 @@ def _health(kernel, base, manager=None):
     if missing:
         _require(loaded is None)
         return _result('missing', token, _receiver(), unit=False)
-    if loaded is not None and not _matches(loaded, base, source):
+    if loaded is not None and not _matches(loaded, base, source, version):
         return _result('restart', token)
     if (loaded is None or service['ActiveState'] != 'active'
             or service['UnitFileState'] != 'enabled'):
@@ -177,7 +183,7 @@ def _health(kernel, base, manager=None):
 def inspect_runtime(kernel, version):
     """No root-only manager requests, activation, or privileged probes here."""
     try:
-        return _health(kernel, _target(kernel, version))
+        return _health(kernel, version)
     except ERRORS as error:
         return _result('blocked', error=error.code if isinstance(error, BackendError) else 'unknown_state')
 
@@ -312,7 +318,7 @@ def manager_change(action, kernel, version, progress, *, prior_paused):
     try:
         _require(os.geteuid() == 0 and type(prior_paused) is bool
                  and action in ('pause', 'resume', *INTEGRATIONS))
-        base = _target(kernel, version)
+        _target(kernel, version)
         unit = _service()
         _require(unit['ActiveState'] == 'active' and unit['UnitFileState'] == 'enabled')
         pid = int(unit['MainPID'])
@@ -333,7 +339,7 @@ def manager_change(action, kernel, version, progress, *, prior_paused):
         reply = _manager(pid)
         _require(reply['paused'] is desired and _service()['MainPID'] == str(pid)
                  and (action != 'pause' or reply.get('returned') is True), 'verification_failed')
-        result = _health(kernel, base, reply)
+        result = _health(kernel, version, reply)
         _require(result['state'] in ('ready', 'waiting', 'missing', 'active', 'paused'), 'verification_failed')
         return result
     except BackendError:
@@ -347,7 +353,7 @@ def upgrade_source(kernel, version):
     try:
         base = _target(kernel, version)
         source = _module(kernel, base)
-        _require(_matches(_loaded(), base, source), 'host_changed')
+        _require(_matches(_loaded(), base, source, version), 'host_changed')
         return source
     except ERRORS:
         raise BackendError('host_changed') from None
@@ -413,14 +419,18 @@ def handover_snapshot(prior_paused):
     saved = _saved()
     targets = {}
     for port, entry in reply['devices'].items():
-        if entry.get('observed_pid') != '109c' or entry.get('observed_driver') != 'gs_native':
+        product = entry.get('observed_pid')
+        if product not in HANDOVER_PIDS or entry.get('observed_driver') != 'gs_native':
             continue
-        _require(entry['phase'] in ('active', 'receiver_wait') and not entry.get('status_conflict')
+        _require(entry.get('phase') in ('active', 'receiver_wait') and entry.get('present') is True
+                 and not entry.get('status_conflict')
                  and not entry.get('error') and saved and not saved['paused']
-                 and (DRIVER / 'release_upgrade_109c').is_file())
+                 and (DRIVER / ('release_upgrade_' + product)).is_file())
         device = saved['leases'].get(port, {}).get('device', {})
-        _require(device.get('port') == port and device.get('pid') == '109c'
-                 and device.get('driver') == 'gs_native' and device.get('token'))
+        token = device.get('token')
+        _require(device.get('port') == port and device.get('pid') == product
+                 and device.get('driver') == 'gs_native' and isinstance(token, str)
+                 and token.endswith(':' + product))
         targets[port] = device['token']
     return (pid, targets) if targets else None
 
@@ -431,12 +441,15 @@ def _check_receivers(targets):
     _require(BOOT_FORMAT.fullmatch(boot), 'activation_failed')
     for port, token in targets.items():
         _require(re.fullmatch(r'[0-9]+-[0-9]+(?:\.[0-9]+)*', port), 'activation_failed')
+        product = token.rpartition(':')[2]
+        _require(product in HANDOVER_PIDS and (DRIVER / ('release_upgrade_' + product)).is_file(),
+                 'activation_failed')
         path = USB / port
         stamp = path.stat()
         bus, address = int(read(path / 'busnum', 16)), int(read(path / 'devnum', 16))
-        observed = f'{boot}:{path.resolve()}:{stamp.st_dev}:{stamp.st_ino}:{bus}:{address}:109c'
+        observed = f'{boot}:{path.resolve()}:{stamp.st_dev}:{stamp.st_ino}:{bus}:{address}:{product}'
         _require(observed == token and read(path / 'idVendor', 32).lower() == '3537'
-                 and read(path / 'idProduct', 32).lower() == '109c'
+                 and read(path / 'idProduct', 32).lower() == product
                  and not os.path.lexists(path / (port + ':1.0') / 'driver')
                  and os.path.samestat(stamp, path.stat()), 'activation_failed')
 
@@ -451,19 +464,24 @@ def _wait_handover(pid, targets):
         _require(not state['paused'] and not state.get('scan_error') and not state.get('port_errors'),
                  'activation_failed')
         complete = True
-        for port in targets:
+        for port, token in targets.items():
             entry = state['devices'].get(port, {})
+            product = token.rpartition(':')[2]
             _require(not entry.get('error') and not entry.get('status_conflict')
+                     and entry.get('observed_pid') in (None, product)
                      and entry.get('phase') not in ('failed', 'blocked', 'cooldown'),
                      'activation_failed')
             if not (entry.get('phase') in ('active', 'receiver_wait') and entry.get('present') is True
-                    and entry.get('observed_pid') == '109c' and entry.get('observed_driver') == 'gs_native'):
+                    and entry.get('observed_pid') == product and entry.get('observed_driver') == 'gs_native'):
                 complete = False
         if complete:
             saved = _saved()
-            _require(saved and not saved['paused'] and _service()['MainPID'] == str(pid)
-                     and all(saved['leases'].get(port, {}).get('device', {}).get('token') == token
-                             for port, token in targets.items()), 'activation_failed')
+            _require(saved and not saved['paused'] and _service()['MainPID'] == str(pid), 'activation_failed')
+            for port, token in targets.items():
+                device = saved['leases'].get(port, {}).get('device', {})
+                _require(device.get('token') == token and device.get('port') == port
+                         and device.get('pid') == token.rpartition(':')[2]
+                         and device.get('driver') == 'gs_native', 'activation_failed')
             return state
         _require(time.monotonic() < deadline, 'activation_failed')
         time.sleep(0.2)
@@ -507,7 +525,7 @@ def finish_change(action, kernel, version, progress, *, prior_paused, replaced,
             _change([DKMS, 'install', '-m', 'gamesir-native', '-v', base, '-k', kernel, '-a', 'x86_64'],
                     600, 'verification_failed')
             source = _module(kernel, base)
-        if loaded is not None and not _matches(loaded, base, source):
+        if loaded is not None and not _matches(loaded, base, source, version):
             return _result('restart')
         # A stale DKMS build can still report the same module version and
         # vermagic after a failed package hook. Never activate that build.
@@ -524,13 +542,13 @@ def finish_change(action, kernel, version, progress, *, prior_paused, replaced,
         _require(unit['ActiveState'] == 'active', 'activation_failed')
         pid = int(unit['MainPID'])
         reply = _wait_manager(pid)
-        _require(_matches(_loaded(), base, source) and
+        _require(_matches(_loaded(), base, source, version) and
                  all(read(MODULE / 'parameters' / param, 10) == 'Y'
                      for param in ('bootstrap_mode', 'persistent_mode', 'enable_output')), 'activation_failed')
         _require(prior_paused is not True or reply['paused'], 'activation_failed')
         if warm:
             _require(action == 'repair' and replaced and prior_paused is False and reply['paused']
-                     and warm[0] != pid and (DRIVER / 'release_upgrade_109c').is_file(), 'activation_failed')
+                     and warm[0] != pid and warm[1], 'activation_failed')
             _check_receivers(warm[1])
         if action == 'repair' and replaced and prior_paused is False and reply['paused']:
             # The verified pre-upgrade hook pauses an existing active session.
@@ -549,7 +567,7 @@ def finish_change(action, kernel, version, progress, *, prior_paused, replaced,
             _require(action != 'install' and loaded is not None, 'runtime_conflict')
             return _result('restart')
         observed = _wait_handover(pid, warm[1]) if warm else _manager(pid)
-        result = _health(kernel, base, observed)
+        result = _health(kernel, version, observed)
         _require(result['state'] in ('ready', 'waiting', 'missing', 'active', 'paused'), 'verification_failed')
         return result
     except BackendError as error:

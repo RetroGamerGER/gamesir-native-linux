@@ -10,6 +10,7 @@ spec = importlib.util.spec_from_file_location('mapping', ROOT/'tools/sdl/gamesir
 mapper = importlib.util.module_from_spec(spec); spec.loader.exec_module(mapper)
 GUID = '03004535373500009c10000001000000'  # Synthetic fixture only; no hardware GUID claim.
 ZZZ_GUID = '03004535373500005e10000007060000'  # SDL fixture-derived 105e/0607 candidate, not a live Steam GUID.
+DD2_GUID = '03004535373500006b10000053010000'  # Synthetic 106b/0153 SDL candidate.
 
 
 class Mapping(unittest.TestCase):
@@ -38,7 +39,7 @@ class Mapping(unittest.TestCase):
         self.assertNotIn('misc1',self.fields('native15'))
 
     def test_rejects_xpad_other_vid_and_non_evdev(self):
-        for base in (GUID, ZZZ_GUID):
+        for base in (GUID, ZZZ_GUID, DD2_GUID):
             for guid in (base[:16] + '0a10' + base[20:],
                          base[:16] + '2210' + base[20:],
                          base[:16] + '5d10' + base[20:],
@@ -57,6 +58,13 @@ class Mapping(unittest.TestCase):
                 self.assertTrue(value.startswith(ZZZ_GUID + ',GameSir G7 Pro,'))
                 self.assertEqual(value.replace(ZZZ_GUID, GUID), mapper.mapping(GUID, profile))
                 self.assertEqual(mapper.mapping(ZZZ_GUID.upper(), profile), value)
+
+    def test_106b_uses_its_own_guid_and_preserves_share_and_mode(self):
+        self.assertEqual(mapper.native_guid_pid(DD2_GUID), 0x106b)
+        line = mapper.mapping(DD2_GUID.upper())
+        self.assertEqual(line, mapper.mapping(GUID).replace(GUID, DD2_GUID))
+        self.assertIn(',misc1:b16,misc2:b15,', line)
+        self.assertNotIn('misc2:', mapper.mapping(DD2_GUID, 'native15'))
 
     def test_unknown_profile_and_case(self):
         self.assertEqual(mapper.mapping(GUID.upper()),mapper.mapping(GUID))

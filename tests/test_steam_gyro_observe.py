@@ -22,6 +22,40 @@ m = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(m)
 
 
+class ReceiverPairTests(unittest.TestCase):
+    def pair(self, pad, sensor):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            interface = root / 'usb/if0'
+            (interface / 'events').mkdir(parents=True)
+            (interface / 'bInterfaceNumber').write_text('00')
+            (interface / 'gs_native').mkdir()
+            (interface / 'driver').symlink_to('gs_native')
+            (interface.parent / 'busnum').write_text('2')
+            (interface.parent / 'devnum').write_text('4')
+            (root / 'nodes').mkdir()
+            for index, product in enumerate((pad, sensor)):
+                event = interface / 'events' / f'event{index}'
+                device = event / 'device'
+                (device / 'id').mkdir(parents=True)
+                (device / 'name').write_text('GameSir G7 Pro' + (' Motion Sensors' if index else ''))
+                (device / 'uniq').write_text('shared-session')
+                (device / 'id/vendor').write_text('3537')
+                (device / 'id/product').write_text(product)
+                (event / 'dev').write_text('0:0')
+                (root / 'nodes' / event.name).touch()
+            paths = {'/sys/class/input': interface / 'events', '/dev/input': root / 'nodes'}
+            with patch.object(m, 'Path', side_effect=paths.__getitem__), patch.object(m.stat, 'S_ISCHR', return_value=True):
+                return m.target_identity()
+
+    def test_native_receivers_require_two_nodes_of_same_product(self):
+        for product in ('109c', '106b'):
+            self.assertEqual([node[-1] for node in self.pair(product, product)], [product, product])
+        for pair in (('109c', '106b'), ('106b', '109c'), ('100a', '100a'), ('106a', '106a')):
+            with self.subTest(pair=pair), self.assertRaises(m.Halt):
+                self.pair(*pair)
+
+
 class LibraryIdentityTests(unittest.TestCase):
     """Own temporary files and fake proc links only; no Steam or sudo."""
 

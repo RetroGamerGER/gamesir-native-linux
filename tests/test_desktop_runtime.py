@@ -18,7 +18,8 @@ import desktop_runtime as rt
 from artifacts import BackendError
 
 KERNEL = '7.3.8-1-cachyos'
-VERSION = '0.1.0.alpha3-26'
+VERSION = '0.1.0.alpha3-27'
+PUBLIC_26 = '0.1.0.alpha3-26'
 BASE = '0.1.0.alpha3'
 SOURCE = '8AF4202815708402A51EAB3'
 SERVICE = ROOT / 'packaging/systemd' / rt.UNIT
@@ -225,6 +226,91 @@ class RuntimeTests(unittest.TestCase):
         self.reply['devices']['1-2.3']['phase'] = 'blocked'
         self.assertNotEqual(self.finish('repair', replaced=False)['state'], 'ready')
 
+    def test_dd2_receiver_waiting_and_exact_postcheck(self):
+        self.running()
+        self.receiver(pid='106b', live=False)
+        self.assertEqual(self.inspect()['state'], 'waiting')
+        self.receiver(pid='106b')
+        self.assertEqual(self.inspect()['state'], 'ready')
+        entry = dict(phase='active', present=True, observed_pid='109c', observed_driver='gs_native')
+        self.reply['devices']['1-2.3'] = entry
+        self.assertEqual(self.finish('repair', replaced=False)['state'], 'waiting')
+        entry['observed_pid'] = '106b'
+        self.assertEqual(self.finish('repair', replaced=False)['state'], 'ready')
+
+    def test_upgrade_26_requires_existing_features_then_the_new_106b_interface(self):
+        self.running()
+        self.receiver()
+        (rt.DRIVER / 'acquire_106b').unlink()
+        self.assertEqual(rt.inspect_runtime(KERNEL, PUBLIC_26)['state'], 'ready')
+        self.assertEqual(rt.upgrade_source(KERNEL, PUBLIC_26), SOURCE)
+        self.assertEqual(self.inspect()['state'], 'restart')
+        with self.assertRaisesRegex(BackendError, 'host_changed'):
+            rt.upgrade_source(KERNEL, VERSION)
+        (rt.DRIVER / 'acquire_109c').unlink()
+        self.assertEqual(rt.inspect_runtime(KERNEL, PUBLIC_26)['state'], 'restart')
+        with self.assertRaisesRegex(BackendError, 'host_changed'):
+            rt.upgrade_source(KERNEL, PUBLIC_26)
+        self.assertFalse(self.changes or self.received)
+
+    def handover_fixture(self, port, product):
+        path = rt.USB / port
+        self.write(path / 'busnum', '1')
+        self.write(path / 'devnum', '3')
+        self.write(path / 'idVendor', '3537')
+        self.write(path / 'idProduct', product)
+        (path / (port + ':1.0')).mkdir()
+        self.write(rt.DRIVER / ('release_upgrade_' + product), '')
+        self.reply['devices'][port] = dict(phase='active', present=True, observed_pid=product,
+                                          observed_driver='gs_native')
+        token = f'{BOOT}:{path.resolve()}:{path.stat().st_dev}:{path.stat().st_ino}:1:3:{product}'
+        return dict(device=dict(port=port, pid=product, driver='gs_native', token=token))
+
+    def test_mixed_handover_requires_each_own_release_gate_and_lease(self):
+        self.running()
+        self.uid = 0
+        leases = {'1-2.3': self.handover_fixture('1-2.3', '106b'), '1-4': self.handover_fixture('1-4', '109c')}
+        self.save(leases=leases)
+        self.reply['devices']['1-2.3']['phase'] = 'receiver_wait'
+        pid, targets = rt.handover_snapshot(False)
+        self.assertEqual(targets, {port: lease['device']['token'] for port, lease in leases.items()})
+        rt._check_receivers(targets)
+        self.assertEqual(rt._wait_handover(pid, targets), self.reply)
+        (rt.DRIVER / 'release_upgrade_106b').unlink()
+        with self.assertRaisesRegex(BackendError, 'runtime_conflict'):
+            rt.handover_snapshot(False)
+        with self.assertRaisesRegex(BackendError, 'activation_failed'):
+            rt._check_receivers(targets)
+        self.write(rt.DRIVER / 'release_upgrade_106b', '')
+        leases['1-2.3']['device']['pid'] = '109c'
+        self.save(leases=leases)
+        with self.assertRaisesRegex(BackendError, 'runtime_conflict'):
+            rt.handover_snapshot(False)
+        with self.assertRaisesRegex(BackendError, 'activation_failed'):
+            rt._wait_handover(pid, targets)
+        self.assertNotIn('resume', self.received)
+
+    def test_replacement_at_same_port_fails_before_and_after_resume(self):
+        self.running()
+        self.uid = 0
+        lease = self.handover_fixture('1-2.3', '106b')
+        self.save(leases={'1-2.3': lease})
+        pid, targets = rt.handover_snapshot(False)
+        for field, value in (('idProduct', '109c'), ('idVendor', '1234'), ('devnum', '4')):
+            path = rt.USB / '1-2.3' / field
+            previous = path.read_text()
+            self.write(path, value)
+            with self.assertRaisesRegex(BackendError, 'activation_failed'):
+                rt._check_receivers(targets)
+            self.write(path, previous)
+        lease['device']['token'] = 'foreign:106b'
+        self.save(leases={'1-2.3': lease})
+        with self.assertRaisesRegex(BackendError, 'activation_failed'):
+            rt._wait_handover(pid, targets)
+        self.reply['devices']['1-2.3']['observed_pid'] = '109c'
+        with self.assertRaisesRegex(BackendError, 'activation_failed'):
+            rt._wait_handover(pid, targets)
+
     def test_verified_first_install_hook_is_not_a_stale_upgrade(self):
         self.running()
         self.assertEqual(self.finish('install')['state'], 'missing')
@@ -263,16 +349,17 @@ class RuntimeTests(unittest.TestCase):
         self.uid = 0
         old = '0.1.0.alpha3-25'
         for before, after, source in (
-                ('0.1.0.alpha3-24', VERSION, SOURCE),
-                (old, '0.1.0.alpha3-27', SOURCE),
-                (old, VERSION, 'unexpected'),
-                (old, VERSION, None)):
+                ('0.1.0.alpha3-24', PUBLIC_26, SOURCE),
+                (old, VERSION, SOURCE),
+                (PUBLIC_26, VERSION, SOURCE),
+                (old, PUBLIC_26, 'unexpected'),
+                (old, PUBLIC_26, None)):
             with self.subTest(before=before, after=after, source=source), self.assertRaisesRegex(
                     BackendError, 'verification_failed'):
                 rt.finish_change('repair', self.release, after, self.steps.append, prior_paused=False,
                                  replaced=True, previous_source=source, verified_from=before)
         self.assertFalse(self.changes or self.received)
-        state = rt.finish_change('repair', self.release, VERSION, self.steps.append, prior_paused=False,
+        state = rt.finish_change('repair', self.release, PUBLIC_26, self.steps.append, prior_paused=False,
                                  replaced=True, previous_source=SOURCE, verified_from=old)
         self.assertEqual(state['state'], 'missing')
 
@@ -280,11 +367,11 @@ class RuntimeTests(unittest.TestCase):
         self.running()
         self.uid = 0
         args = dict(prior_paused=False, replaced=True, previous_source=SOURCE, verified_from='0.1.0.alpha3-25')
-        result = rt.finish_change('repair', self.release, VERSION, self.steps.append, **args)
+        result = rt.finish_change('repair', self.release, PUBLIC_26, self.steps.append, **args)
         self.assertEqual(result['state'], 'restart')
         self.info['srcversion'] = 'unexpected'
         with self.assertRaisesRegex(BackendError, 'verification_failed'):
-            rt.finish_change('repair', self.release, VERSION, self.steps.append, **args)
+            rt.finish_change('repair', self.release, PUBLIC_26, self.steps.append, **args)
         self.assertFalse(self.changes or self.received)
 
     def test_restart_after_upgrade_still_requires_a_new_on_disk_build(self):

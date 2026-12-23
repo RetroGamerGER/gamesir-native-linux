@@ -5,6 +5,7 @@ import threading
 from PySide6.QtCore import QObject, Property, QRunnable, QThreadPool, QTimer, Signal, Slot
 
 from desktop_ui import token
+from desktop_inputs import OUTPUT_PIDS
 from desktop_plan import TARGET
 from compact_catalog import APP_VERSION
 from desktop_steam import open_library
@@ -131,11 +132,17 @@ class CompactModel(QObject):
 
     def allow_calibration(self):
         data = self.setup.snapshot
+        sample = self.sample
+        # A mixed group still allows selecting an eligible controller. The
+        # maintenance helper independently enforces the exact target and PID.
+        eligible = (sample.get('selection_available') is True if sample['error'] == 'multiple'
+                    else sample.get('pid') in OUTPUT_PIDS
+                    and (sample['connected'] or sample['error'] == 'permission'))
         return bool(self.panel() and not self.setup.job and not self.live.inUse
                     and self.dialog in ('', 'calibrate') and not self.task
                     and data.get('tmr') and self.live.factory
                     and data['state'] in ('active', 'ready', 'waiting', 'missing')
-                    and (self.sample['connected'] or self.sample['error'] in ('permission', 'multiple')))
+                    and eligible)
 
     @Property('QVariantMap', notify=changed)
     def view(self):
@@ -144,8 +151,11 @@ class CompactModel(QObject):
         paused = state == 'paused'
         sample = self.sample
         connected = sample['connected']
+        dd2 = sample.get('pid') == '106b'
         if paused:
             status = tr('Pausiert', 'Paused')
+        elif connected and dd2:
+            status = tr('Verbunden · Testphase', 'Connected · Preview')
         elif connected:
             status = tr('Spielbereit', 'Ready to play')
         elif sample['error'] == 'multiple':
@@ -178,6 +188,10 @@ class CompactModel(QObject):
             hint = tr('Prüfe den Gerätezugriff deiner Sitzung.', 'Check device permissions for this session.')
         elif sample['error'] == 'unavailable':
             hint = tr('Eingaben nicht lesbar. Empfänger erneut anschließen.', 'Cannot read inputs. Reconnect receiver.')
+        if dd2:
+            notice = tr('Dragon’s Dogma 2 Edition · Kalibrierung und Vibrationstest sind noch deaktiviert.',
+                        'Dragon’s Dogma 2 Edition · Calibration and vibration tests are disabled for now.')
+            hint = (hint + ' ' + notice).strip()
         steam = bool(data.get('steam'))
         gamescope = bool(data.get('gamescope'))
         actions = data.get('actions', ())
@@ -185,7 +199,8 @@ class CompactModel(QObject):
                     distro={'garuda': 'Garuda', 'cachyos': 'CachyOS'}.get(data.get('distribution'), ''),
                     busy=bool(self.setup.job or self.live.session_active or self.task), blocked=self.live.blocked,
                     status=status, hint=hint, canCalibrate=self.allow_calibration(),
-                    canVibrate=bool(connected and self.vibrate and state not in ('repair', 'newer', 'paused')),
+                    canVibrate=bool(connected and sample.get('pid') in OUTPUT_PIDS
+                                    and self.vibrate and state not in ('repair', 'newer', 'paused')),
                     canSteam=('steam_off' if steam else 'steam_on') in actions and not self.live.blocked,
                     canGamescope=('gamescope_off' if gamescope else 'gamescope_on') in actions and not self.live.blocked,
                     canPause=('resume' if paused else 'pause') in actions and not self.live.blocked,

@@ -16,16 +16,16 @@ import stat
 import sys
 
 
-ROOT = Path('/var/lib/gamesir-native-update-26')
-UNIT = Path('/etc/systemd/system/gamesir-native-update-26.service')
-OLDER_JOBS = ('gamesir-native-update-24', 'gamesir-native-update-25')
+ROOT = Path('/var/lib/gamesir-native-update-27')
+UNIT = Path('/etc/systemd/system/gamesir-native-update-27.service')
+OLDER_JOBS = ('gamesir-native-update-24', 'gamesir-native-update-25', 'gamesir-native-update-26')
 LINK = UNIT.parent / 'multi-user.target.wants' / UNIT.name
 FAILED = 'receiver_update_failed'
 
 
 def _unit(digest):
     return f"""[Unit]
-Description=GameSir G7 Pro driver update to revision 26
+Description=GameSir G7 Pro driver update to revision 27
 Before=gamesir-native.service
 RefuseManualStart=yes
 RequiresMountsFor=/var/lib /usr /boot
@@ -111,7 +111,7 @@ def needs_restart(prior_paused):
 
 def pending():
     """Only recognize this exact root-owned job. Never follow a UI path."""
-    # A previous AppImage may already have scheduled an upgrade to -24 or -25.
+    # A previous AppImage may already have scheduled an upgrade to -24, -25 or -26.
     # Never overwrite that approval or race it at boot.
     for job in OLDER_JOBS:
         _check(not any(os.path.lexists(path) for path in

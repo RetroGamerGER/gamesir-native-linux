@@ -195,6 +195,9 @@ class DesktopController:
             if upgrading and (not result.get('tmr') or result['state'] not in DONE
                               or any(result.get(key) != current.get(key) for key in ('steam', 'gamescope'))):
                 state = 'uncertain'
+            if (action == 'repair' and current.get('upgrade_steam')
+                    and (not result.get('steam') or result.get('upgrade_steam'))):
+                state = 'uncertain'
             if (state not in DONE or (action == 'pause' and state != 'paused')
                     or (action == 'resume' and state == 'paused')
                     or (action in INTEGRATIONS and result.get(flag) is not action.endswith('_on'))

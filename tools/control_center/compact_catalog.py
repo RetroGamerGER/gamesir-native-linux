@@ -14,8 +14,8 @@ KEY_ID = '8e636f45c6384da13039ff5a0df8fc2576a5935974331a122ae731995b067b80'
 MIN_REVISION = 5
 # Revision 5 remains the immutable start of the channel after a client upgrade.
 FIRST_RELEASE = ('0.1.0.alpha18', '0.1.0.alpha3-25', 'v0.1.0-pre-alpha.6')
-APP_VERSION = '0.1.0.alpha19'
-TAG = 'v0.1.0-pre-alpha.7'
+APP_VERSION = '0.1.0.alpha20'
+TAG = 'v0.1.0-pre-alpha.8'
 FIELDS = {'schema', 'channel', 'repository', 'revision', 'issued_at', 'expires_at',
           'tag', 'source_commit', 'app', 'driver', 'sources'}
 

@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import time
 
-from desktop_inputs import LiveReader, PAD
+from desktop_inputs import LiveReader, PAD, OUTPUT_PIDS
 
 # A running desktop cannot inherit a newly added supplementary group. Only the
 # short-lived test process changes its primary group. The command is constant;
@@ -65,7 +65,8 @@ def pulse(sample, motor, *, _renew=True):
         return 'permission'
     if type(motor) is not int or not 0 <= motor <= 3:
         return 'error'
-    if type(sample) is not dict or sample.get('connected') is not True:
+    if (type(sample) is not dict or sample.get('connected') is not True
+            or sample.get('pid') not in OUTPUT_PIDS):
         return 'unavailable'
     instance = sample.get('instance')
     if type(instance) is not str or not re.fullmatch(r'[0-9a-f]{64}', instance):

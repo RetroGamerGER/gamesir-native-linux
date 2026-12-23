@@ -11,7 +11,7 @@ from desktop_haptics import ensure_haptics
 from desktop_plan import (CORE, GUARDS, HANDOVER_VERSIONS, MANAGER_ACTIONS, TARGET, check_core,
                           inspect_plan, inventory, require_action)
 from desktop_receiver import schedule
-from desktop_tmr import INTEGRATIONS, TMR, VERSIONS
+from desktop_tmr import INTEGRATIONS, STEAM, TMR, VERSIONS
 
 
 def _recover_original(host, warm, source, progress):
@@ -84,6 +84,8 @@ def transaction(action, fingerprint, uid, package, progress):
         if any(name in changed for name in plan['remove']):
             raise BackendError('removal_failed')
     elif changed.get(CORE) != TARGET or changed.get(TMR) != VERSIONS[TMR]:
+        raise BackendError('verification_failed')
+    elif action == 'repair' and plan.get('upgrade_steam') and changed.get(STEAM) != VERSIONS[STEAM]:
         raise BackendError('verification_failed')
     if action in INTEGRATIONS:
         name = INTEGRATIONS[action]

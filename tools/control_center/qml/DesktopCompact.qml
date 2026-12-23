@@ -434,7 +434,8 @@ Rectangle {
         Feature {
             command: "paddles"; symbol: "paddles"
             text: screen.de ? "Zusatztasten belegen" : "Assign extra buttons"
-            detail: screen.de ? "L4, R4, L5 und R5" : "L4, R4, L5 and R5"
+            detail: screen.info.pid === "106b" ? "L4, R4, L5, R5, M1"
+                    : screen.de ? "L4, R4, L5 und R5" : "L4, R4, L5 and R5"
         }
         Feature {
             command: "vibration"; symbol: "wave"

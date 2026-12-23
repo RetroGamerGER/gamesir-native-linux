@@ -310,7 +310,8 @@ class DesktopModel(QObject):
     @Slot(object)
     def receive(self, result):
         action = self.job.action if self.job else ''
-        if (action in ('steam_on', 'steam_off', 'gamescope_on', 'gamescope_off')
+        if ((action in ('steam_on', 'steam_off', 'gamescope_on', 'gamescope_off')
+             or action == 'repair' and self.snapshot.get('upgrade_steam'))
                 and result.get('state') in ('active', 'ready', 'missing', 'waiting', 'paused')):
             self.integration_changed = True
         self.job = None
@@ -428,8 +429,11 @@ class DesktopModel(QObject):
                       'Experimental driver. Close games and controller apps first. Confirm in the system dialog.')
 
         if self.compact and (review == 'repair' or ('install' in allowed and not working)):
-            note = tr('Schließe Spiele und Controller-Programme. Die experimentelle Stick-Kalibrierung startest du selbst.',
-                      'Close games and controller apps. Experimental stick calibration only runs on request.')
+            note = tr('Schließe Spiele und Controller-Programme. Die App kalibriert keine Sticks automatisch.',
+                      'Close games and controller apps. The app does not calibrate sticks automatically.')
+        if action == 'repair' and data.get('upgrade_steam'):
+            note = (note + ' ' + tr('Die App aktualisiert auch die vorhandene Steam-Integration.',
+                                    'The app also updates your existing Steam integration.')).strip()
         if action in ('install', 'repair') or 'install' in allowed:
             motors = tr('Mit deiner Bestätigung dürfen Apps deines Kontos dauerhaft die Vibrationsmotoren steuern.',
                         'This approval lets apps on your account control the vibration motors from now on.')

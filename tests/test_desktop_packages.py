@@ -91,7 +91,7 @@ class Inspection(unittest.TestCase):
         self.db.assert_not_called()
 
     def test_unrecognized_downgrade_and_changed_guards_block_every_action(self):
-        self.inv[pkg.CORE] = '0.1.0.alpha3-27'
+        self.inv[pkg.CORE] = '0.1.0.alpha3-28'
         self.assertEqual(self.inspect()['install_error'], 'unsupported_version')
         self.assertEqual(self.inspect()['remove_error'], 'unsupported_version')
         self._check_guards.assert_not_called()
@@ -224,6 +224,52 @@ class Inspection(unittest.TestCase):
         self._configuration.return_value['IgnorePkg'] = ''
         self.inv[pkg.STEAM] = '9-1'
         self.assertEqual(self.inspect()['repair_integrations'], [])
+
+    def test_existing_mapping_upgrade_only_for_reviewed_packages_and_policy(self):
+        self.inv.update({pkg.CORE: TARGET, 'bash': '5', pkg.TMR: pkg.VERSIONS[pkg.TMR]})
+        self.helper_installed.return_value = True
+        self.assertFalse(self.inspect()['upgrade_steam'])
+        for previous in ('0.1.0.alpha1-1', '0.1.0.alpha2-1'):
+            self.inv[pkg.STEAM] = previous
+            result = self.inspect()
+            self.assertTrue(result['upgrade_steam'])
+            self.assertFalse(result['repair_integrations'] or result['reinstall'])
+            self.assertNotIn('gamescope_on', result['integrations'])
+        for key in ('HoldPkg', 'IgnorePkg'):
+            self._configuration.return_value[key] = 'gamesir-native-ste*'
+            self.assertFalse(self.inspect()['upgrade_steam'])
+            self._configuration.return_value[key] = ''
+        self._conf.return_value = ['PackageRequired']
+        self.assertFalse(self.inspect()['upgrade_steam'])
+        self._conf.return_value = []
+        self._intact.side_effect = lambda version, name=pkg.CORE: name != pkg.STEAM
+        self.assertFalse(self.inspect()['upgrade_steam'])
+        self.assertEqual(self.inspect()['repair_integrations'], [pkg.STEAM])
+        self._intact.side_effect = None
+        for version in (pkg.VERSIONS[pkg.STEAM], '9-1'):
+            self.inv[pkg.STEAM] = version
+            self.assertFalse(self.inspect()['upgrade_steam'])
+
+    def test_existing_steam_upgrade_shares_verified_26_transaction_and_keeps_gamescope(self):
+        self.inv.update({pkg.CORE: pkg.PUBLIC_26, 'bash': '5', pkg.TMR: pkg.VERSIONS[pkg.TMR],
+                         pkg.STEAM: '0.1.0.alpha2-1', pkg.GAMESCOPE: pkg.VERSIONS[pkg.GAMESCOPE], pkg.SESSION: '1'})
+        self.helper_installed.return_value = True
+        self.db.side_effect = None
+        with (tempfile.TemporaryDirectory() as cache,
+              patch.object(pkg.os, 'geteuid', return_value=0),
+              patch.object(pkg, 'protected', return_value=Path(cache)),
+              patch.object(pkg, '_verified_previous', return_value=True),
+              patch.object(pkg, 'archive_bytes', return_value=('steam.pkg.tar.zst', b'mapping')) as archives,
+              patch.object(pkg, '_commit') as commit,
+              patch.object(pkg, '_matches_mtree', return_value=True) as matches):
+            plan = self.inspect()
+            self.assertTrue(plan['verified_previous'] and plan['upgrade_steam'])
+            self.assertFalse(plan['repair_integrations'] or plan['remove_error'] or plan['install_error'])
+            pkg.apply_packages('repair', KERNEL, TARGET, self.inv, GUARDS, plan, b'new', Mock())
+            archives.assert_called_once_with(pkg.STEAM)
+            self.assertEqual(commit.call_args.args[2:4], ({pkg.CORE: TARGET, pkg.STEAM: pkg.VERSIONS[pkg.STEAM]}, []))
+            matches.assert_called_once_with(TARGET, pkg.TARGET_MTREE)
+            self._intact.assert_any_call(pkg.VERSIONS[pkg.STEAM], pkg.STEAM)
 
     def test_integrations_never_cascade_or_install_a_session(self):
         self.inv.update({pkg.CORE: TARGET, pkg.TMR: pkg.VERSIONS[pkg.TMR]})
@@ -362,13 +408,14 @@ class Evidence(unittest.TestCase):
                 intact.assert_not_called()
 
     def test_local_activation_hook_and_helper_require_extra_ownership_and_hash_checks(self):
-        for version in (pkg.LEGACY, PREVIOUS, pkg.PUBLIC_25, TARGET):
+        for version in (pkg.LEGACY, PREVIOUS, pkg.PUBLIC_25, pkg.PUBLIC_26, TARGET):
             with (patch.object(pkg.SystemPackages, 'attest_core_guard') as attest,
                   patch.object(pkg.os.path, 'lexists', return_value=False)):
                 pkg._check_guards(CONFIG, GUARDS, version)
                 checked = dict(attest.call_args.args[1].guards)
                 self.assertTrue(ACTIVATION_FILES.items() <= checked.items())
-                self.assertEqual(checked == GUARDS[TARGET], version in (pkg.PUBLIC_25, TARGET))
+                self.assertEqual(checked, GUARDS[version])
+                self.assertEqual(checked == GUARDS[pkg.PUBLIC_25], version in (pkg.PUBLIC_25, pkg.PUBLIC_26, TARGET))
                 self.assertEqual(len(checked), 5)
                 for name in ACTIVATION_FILES:
                     forged = dict(GUARDS[version])
@@ -396,6 +443,19 @@ class Evidence(unittest.TestCase):
             intact.reset_mock()
             matches.return_value = False
             self.assertFalse(pkg._verified_previous(pkg.PUBLIC_25))
+            intact.assert_not_called()
+
+    def test_26_keeps_the_published_mtree(self):
+        with (patch.object(pkg, '_matches_mtree', return_value=True) as matches,
+              patch.object(pkg, '_intact', return_value=True) as intact):
+            self.assertTrue(pkg._verified_previous(pkg.PUBLIC_26))
+            matches.assert_called_once_with(pkg.PUBLIC_26,
+                'e34a29e40c650583f78d562b0f4fc964707a76dc6c612f71d02f5e6cc9adf8fb')
+            intact.return_value = False
+            self.assertFalse(pkg._verified_previous(pkg.PUBLIC_26))
+            intact.reset_mock()
+            matches.return_value = False
+            self.assertFalse(pkg._verified_previous(pkg.PUBLIC_26))
             intact.assert_not_called()
 
     def test_package_integrity_requires_complete_check_and_trusted_metadata(self):

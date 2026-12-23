@@ -67,16 +67,16 @@ class Planning(unittest.TestCase):
             self.assertEqual((item['state'], item['actions']), ('repair', ['repair', 'remove']))
         for order, expected in ((1, 'newer'), (-1, 'blocked'), (0, 'blocked')):
             with patch('package_alpm.version_compare', return_value=order):
-                item = snapshot('0.1.0.alpha3-27')[0]
+                item = snapshot('0.1.0.alpha3-28')[0]
                 self.assertEqual((item['state'], item['actions']), (expected, []))
 
     def test_only_healthy_attested_previous_build_is_auto_update_eligible(self):
         for distro in d.PLATFORMS:
-            for installed in ('0.1.0.alpha3-23', '0.1.0.alpha3-24', '0.1.0.alpha3-25'):
+            for installed in ('0.1.0.alpha3-23', '0.1.0.alpha3-24', '0.1.0.alpha3-25', '0.1.0.alpha3-26'):
                 for state in ('ready', 'waiting', 'active', 'missing', 'paused'):
                     result = snapshot(installed, state=state, distro=distro, verified_previous=True)[0]
                     self.assertTrue(result['auto_update'])
-                    self.assertEqual((result['installed'], result['version']), (installed, '0.1.0.alpha3-26'))
+                    self.assertEqual((result['installed'], result['version']), (installed, '0.1.0.alpha3-27'))
                     self.assertEqual(result['actions'], ['repair', 'remove'])
                 self.assertFalse(snapshot(installed, distro=distro)[0]['auto_update'])
             for version in ('', '0.1.0.alpha3-20.2', d.TARGET):
@@ -102,6 +102,15 @@ class Planning(unittest.TestCase):
         with self.assertRaisesRegex(BackendError, 'host_changed'):
             d.require_action(changed, 'repair', previous['fingerprint'])
 
+    def test_installed_26_is_inspected_before_asking_for_replacement(self):
+        _, host, pkgs = snapshot(d.PUBLIC_26, verified_previous=True)
+        with (patch.object(d, 'observe', return_value=host),
+              patch('desktop_packages.inspect_packages', return_value=pkgs),
+              patch('desktop_runtime.inspect_runtime', return_value=dict(unit=True, state='active', token='old')) as inspect,
+              patch('desktop_receiver.pending', return_value=False), patch.object(Path, 'exists', return_value=False)):
+            self.assertTrue(d.inspect_plan(1000)[0]['auto_update'])
+            inspect.assert_called_once_with(host['kernel'], d.PUBLIC_26)
+
     def test_no_orphan_takeover_and_no_automatic_restart(self):
         _, host, pkgs = snapshot()
         self.assertEqual(d.plan(host, dict(unit=True, state='missing', token='orphan'), pkgs)['actions'], [])
@@ -122,7 +131,7 @@ class Planning(unittest.TestCase):
             self.assertEqual((item['state'], item['actions']), ('repair', ['repair', 'remove']))
             self.assertFalse(item['tmr'])
             host['inventory'].update(VERSIONS)
-            host['inventory'][d.CORE] = '0.1.0.alpha3-27'
+            host['inventory'][d.CORE] = '0.1.0.alpha3-28'
             with patch('package_alpm.version_compare', return_value=1):
                 item = d.plan(host, dict(state='ready', unit=True), dict(helper=True))
             self.assertTrue(item['tmr'] and item['steam'] and item['gamescope'])
@@ -293,13 +302,13 @@ class Controller(unittest.TestCase):
 
 class Worker(unittest.TestCase):
     def test_verified_upgrade_and_current_repair_hand_over_without_scheduling(self):
-        for version in (d.PUBLIC_25, d.TARGET):
+        for version in (d.PUBLIC_25, d.PUBLIC_26, d.TARGET):
             for state in ('active', 'waiting'):
                 with self.subTest(version=version, state=state):
                     self.handover(version, state)
 
     def handover(self, version, phase):
-        review = snapshot(version, state=phase, reinstall=True, verified_previous=version == d.PUBLIC_25)
+        review = snapshot(version, state=phase, reinstall=True, verified_previous=version != d.TARGET)
         witness = (71, {'1-3': 'original'})
         events = []
 
@@ -320,8 +329,8 @@ class Worker(unittest.TestCase):
             self.assertEqual(state, 'ready')
             self.assertEqual(events, ['checking', 'committing', 'locked', 'receiver_handover', 'committed'])
             self.assertEqual(finish.call_args.kwargs['warm'], witness)
-            self.assertEqual(finish.call_args.kwargs['previous_source'], 'SOURCE25' if version == d.PUBLIC_25 else None)
-            self.assertEqual(finish.call_args.kwargs['verified_from'], d.PUBLIC_25 if version == d.PUBLIC_25 else None)
+            self.assertEqual(finish.call_args.kwargs['previous_source'], 'SOURCE25' if version != d.TARGET else None)
+            self.assertEqual(finish.call_args.kwargs['verified_from'], version if version != d.TARGET else None)
             schedule.assert_not_called()
 
     def test_upgrade_rechecks_attested_module_under_lock_even_without_receiver(self):
@@ -496,6 +505,19 @@ class Worker(unittest.TestCase):
             with self.assertRaisesRegex(BackendError, 'verification_failed'):
                 worker.transaction('repair', review[0]['fingerprint'], 1000, b'data', Mock())
             finish.assert_not_called()
+
+    def test_existing_mapping_must_be_updated_before_success(self):
+        review = snapshot(d.PUBLIC_26, verified_previous=True, helper=True, upgrade_steam=True)
+        expected = {d.CORE: d.TARGET, TMR: VERSIONS[TMR], d.STEAM: '0.1.0.alpha2-1'}
+        with (patch.object(worker, 'check_core'), patch.object(worker, 'inspect_plan', return_value=review),
+              patch.object(worker, 'inventory', return_value=expected),
+              patch('desktop_packages.apply_packages'), patch('desktop_runtime.pre_change', return_value=False),
+              patch('desktop_runtime.upgrade_source', return_value='SOURCE26'),
+              patch('desktop_runtime.finish_change') as finish):
+            with self.assertRaisesRegex(BackendError, 'verification_failed'):
+                worker.transaction('repair', review[0]['fingerprint'], 1000, b'data', Mock())
+            finish.assert_not_called()
+            self.enroll.assert_not_called()
 
 
 if __name__ == '__main__':

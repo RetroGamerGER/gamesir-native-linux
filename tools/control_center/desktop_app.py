@@ -51,7 +51,7 @@ def smoke(base):
     from PySide6.QtCore import QCoreApplication, QEvent, QObject
     from PySide6.QtGui import QGuiApplication
     from compact import CompactModel, EMPTY
-    from desktop_plan import TARGET, PREDECESSORS, CORE, PLATFORMS, plan, require_action
+    from desktop_plan import TARGET, PREDECESSORS, PUBLIC_26, CORE, PLATFORMS, plan, require_action
     from desktop_tmr import TMR, VERSIONS, HELPER_FILES
     from desktop_ui import create_desktop
     from stick_calibration import Calibration
@@ -72,6 +72,7 @@ def smoke(base):
     class Synthetic:
         def __init__(self, distro, previous=None):
             self.calls = []
+            self.pid = '109c'
             initial = {CORE: previous, TMR: VERSIONS[TMR]} if previous else {}
             self.host = dict(distribution=distro, kernel='7.3.9-2-' + distro, inventory=initial, restricted=False)
 
@@ -91,7 +92,7 @@ def smoke(base):
             return self.inspect()
 
         def sample(self):
-            return dict(EMPTY, connected=True, lx=-.25, ly=.37, battery=82, error='', buttons=['L4'])
+            return dict(EMPTY, connected=True, pid=self.pid, lx=-.25, ly=.37, battery=82, error='', buttons=['L4'])
 
         def close(self):
             pass
@@ -134,7 +135,8 @@ def smoke(base):
             calls = []
             first = 'repair' if previous else 'install'
             engine = create_desktop(controller, Path(temp) / (distro + '.ini'), auto_install=True,
-                                    compact_factory=lambda model: CompactModel(model, controller, Session))
+                                    compact_factory=lambda model: CompactModel(model, controller, Session,
+                                                                                vibrate=lambda *_: 'error'))
             model = engine.desktop_model
             panel = model.compact
             bridge = panel.calibration
@@ -163,6 +165,12 @@ def smoke(base):
                     raise RuntimeError('Calibration interface: ' + str(engine.qml_errors[:6]))
                 popup.close()
                 wait(lambda: not panel.reserved(), 'cleanup')
+                if previous == PUBLIC_26:
+                    controller.pid = '106b'
+                    wait(lambda: panel.view['pid'] == '106b', 'DD2 input')
+                    if (panel.view['lx'] != -.25 or panel.view['canCalibrate'] or panel.view['canVibrate']
+                            or 'Dragon’s Dogma 2' not in panel.view['hint']):
+                        raise RuntimeError('Unexpected DD2 capabilities')
                 for action in ('repair', 'remove'):
                     model.request(action)
                     if model.review != action:
@@ -177,6 +185,6 @@ def smoke(base):
                 engine.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     print(f'PASS: CachyOS and Garuda auto-install, upgrades from {PREDECESSORS} to {TARGET}, '
-          'live sticks, calibration, repair and removal '
+          'live sticks, calibration, DD2 input restrictions, repair and removal '
           '(synthetic), isolated payload probe, 0 system changes')
     return 0
