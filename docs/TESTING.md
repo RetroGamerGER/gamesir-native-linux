@@ -16,7 +16,8 @@ abgelehnt werden. `tests/test_upgrade_handoff.py` prüft die Übergabe
 beim Update mit simulierten Empfängern.
 
 `tests/test_system_shutdown.py` trennt das Herunterfahren des Rechners
-von Stopp und Neustart des Dienstes. Bei `106b` darf der Dienst nur
+von Stopp und Neustart des Dienstes. Bei `106b` und ab dem lokalen
+Teststand `-29` auch bei `109c` darf der Dienst nur
 die nachweislich freigegebene USB-Instanz erneut übernehmen. Pausieren
 und Deinstallieren erfordern weiterhin die bestätigte Rückgabe oder die
 stabile Abwesenheit des Geräts. `make test-control-center-ui` prüft die

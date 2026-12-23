@@ -354,7 +354,7 @@ class Manager:
             elif entry.phase == 'restart_detached':
                 # A verified detach conveys no permission to operate on an
                 # existing binding. Only this free IF0 may enter discovery.
-                if (entry.device.pid != '106b' or entry.device.driver is not None
+                if (entry.device.pid not in RECEIVER_PIDS or entry.device.driver is not None
                         or entry.device.port != port or self.paused or entry.error or entry.candidate
                         or not self.budget_boot or self.budget_boot != getattr(host, 'boot_id', None)
                         or not valid_kernel_tokens(entry.kernel_tokens)
@@ -710,15 +710,19 @@ class Manager:
         if (signum == signal.SIGTERM and not self.paused and not self.tmr.runs and
                 self.upgrade_targets is None and not self.scan_error and not self.port_errors):
             self.shutdown_target = system_shutdown_target()
-            if (not self.shutdown_target and len(self.leases) == 1
-                    and any(e.device.pid == '106b' for e in self.entries.values())):
-                self.service_job = system_shutdown_target(service_only=True)
+            if not self.shutdown_target and len(self.leases) == 1:
+                # Package updates can restart this service while the receiver
+                # is waiting for the controller. Both stock-transition models
+                # support the same exact, kernel-checked interface detach.
+                owner = self.entries.get(next(iter(self.leases)))
+                if owner and owner.device.pid in RECEIVER_PIDS:
+                    self.service_job = system_shutdown_target(service_only=True)
 
     def can_shutdown_end(self, entry, current):
         # Restrict the alternative completion criterion to healthy, live
         # sessions. A failed operation or a recovery lease still needs stock.
         record = self.leases[current.port]
-        permitted = self.shutdown_target or (self.service_job and current.pid == '106b')
+        permitted = self.shutdown_target or self.service_job
         return (bool(permitted) and self.stopping and not self.paused
                 and self.upgrade_targets is None and not self.tmr.runs and not self.port_errors
                 and current == entry.device and current.pid in RECEIVER_PIDS and current.driver == 'gs_native'
@@ -774,7 +778,7 @@ class Manager:
             return False
         if self.service_job:
             entry = self.entries[next(iter(self.leases))]
-            if entry.device.pid != '106b' or self.clock() >= entry.deadline:
+            if entry.device.pid not in RECEIVER_PIDS or self.clock() >= entry.deadline:
                 return False
             try:
                 # The kernel checks the exact IF0, END, stop result and both
@@ -787,7 +791,7 @@ class Manager:
                 self.fail(entry, str(error), 'blocked')
                 return False
             self.notice('service_detached', free,
-                        '106b interface free for restart. 100a/xpad return unconfirmed. Lease retained.')
+                        f'{free.pid} interface free for restart. 100a/xpad return unconfirmed. Lease retained.')
             return True
         for port in self.leases:
             self.host.log('shutdown_quiesced', port=port, target=self.shutdown_target,

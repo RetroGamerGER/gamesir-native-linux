@@ -117,7 +117,14 @@ bleibt am selben USB-Anschluss. Schließe vorab Controller-Programme und beende 
 den Status in der App, bevor du es erneut versuchst. Für den ersten Wechsel
 von `-23` oder `-24` entscheidet noch die bisherige Version über die Freigabe.
 
-**Beim Ausschalten oder Neustarten des Rechners** prüft `-28` bei
+**Beim Neustart des GameSir-Dienstes** nach einem Paketupdate kann der
+lokale Treiber `-29` einen einzelnen geprüften `109c`-Empfänger wieder
+übernehmen, auch wenn der Controller gerade aus ist. Für `106b` gibt
+es diese Prüfung bereits. Eine ältere fehlgeschlagene Rückgabe bleibt
+gesperrt. In diesem Fall hilft ein normaler Neustart des Rechners, die
+alte Gerätezuordnung zu beenden.
+
+**Beim Ausschalten oder Neustarten des Rechners** prüft der Dienst bei
 `109c` und `106b`, ob der Treiber die Sitzung für genau diesen Empfänger
 beendet hat. Das Gerät kann dabei im nativen Modus bleiben. Für Pausieren
 und Deinstallieren muss die Rückgabe des Empfängers oder seine Abwesenheit
@@ -226,7 +233,8 @@ On a confirmed shutdown or reboot the service can log `shutdown_quiesced`
 after verifying the end of the exact `109c` or `106b` session. It retains
 the ownership record and explicitly reports when a return to `100a/xpad`
 remains unconfirmed. During a systemd stop or restart with one healthy
-managed `106b`, a separate check can record `restart_detached`. Only the
+managed `106b` or, from local revision `-29`, `109c`, a separate check
+can record `restart_detached`. Only the
 same free interface in the same boot is eligible for recovery by this
 route. Neither result proves stock return. Pause, explicit release and
 uninstall still require verified return or stable absence.

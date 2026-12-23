@@ -1,5 +1,27 @@
 # Alpha-Laufzeit und Besitzregeln
 
+## Dienstneustart nach einem Paketupdate im lokalen Teststand -29
+
+Wenn die Paketverwaltung den Dienst neu startet, kann der USB-Empfänger
+auch bei ausgeschaltetem Controller weiter als `109c` angemeldet sein.
+Ab `-29` gilt der geprüfte Dienststopp von `106b` auch für `109c`.
+Er setzt genau eine gesunde, aktive oder wartende Sitzung voraus.
+Der Dienst prüft den laufenden systemd-Auftrag vor und nach dem Sitzungsende.
+Ein einzelnes SIGTERM oder ein früherer Zeitablauf reicht dafür nicht.
+
+Kehrt das Gerät während der Prüfung zu `100a/xpad` zurück, hat dieser
+Rückweg Vorrang. Andernfalls darf der Kernel nach bestätigtem `END` nur
+die nachgewiesene Schnittstelle einmal freigeben. Der Dienst protokolliert
+`service_detached` und speichert `restart_detached`. Beim nächsten Start
+muss dieselbe Schnittstelle im selben Systemlauf weiterhin frei sein.
+Erst ein neuer Scan darf die reguläre Übernahme mit Startlimit auslösen.
+
+Bei einem älteren Fehler mit `109c/xpad` fehlt diese Bestätigung.
+Die Zuordnung bleibt gesperrt. Keine Zustandsdateien löschen.
+Ein normaler Neustart des Rechners beendet die alte Kernelinstanz.
+Eine ausdrücklich gewählte Pause bleibt dabei erhalten. Für Pausieren
+und Deinstallieren bleibt der bestätigte Rückweg erforderlich.
+
 ## Lokaler Teststand -26 vom 23. Dezember 2026
 
 Der Dienst unterscheidet beim Standardempfänger `109c` zwei Ergebnisse.

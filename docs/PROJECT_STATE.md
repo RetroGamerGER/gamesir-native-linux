@@ -49,7 +49,8 @@ service and compact interface. It keeps existing USB packets and timings.
   PID, port and instance tokens and a clean END. It retains the ownership
   record unless it observes a genuine stock return.
 - A separate path handles an explicit systemd stop or restart with one
-  healthy managed `106b`. After the same checks and a grace period for
+  healthy managed `106b` or, from local revision `-29`, `109c`.
+  After the same checks and a grace period for
   stock return, the kernel can detach only the exact idle interface.
   The service records `restart_detached`. It keeps the lease and reports
   stock return as unconfirmed. On the next start the manager checks for

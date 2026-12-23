@@ -294,6 +294,8 @@ inputs separately.
 A confirmed shutdown or reboot may end a verified `109c` or `106b` session
 with `shutdown_quiesced`. A systemd stop or restart can leave one verified
 `106b` interface in `restart_detached` for recovery in the same boot.
+Local revision `-29` extends this check to `109c`, including a receiver
+waiting for its controller during a package manager service restart.
 Neither state establishes a stock return for pause, release or removal.
 
 Read-only identity/binding listing; stop if metadata changes during the check:

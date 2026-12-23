@@ -117,7 +117,8 @@ class Fake:
         self.guard(d)
         self.check_upgrade_support(d, kernel_tokens)
         record = self.saved['leases'][d.port]
-        assert (self.saved['paused'] or d.pid == '106b') and record['end_attempted'] and record['end_succeeded']
+        assert self.saved['paused'] or self.calls[-1:] == [('shutdown-end', d.port)]
+        assert record['end_attempted'] and record['end_succeeded']
         assert record['cleanup_attempted'] and record['kernel_tokens'] == kernel_tokens
         self.calls.append((f'release_upgrade_{d.pid}', d.port))
         self.devices[d.port] = replace(d, driver=None)

@@ -5,6 +5,7 @@ from dataclasses import replace
 import signal
 import subprocess
 import unittest
+from itertools import product
 from unittest.mock import Mock, patch
 
 import test_service_manager as fixture
@@ -283,87 +284,147 @@ class Shutdown(unittest.TestCase):
                     manager.tick()
                     self.assertEqual(self.h.calls[-1], ('bootstrap', '2-1'))
 
-    def test_106b_manual_stop_then_restart_reclaims_only_verified_free_receiver(self):
-        for action in ('stop', 'restart'):
-            for standby in (True, False):
-                for via_stock in (True, False):
-                    self.boot(via_stock, standby, pid='106b')
-                    self.service_stop(action)
-                    self.assertEqual(self.result(1.1), 0)
-                    self.assertFalse(self.m.returned())
-                    self.assertFalse(self.m.upgrade_ready())
-                    self.assertEqual(self.h.calls, [('shutdown-end', '2-1'), ('release_upgrade_106b', '2-1')])
-                    self.assertEqual(self.h.saved['leases']['2-1']['phase'], 'restart_detached')
-                    self.assertIsNone(self.h.devices['2-1'].driver)
-                    manager = s.Manager(self.h, lambda: self.h.now)
-                    manager.tick()
-                    self.assertEqual(len(self.h.calls), 2)
-                    manager.tick()
-                    self.assertEqual(self.h.calls[-2:], [('claim', '2-1'), ('bootstrap', '2-1')])
-                    self.h.attest['2-1'] = (0, fixture.proof(self.h.devices['2-1']))
-                    self.h.complete('bootstrap', output=self.h.attest['2-1'][1])
-                    manager.tick()
-                    manager.tick()
-                    self.assertEqual(manager.entries['2-1'].phase, 'active')
-                    self.assertEqual(len(manager.budgets['2-1']), 2)
+    def test_receiver_manual_stop_then_restart_reclaims_only_verified_free_receiver(self):
+        for pid, action, standby, via_stock in product(('109c', '106b'), ('stop', 'restart'),
+                                                        (True, False), (True, False)):
+            with self.subTest(pid=pid, action=action, standby=standby, via_stock=via_stock):
+                self.boot(via_stock, standby, pid=pid)
+                self.service_stop(action)
+                self.assertEqual(self.result(1.1), 0)
+                self.assertFalse(self.m.returned())
+                self.assertFalse(self.m.upgrade_ready())
+                self.assertEqual(self.h.calls, [('shutdown-end', '2-1'), (f'release_upgrade_{pid}', '2-1')])
+                self.assertEqual(self.h.saved['leases']['2-1']['phase'], 'restart_detached')
+                self.assertIsNone(self.h.devices['2-1'].driver)
+                manager = s.Manager(self.h, lambda: self.h.now)
+                manager.tick()
+                self.assertEqual(len(self.h.calls), 2)
+                manager.tick()
+                self.assertEqual(self.h.calls[-2:], [('claim', '2-1'), ('bootstrap', '2-1')])
+                self.h.attest['2-1'] = (0, fixture.proof(self.h.devices['2-1']))
+                self.h.complete('bootstrap', output=self.h.attest['2-1'][1])
+                manager.tick()
+                manager.tick()
+                self.assertEqual(manager.entries['2-1'].phase, 'active')
+                self.assertEqual(len(manager.budgets['2-1']), 2)
 
-    def test_106b_detach_does_not_authorize_replacement_or_foreign_binding(self):
-        for change in (dict(driver='gs_native'), dict(driver='xpad'), dict(token='other'),
-                       dict(pid='109c'), dict(parent='new-hub')):
-            self.boot(pid='106b')
-            self.service_stop()
-            self.assertEqual(self.result(1.1), 0)
-            self.h.devices['2-1'] = replace(self.h.devices['2-1'], **change)
-            manager = s.Manager(self.h, lambda: self.h.now)
-            manager.tick()
-            manager.tick()
-            self.assertEqual(manager.entries['2-1'].phase, 'blocked')
-            self.assertEqual(len(self.h.calls), 2)
-            with self.assertRaises(s.Unsafe):
-                manager.command('resume')
-
-    def test_106b_stop_never_retries_uncertain_detach(self):
-        for mode in ('receipt', 'owner', 'job', 'write', 'race'):
-            self.boot(pid='106b')
-            self.service_stop(receipt=self.receipt().replace('106b', '109c') if mode == 'receipt' else None)
-            old = self.h.detach_quiesced
-            def race(d, tokens):
-                old(d, tokens)
-                self.h.devices[d.port] = replace(d, driver=None, token='other')
-            detach = self.h.detach_quiesced = Mock(side_effect={'write': OSError('lost'), 'race': race}.get(mode, old))
-            if mode == 'owner':
-                self.h.block.add('2-1')
-            if mode == 'job':
-                self.query.side_effect = None
-                self.query.return_value = None
-            self.assertIsNone(self.result(1.1))
-            self.assertEqual(self.result(76), 1)
-            self.assertEqual(detach.call_count, int(mode in ('write', 'race')))
-            self.assertIn('2-1', self.h.saved['leases'])
-            self.assertEqual(self.entry.phase, 'blocked')
-
-    def test_106b_service_stop_prefers_observed_stock_return(self):
-        self.boot(pid='106b')
-        self.service_stop()
-        self.h.devices['2-1'] = device('2-1', '100a', 3)
+    def test_109c_restart_while_waiting_then_radio_sleep_and_reconnect(self):
+        self.boot(via_stock=True, standby=True)
+        self.service_stop('restart')
         self.assertIsNone(self.result(.5))
-        self.assertEqual(self.result(1.1), 0)
-        self.assertTrue(self.m.returned())
-        self.assertEqual(self.h.calls, [('shutdown-end', '2-1')])
+        self.assertEqual(self.result(.6), 0)
+        self.assertEqual(self.h.logs[-1][0], ('service_detached',))
+        self.assertIn('109c', self.h.logs[-1][1]['message'])
+        self.assertFalse(self.m.status()['returned'])
+        manager = s.Manager(self.h, lambda: self.h.now)
+        manager.tick()
+        manager.tick()
+        receiver = self.h.devices['2-1']
+        self.h.complete('bootstrap', output=waiting(receiver))
+        manager.tick()
+        manager.tick()
+        self.assertEqual(manager.entries['2-1'].phase, 'receiver_wait')
+        # Host.scan ignores 0575. After radio wake a different 109c token
+        # needs its own normal, budgeted discovery, never the detach proof.
+        self.h.devices.clear()
+        manager.tick()
+        self.h.now += 12
+        manager.tick()
+        self.assertNotIn('2-1', self.h.saved['leases'])
+        self.h.devices['2-1'] = device('2-1', '109c', 5)
+        manager.tick()
+        live = self.h.devices['2-1']
+        self.h.attest['2-1'] = (0, fixture.proof(live))
+        self.h.complete('bootstrap', output=fixture.proof(live))
+        manager.tick()
+        manager.tick()
+        self.assertEqual(manager.entries['2-1'].phase, 'active')
+        self.assertEqual(manager.entries['2-1'].device, live)
+        discovery = [('claim', '2-1'), ('bootstrap', '2-1'), ('boot-info', '2-1')]
+        self.assertEqual(self.h.calls, [('shutdown-end', '2-1'), ('release_upgrade_109c', '2-1')]
+                         + discovery * 2)
 
-    def test_106b_pause_remove_and_unverified_sigterm_require_real_stock(self):
-        for pause in (True, False):
-            self.boot(pid='106b')
-            self.query.return_value = None
-            if pause:
-                self.m.command('release')
-            self.stop()
-            self.h.complete('end')
-            self.assertIsNone(self.result(.1))
-            self.assertEqual(self.result(76), 1)
-            self.assertIn('still 106b', self.entry.error)
-            self.assertFalse(self.m.returned())
-            self.assertEqual(self.h.calls, [('end', '2-1')])
+    def test_old_109c_timeout_is_not_a_detach_receipt(self):
+        self.boot(standby=True)
+        self.query.return_value = None
+        self.stop()
+        self.h.complete('end')
+        self.assertIsNone(self.result(.1))
+        self.assertIsNone(self.result(31))
+        self.assertEqual(self.result(45), 1)
+        self.assertEqual(self.h.saved['leases']['2-1']['phase'], 'blocked')
+        manager = s.Manager(self.h, lambda: self.h.now)
+        self.h.devices.clear()
+        manager.tick()
+        self.h.now += 12
+        manager.tick()
+        self.h.devices['2-1'] = device('2-1', '109c', 5)
+        manager.tick()
+        self.assertEqual(manager.entries['2-1'].phase, 'blocked')
+        self.assertFalse(manager.returned())
+        self.assertEqual(self.h.calls, [('end', '2-1')])
+
+    def test_receiver_detach_does_not_authorize_replacement_or_foreign_binding(self):
+        for pid, other in (('109c', '106b'), ('106b', '109c')):
+            for change in (dict(driver='gs_native'), dict(driver='xpad'), dict(token='other'),
+                           dict(pid=other), dict(parent='new-hub')):
+                self.boot(pid=pid)
+                self.service_stop()
+                self.assertEqual(self.result(1.1), 0)
+                self.h.devices['2-1'] = replace(self.h.devices['2-1'], **change)
+                manager = s.Manager(self.h, lambda: self.h.now)
+                manager.tick()
+                manager.tick()
+                self.assertEqual(manager.entries['2-1'].phase, 'blocked')
+                self.assertEqual(len(self.h.calls), 2)
+                with self.assertRaises(s.Unsafe):
+                    manager.command('resume')
+
+    def test_receiver_stop_never_retries_uncertain_detach(self):
+        for pid, other in (('109c', '106b'), ('106b', '109c')):
+            for mode in ('receipt', 'owner', 'job', 'write', 'race'):
+                self.boot(pid=pid)
+                self.service_stop(receipt=self.receipt().replace(pid, other) if mode == 'receipt' else None)
+                old = self.h.detach_quiesced
+                def race(d, tokens):
+                    old(d, tokens)
+                    self.h.devices[d.port] = replace(d, driver=None, token='other')
+                detach = self.h.detach_quiesced = Mock(side_effect={'write': OSError('lost'), 'race': race}.get(mode, old))
+                if mode == 'owner':
+                    self.h.block.add('2-1')
+                if mode == 'job':
+                    self.query.side_effect = None
+                    self.query.return_value = None
+                self.assertIsNone(self.result(1.1))
+                self.assertEqual(self.result(76), 1)
+                self.assertEqual(detach.call_count, int(mode in ('write', 'race')))
+                self.assertIn('2-1', self.h.saved['leases'])
+                self.assertEqual(self.entry.phase, 'blocked')
+
+    def test_receiver_service_stop_prefers_observed_stock_return(self):
+        for pid in ('109c', '106b'):
+            self.boot(pid=pid)
+            self.service_stop()
+            self.h.devices['2-1'] = device('2-1', '100a', 3)
+            self.assertIsNone(self.result(.5))
+            self.assertEqual(self.result(1.1), 0)
+            self.assertTrue(self.m.returned())
+            self.assertEqual(self.h.calls, [('shutdown-end', '2-1')])
+
+    def test_receiver_pause_remove_and_unverified_sigterm_require_real_stock(self):
+        for pid in ('109c', '106b'):
+            for pause in (True, False):
+                self.boot(pid=pid)
+                self.query.return_value = None
+                if pause:
+                    self.m.command('release')
+                self.stop()
+                self.h.complete('end')
+                self.assertIsNone(self.result(.1))
+                self.assertEqual(self.result(76), 1)
+                self.assertIn(f'still {pid}', self.entry.error)
+                self.assertFalse(self.m.returned())
+                self.assertEqual(self.h.calls, [('end', '2-1')])
 
     def test_106b_host_pins_product_for_shutdown(self):
         host = s.Host('/offline/client', '/unused')
