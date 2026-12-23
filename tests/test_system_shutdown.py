@@ -64,9 +64,9 @@ class Shutdown(unittest.TestCase):
         self.query = target.start()
         self.addCleanup(target.stop)
 
-    def boot(self, via_stock=False, standby=False, count=1, pid='109c'):
-        self.h = fixture.Fake([device(port=f'2-{i+1}', pid='100a' if via_stock else pid)
-                               for i in range(count)])
+    def boot(self, via_stock=False, standby=False, count=1, pid='109c', host=None):
+        self.h = host or fixture.Fake([device(port=f'2-{i+1}', pid='100a' if via_stock else pid)
+                                       for i in range(count)])
         self.m = s.Manager(self.h, lambda: self.h.now)
         self.m.tick()
         if via_stock:
@@ -308,6 +308,124 @@ class Shutdown(unittest.TestCase):
                 self.assertEqual(manager.entries['2-1'].phase, 'active')
                 self.assertEqual(len(manager.budgets['2-1']), 2)
 
+    def detached_host(self, pid='109c'):
+        # Feed the first daemon real descriptors from the temporary USB tree.
+        # A second process must not inherit its populated Host.boot_id cache.
+        usb = fixture.Adapter()
+        usb.setUp()
+        self.addCleanup(usb.tearDown)
+        path = usb.fixture('2-1', pid)
+        link = path / '2-1:1.0/driver'
+        original = fixture.Fake(usb.host.scan().values())
+        original.boot_id = usb.host.boot_id
+        self.boot(host=original)
+        self.service_stop('restart')
+        self.assertEqual(self.result(1.1), 0)
+        self.assertEqual(original.saved['leases']['2-1']['phase'], 'restart_detached')
+        link.unlink()
+        usb.host.state.mkdir(mode=0o700)
+        usb.host.save(original.saved)
+
+        host = s.Host('/never/executed', usb.host.state, usb.sysfs, usb.proc)
+        # Keep the real parser and permission checks. Simulate root ownership
+        # only while opening the state file inside this unprivileged fixture.
+        def load():
+            mode = (host.state / 'state.json').lstat().st_mode
+            with patch.object(s.Path, 'lstat', return_value=Mock(st_uid=0, st_mode=mode)):
+                return s.Host.load(host)
+
+        host.load = load
+        host.log = Mock()
+        host.start = Mock(side_effect=lambda operation, d, tokens: operation)
+        host.poll = lambda job: (0, fixture.proof(host.scan()['2-1']))
+
+        def claim(d):
+            s.Host.claim(host, d)
+            link.symlink_to(usb.sysfs / 'bus/usb/drivers/gs_native')
+
+        host.claim = claim
+        return host, usb.proc / 'sys/kernel/random/boot_id'
+
+    def test_fresh_host_reclaims_after_first_complete_same_boot_scan(self):
+        for pid, fault in product(('109c', '106b'), ('none', 'missing', 'invalid', 'metadata')):
+            with self.subTest(pid=pid, fault=fault):
+                host, boot = self.detached_host(pid)
+                config = host.sysfs / 'bus/usb/devices/2-1/bConfigurationValue'
+                if fault == 'missing':
+                    boot.unlink()
+                elif fault == 'invalid':
+                    boot.write_text('broken')
+                elif fault == 'metadata':
+                    config.write_text('')
+                self.assertIsNone(host.boot_id)
+                manager = s.Manager(host, lambda: self.h.now)
+                if fault != 'none':
+                    manager.tick()
+                    self.assertTrue(manager.scan_error or manager.port_errors)
+                    self.assertEqual(host.load(), self.h.saved)
+                    host.start.assert_not_called()
+                    boot.write_text(self.h.boot_id)
+                    config.write_text('1')
+                manager.tick()
+                self.assertEqual(host.boot_id, self.h.boot_id)
+                self.assertNotIn('2-1', host.load()['leases'])
+                host.start.assert_not_called()
+                manager.tick()
+                self.assertEqual(host.start.call_args.args[0], 'bootstrap')
+                manager.tick()
+                manager.tick()
+                self.assertEqual(manager.entries['2-1'].phase, 'active')
+                self.assertEqual(len(manager.budgets['2-1']), 2)
+
+    def test_complete_scan_without_live_boot_keeps_restart_record(self):
+        self.boot()
+        self.service_stop('restart')
+        self.assertEqual(self.result(1.1), 0)
+        saved = self.h.load()
+        self.h.boot_id = None
+        self.h.calls.clear()
+        manager = s.Manager(self.h, lambda: self.h.now)
+        manager.tick()
+        manager.tick()
+        self.assertTrue(manager.scan_error)
+        self.assertEqual(self.h.saved, saved)
+        self.assertEqual(self.h.calls, [])
+
+    def test_fresh_host_never_uses_detach_without_saved_boot(self):
+        host, _ = self.detached_host()
+        saved = host.load()
+        del saved['boot_id']
+        host.save(saved)
+        # A first failed start must never backfill the missing boot ID and
+        # accidentally authorize the detach on the second daemon start.
+        original = (host.state / 'state.json').read_bytes()
+        for _ in range(2):
+            with self.assertRaises(s.Unsafe):
+                s.Manager(host, lambda: self.h.now)
+            self.assertEqual((host.state / 'state.json').read_bytes(), original)
+        host.start.assert_not_called()
+        host.save({'leases': {}})
+        self.assertFalse(s.Manager(host, lambda: self.h.now).entries)
+
+    def test_invalid_saved_boot_id_cannot_be_mistaken_for_a_reboot(self):
+        host, _ = self.detached_host()
+        saved = host.load()
+        saved['boot_id'] = 'corrupt'
+        host.save(saved)
+        with self.assertRaises(s.Unsafe):
+            s.Manager(host, lambda: self.h.now)
+        host.start.assert_not_called()
+
+    def test_fresh_host_new_boot_discards_detach_before_normal_discovery(self):
+        host, boot = self.detached_host()
+        boot.write_text('00000000-0000-0000-0000-000000000002')
+        manager = s.Manager(host, lambda: self.h.now)
+        manager.tick()
+        self.assertEqual(host.start.call_args.args[0], 'bootstrap')
+        self.assertNotEqual(manager.entries['2-1'].device.token, self.entry.device.token)
+        self.assertEqual(len(manager.budgets['2-1']), 1)
+        self.assertEqual(host.load()['boot_id'], boot.read_text())
+
     def test_109c_restart_while_waiting_then_radio_sleep_and_reconnect(self):
         self.boot(via_stock=True, standby=True)
         self.service_stop('restart')
@@ -344,7 +462,7 @@ class Shutdown(unittest.TestCase):
         self.assertEqual(self.h.calls, [('shutdown-end', '2-1'), ('release_upgrade_109c', '2-1')]
                          + discovery * 2)
 
-    def test_old_109c_timeout_is_not_a_detach_receipt(self):
+    def old_timeout(self):
         self.boot(standby=True)
         self.query.return_value = None
         self.stop()
@@ -363,6 +481,53 @@ class Shutdown(unittest.TestCase):
         self.assertEqual(manager.entries['2-1'].phase, 'blocked')
         self.assertFalse(manager.returned())
         self.assertEqual(self.h.calls, [('end', '2-1')])
+        self.m = manager
+
+    def test_old_109c_timeout_is_not_a_detach_receipt(self):
+        for target in ('reboot.target', 'poweroff.target'):
+            self.old_timeout()
+            self.query.return_value = target
+            earlier = self.h.load()
+            deadline = self.h.now + 75
+            self.stop()
+            self.assertIsNone(self.m.stop_result(deadline))
+            self.h.now += 1.1
+            self.m.tick()
+            self.assertEqual(self.m.stop_result(deadline), 1)
+            self.assertEqual(self.h.logs[-1][0], ('shutdown_blocked',))
+            self.assertFalse(self.m.returned())
+            self.assertEqual(self.h.load(), earlier)
+            self.assertEqual(self.h.calls, [('end', '2-1')])
+
+    def test_no_early_failure_with_uncertain_replacement_or_real_return(self):
+        for mode in ('service', 'lost-job', 'scan', 'different', 'free', 'stock', 'absent', 'same-token'):
+            with self.subTest(mode=mode):
+                self.old_timeout()
+                self.query.return_value = None if mode == 'service' else 'reboot.target'
+                deadline = self.h.now + 75
+                self.stop()
+                if mode == 'lost-job':
+                    self.query.return_value = None
+                elif mode == 'scan':
+                    self.h.scan_failure = True
+                elif mode == 'absent':
+                    self.h.devices.clear()
+                elif mode == 'stock':
+                    self.h.devices['2-1'] = device('2-1', '100a', 6)
+                elif mode == 'free':
+                    self.h.devices['2-1'] = device('2-1', '109c', 5, None)
+                elif mode in ('different', 'same-token'):
+                    self.h.devices['2-1'] = device('2-1', '109c', 6 if mode == 'different' else 1)
+                self.h.now += 1.1
+                self.m.tick()
+                self.assertIsNone(self.m.stop_result(deadline))
+                if mode == 'stock':
+                    self.m.tick()
+                    self.h.now += 1.1
+                    self.m.tick()
+                    self.assertEqual(self.m.stop_result(deadline), 0)
+                    self.assertTrue(self.m.returned())
+                self.assertEqual(self.h.calls, [('end', '2-1')])
 
     def test_receiver_detach_does_not_authorize_replacement_or_foreign_binding(self):
         for pid, other in (('109c', '106b'), ('106b', '109c')):

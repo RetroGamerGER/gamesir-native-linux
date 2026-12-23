@@ -34,6 +34,7 @@ from input_readiness import ProcessedInputs, ReadinessError
 from tmr_maintenance import Maintenance, TmrError
 
 PORT = re.compile(r"[1-9][0-9]*-[1-9][0-9]*(?:\.[1-9][0-9]*)*")
+BOOT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 INFO = re.compile(r"pid=(" + "|".join(sorted(START_PIDS)) + r") state=(\d+) error=(-?\d+) OUT=([01]) session=([01])\b")
 PAD = re.compile(r"\bpad=(\d+)\b")
 BOOT = re.compile(r"^bootstrap state=(\d+) error=(-?\d+) failed_stage=(\d+) pad=([01]) imu=([01]) handover=([01]) port_token=(\d+) instance_token=(\d+)$", re.M)
@@ -304,6 +305,7 @@ class Manager:
         self.service_job = None
         self.shutdown_proofs = {}
         self.shutdown_since = None
+        self.blocked_at_stop = None
         self.scan_error = ""
         self.port_errors = {}
         self.normal_since = None
@@ -353,10 +355,11 @@ class Manager:
                 pass
             elif entry.phase == 'restart_detached':
                 # A verified detach conveys no permission to operate on an
-                # existing binding. Only this free IF0 may enter discovery.
+                # existing binding. Validate the stored record here. The real
+                # Host learns its boot ID only during the first successful scan.
                 if (entry.device.pid not in RECEIVER_PIDS or entry.device.driver is not None
                         or entry.device.port != port or self.paused or entry.error or entry.candidate
-                        or not self.budget_boot or self.budget_boot != getattr(host, 'boot_id', None)
+                        or not self.budget_boot
                         or not valid_kernel_tokens(entry.kernel_tokens)
                         or entry.bootstrap_started is not True or entry.end_attempted is not True
                         or entry.end_succeeded is not True or entry.cleanup_attempted is not True):
@@ -710,6 +713,10 @@ class Manager:
         if (signum == signal.SIGTERM and not self.paused and not self.tmr.runs and
                 self.upgrade_targets is None and not self.scan_error and not self.port_errors):
             self.shutdown_target = system_shutdown_target()
+            if self.shutdown_target:
+                replacement = self.blocked_replacement()
+                if replacement:
+                    self.blocked_at_stop = (replacement, self.clock())
             if not self.shutdown_target and len(self.leases) == 1:
                 # Package updates can restart this service while the receiver
                 # is waiting for the controller. Both stock-transition models
@@ -798,9 +805,42 @@ class Manager:
                           message=f'{self.entries[port].device.pid} session stopped. 100a/xpad return unconfirmed. Lease retained.')
         return True
 
+    def blocked_replacement(self):
+        """A previous END timed out and a different receiver instance is on xpad.
+
+        There is no operation we can complete on this instance. Never use
+        this observation as proof of return or permission to write to USB.
+        """
+        if (not self.shutdown_target or not self.stopping or self.paused or self.tmr.runs
+                or self.upgrade_targets is not None or self.scan_error or self.port_errors
+                or len(self.leases) != 1 or self.entries.keys() != self.leases.keys()
+                or self.observed.keys() != self.leases.keys()):
+            return None
+        port, entry = next(iter(self.entries.items()))
+        old, current = entry.device, self.observed[port]
+        record = self.leases[port]
+        if (entry.phase == 'blocked' and entry.job is None and entry.error
+                and entry.end_attempted and entry.end_succeeded and not entry.cleanup_attempted
+                and 0 < entry.deadline <= self.clock() and record.get('phase') == 'blocked'
+                and record.get('device') == asdict(old) and record.get('end_succeeded') is True
+                and old.driver == 'gs_native' and current.driver == 'xpad'
+                and current.pid == old.pid and old.pid in RECEIVER_PIDS
+                and current.parent == old.parent and current.token != old.token):
+            return current
+
     def stop_result(self, deadline):
         if self.returned() or self.upgrade_ready() or self.shutdown_quiesced():
             return 0
+        if self.blocked_at_stop:
+            replacement, since = self.blocked_at_stop
+            if replacement != self.blocked_replacement():
+                self.blocked_at_stop = None
+            elif self.clock() - since >= 1:
+                self.blocked_at_stop = None
+                if system_shutdown_target() == self.shutdown_target:
+                    self.notice('shutdown_blocked', replacement,
+                                'Earlier return unresolved. Different xpad instance. Lease retained.')
+                    return 1
         if self.clock() > deadline:
             return 1
         return None
@@ -1433,6 +1473,9 @@ class Manager:
         self.discovery_deferred.clear()
         try:
             fresh = self.host.scan()
+            live_boot = getattr(self.host, "boot_id", None)
+            if not live_boot and any(e.phase == 'restart_detached' for e in self.entries.values()):
+                raise Unsafe("Cannot verify host boot ID for service restart")
             devices = Scan()
             devices.update(fresh)
             devices.errors.update(getattr(fresh, "errors", {}))
@@ -1448,7 +1491,8 @@ class Manager:
             self.tmr.tick()
             return
         self.observed = devices
-        live_boot = getattr(self.host, "boot_id", None)
+        # Compare before processing any free interface. A reboot retires
+        # the previous boot's record, it cannot authorize a same-boot claim.
         if self.budget_boot != live_boot:
             self.budgets.clear()
             if self.budget_boot is not None and live_boot is not None:
@@ -1756,6 +1800,13 @@ class Host:
         data = json.loads(path.read_text())
         if not isinstance(data, dict) or not isinstance(data.get("leases", {}), dict):
             raise Unsafe("Invalid persistent state")
+        # A corrupt saved ID must not be mistaken for a proven host reboot.
+        saved_boot = data.get("boot_id")
+        if saved_boot is None and any(isinstance(v, dict) and v.get('phase') == 'restart_detached'
+                                      for v in data.get('leases', {}).values()):
+            raise Unsafe("Missing saved boot ID for service restart")
+        if saved_boot is not None and (not isinstance(saved_boot, str) or not BOOT_ID.fullmatch(saved_boot)):
+            raise Unsafe("Invalid saved boot ID")
         return data
 
     def save(self, value):
@@ -1787,7 +1838,7 @@ class Host:
     def scan(self):
         if self.boot_id is None:
             value = (self.proc / "sys/kernel/random/boot_id").read_text().strip()
-            if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", value):
+            if not BOOT_ID.fullmatch(value):
                 raise Unsafe("Missing or invalid host boot ID")
             self.boot_id = value
         result = Scan()

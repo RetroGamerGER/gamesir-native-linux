@@ -1,5 +1,29 @@
 # Alpha-Laufzeit und Besitzregeln
 
+## Wiederanlauf und Herunterfahren im lokalen Teststand -30
+
+Bei einem echten Dienstneustart mit `-29` gab der Kernel die Schnittstelle
+`109c` frei. Der Dienst stoppte in 1,37 Sekunden. Der neue Prozess prüfte
+jedoch die gespeicherte Zuordnung, bevor er die aktuelle Boot-ID eingelesen
+hatte. Er sperrte den weiterhin angeschlossenen Empfänger mit der Meldung
+`Invalid service restart record`. Der erste Offline-Test hatte einen bereits
+gefüllten Zwischenspeicher verwendet und den Fehler deshalb übersehen.
+
+Ab `-30` prüft der Dienst beim Einlesen zunächst die gespeicherten Angaben.
+Erst nach einem erfolgreichen Scan vergleicht er die Boot-IDs. Bei einer
+neuen Boot-ID gelten die bisherigen Regeln für den Systemstart. Innerhalb
+desselben Systemlaufs muss die gespeicherte Schnittstelle unverändert und
+frei sein. Die Übernahme erfolgt über die normale Erkennung im nächsten
+Durchlauf. Eine fehlende oder beschädigte Zuordnung verleiht keine Rechte.
+
+Ist beim tatsächlichen Herunterfahren bereits eine Rückgabe abgelaufen,
+kann der Dienst früher mit Fehler enden. Das gilt nur für eine alte,
+gesperrte Sitzung nach erfolgreichem END, wenn am selben Anschluss eine
+andere Instanz derselben Empfängerkennung unter `xpad` stabil sichtbar ist.
+Der Dienst prüft den Systemauftrag erneut, protokolliert `shutdown_blocked`
+und behält die Sperre. Er meldet keine erfolgreiche Rückgabe. Die normalen
+Fristen für laufende Vorgänge, Pausen und die Deinstallation bleiben bestehen.
+
 ## Dienstneustart nach einem Paketupdate im lokalen Teststand -29
 
 Wenn die Paketverwaltung den Dienst neu startet, kann der USB-Empfänger
