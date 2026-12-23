@@ -12,22 +12,35 @@ the `SHA256SUMS` from the same release. After [checking the target system](#1-ch
 go to [package verification and installation](#3-review-and-install-the-package-with-the-service-inactive).
 [Section 2](#2-build-without-installing) is for building your own package from source.
 
-**Public downloads.** For [PRE-ALPHA.7](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md) on CachyOS
-or Garuda, the [alpha19 AppImage](DESKTOP_SETUP.md) includes the same `-26`
-package offered separately as `gamesir-native-dkms-0.1.0.alpha3-26-x86_64.pkg.tar.gz`.
-Choose one installation method. For an existing `-25` installation from
-[PRE-ALPHA.6](RELEASE_PRE_ALPHA_6.md), download alpha19 and leave the driver
-installed for the upgrade. [PRE-ALPHA.5](RELEASE_PRE_ALPHA_5.md)
-contains the earlier `-20.1` driver. The alpha2 online installer depends
-on an expired package list. [Switching to alpha19](COMPACT_UPDATES.md)
+**Public downloads.** For [PRE-ALPHA.8](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_8.md)
+on CachyOS or Garuda, the [alpha21 AppImage](DESKTOP_SETUP.md) contains
+the same driver as `gamesir-native-dkms-0.1.0.alpha3-28-x86_64.pkg.tar.gz`.
+Choose one installation method. The AppImage also sets up the calibration
+helper and motor access for the current desktop user. The standalone
+driver package does not do that.
 
-The receiver-wait lifecycle passed one scoped CachyOS insertion and late-power-on test.
-See the [functional audit](FUNCTIONAL_INTEGRATION_AUDIT.md) and the selected release's notes
-for the tested versions and remaining limitations.
-Garuda KDE and CachyOS Gamescope have limited real-hardware evidence; this is not a promise for
-every kernel, distribution, or SteamOS image. The standard G7 Pro uses `3537:100a` → `3537:109c`;
-ZZZ `3537:105e` has a separate direct-start path and more limited hardware coverage. USB ports are
-discovered dynamically. Bluetooth and wired operation are outside this tested scope.
+If you have `-26` from [PRE-ALPHA.7](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md)
+or `-25` from [PRE-ALPHA.6](RELEASE_PRE_ALPHA_6.md), leave the driver
+installed. Download and verify alpha21, close games and controller tools,
+then open the AppImage to request the upgrade. [PRE-ALPHA.5](RELEASE_PRE_ALPHA_5.md)
+contains the earlier `-20.1` driver. The alpha2 online installer depends
+on an expired package list. See [Switching to alpha21](COMPACT_UPDATES.md).
+
+**Hardware scope.** The CachyOS upgrade from `-26` to `-28` completed
+with a standard receiver connected and idle (`3537:0575`). After a later
+reboot the receiver changed to `3537:109c` and live input was available.
+An upgrade with active input still needs testing. See the [release audit](RELEASE_AUDIT.md)
+and [earlier receiver-wait checks](FUNCTIONAL_INTEGRATION_AUDIT.md).
+
+The standard G7 Pro supports direct startup or a transition from
+`3537:100a` to `3537:109c`. ZZZ `3537:105e` starts on the same USB
+instance. Driver `-28` also supports the Dragon’s Dogma 2 receiver
+`3537:106b` with shared stick calibration and four motor channels.
+The new `106b` paths have only been tested with simulated devices.
+[Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2)
+remains open for hardware validation. USB ports are discovered dynamically.
+The scope is 2.4 GHz wireless. Bluetooth and wired operation remain
+unverified. Garuda KDE and CachyOS Gamescope have limited hardware coverage.
 
 The standard model has confirmed normal input and four independent extra buttons; ZZZ's four
 physical extra buttons remain unconfirmed. Steam paddle recognition needs the optional integration
@@ -79,7 +92,7 @@ computed hash checks recorded bytes; it does not authenticate an untrusted downl
 <a id="3-review-and-install-the-package-with-the-service-inactive"></a>
 ## 3. Review and install the package
 
-**Revisions 24 and 25** include a first-install activation hook. On a live
+**Revisions 24 through 28** include a first-install activation hook. On a live
 desktop it verifies the DKMS build, enables the service for boot and starts
 it. A first installation can immediately take control of the receiver. Close
 games before confirming. Updates preserve the existing guarded handoff.
@@ -130,7 +143,7 @@ systemctl is-enabled gamesir-native.service
 
 The version from `pacman -Q` must match the full archive version reviewed above. Require DKMS
 `installed` for the intended kernel. Expect active and enabled on a successful
-live first installation of revision 24 or 25. A masked unit stays masked.
+live first installation of revisions 24 through 28. A masked unit stays masked.
 For the public PRE-ALPHA.5 package, expect inactive and disabled before
 manual activation. Inspect any errors before continuing.
 
@@ -141,18 +154,19 @@ modinfo -k "$(uname -r)" -F version gs_native
 modinfo -k "$(uname -r)" -F vermagic gs_native
 ```
 
-The first field of `vermagic` should match `uname -r`. Module version metadata can omit the
-package revision. Installing files does not replace an older loaded module; do not force
-its removal. Before acquisition,
-also require the new loaded module's `acquire_100a`, `acquire_105e` and `acquire_109c` driver
-attributes and verify the installed package/build provenance. An older loaded
-module cannot satisfy the new manager's contract. No automatic reload is supplied.
+The first field of `vermagic` should match `uname -r`. The module
+version can stay at `0.1.0.alpha3` across package revisions. For a loaded
+module compare `cat /sys/module/gs_native/srcversion` with
+`modinfo -F srcversion gs_native`. Check the package revision and build
+provenance as well. Revision 28 requires `acquire_100a`, `acquire_105e`,
+`acquire_106b` and `acquire_109c` under `/sys/bus/usb/drivers/gs_native/`
+before device acquisition. Never force an old module out of use.
 
 ## 4. Enable normal automatic operation
 
 Skip enablement when the service is already running and enabled. Close
 the AppImage before manual service work. Never start a new manager against
-an incompatible module. Revisions 24 and 25 also require matching `return_xpad_100a`
+an incompatible module. Revisions 24 through 28 also require matching `return_xpad_100a`
 and `return_xpad_105e` attributes. Reboot if the old module is still loaded.
 
 ```sh
@@ -180,9 +194,9 @@ false`. A persisted maintenance pause needs an intentional `sudo gamesir-native 
 checking the reported state. Do not repeat resume or restart the service in a failure loop.
 
 Starting with **installed** revision 25, the upgrade guard uses
-`gamesir-native release-upgrade`. For a supported native 109c receiver it
-can park the interface in place after END, including while waiting for the
-controller. It checks the device identity and waits for a stable release.
+`gamesir-native release-upgrade`. It can park a supported `109c` interface
+after END, including while waiting for the controller. Starting with
+installed revision 27 this also applies to `106b`. It checks the device identity and waits for a stable release.
 No port power cycle or forced detach is used. A busy control device,
 calibration or an unverified transition blocks the transfer. Close the
 competing client and check status before retrying. This path does not apply
@@ -230,7 +244,8 @@ The local file `/etc/modprobe.d/90-gamesir-native-gyro.conf` sets
 load path first; do not overwrite an existing file or reload a live driver
 without approval. This is a per-host choice, not the package default. In the
 recorded setup the option was already active, so persisting it required no
-runtime interruption. Actual post-reboot gyro acceptance is still pending.
+runtime interruption. The `-28` CachyOS check after reboot received three
+gyro axes on the standard model. It did not verify scale or accuracy.
 
 ## 5. Optional Steam and CachyOS Gamescope integration
 
@@ -254,6 +269,8 @@ cat steam-launcher.service` and existing drop-ins first. The integration replace
 `ExecStart` with a wrapper that delegates to `/usr/lib/steamos/steam-launcher`. Changes to the
 vendor start contract require rechecking it; see [Gamescope integration](STEAM_GAMESCOPE.md).
 
+The `0.1.0.alpha3-1` Steam package adds the experimental `106b` mapping.
+Check the front M button (M1) separately from Share on this variant.
 Test all four paddles separately, together, and on release. They are Steam Input sources, not
 additional XInput output buttons; a game's input API can still prevent direct in-game assignment.
 Existing SDL mapping/file overrides can block the addition. Do not erase those overrides
@@ -269,8 +286,15 @@ sudo gamesir-native status
 Require `returned: true` with no unresolved managed ownership, plus an independent check of the
 actual USB identity and interface bindings. Read these from sysfs; USB addresses and port names can
 change. Standard-model fallback means observed `3537:100a` with interface 0 bound to `xpad`
-(normally interface 1 `usbhid`). ZZZ can return to `3537:105e` with `xpad`. Binding `xpad` to `109c`
-is **not** proof of a return to `100a`. Confirm ordinary inputs separately.
+(normally interface 1 `usbhid`). ZZZ can return to `3537:105e` with `xpad`.
+For `109c` or `106b`, require an observed return to `100a/xpad`. An xpad
+binding on the native ID does not establish that return. Confirm ordinary
+inputs separately.
+
+A confirmed shutdown or reboot may end a verified `109c` or `106b` session
+with `shutdown_quiesced`. A systemd stop or restart can leave one verified
+`106b` interface in `restart_detached` for recovery in the same boot.
+Neither state establishes a stock return for pause, release or removal.
 
 Read-only identity/binding listing; stop if metadata changes during the check:
 

@@ -4,7 +4,38 @@ Alle Make-Ziele sind offline. Keine Installation, erhöhten
 Rechte, USB-Kommandos, Modulaktivierung oder Treiberwechsel sind Bestandteil.
 Voraussetzung: vorhandenes Python ≥ 3.11, Make und clang mit ASan/UBSan.
 
-## Herunterfahren und Neustart mit Treiber -26
+## G7-Pro-Gerätefamilie mit alpha21 und Treiber -28
+
+Die [Anleitung zu PRE-ALPHA.8](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_8.md#deutsch)
+beschreibt die Downloads. Mit `make test-alpha` lassen sich die
+Diensttests ohne Hardware wiederholen. `tests/test_service_haptics.py`
+und `tests/test_tmr_maintenance.py` prüfen die vier Motoren und die
+Kalibrierung mit simulierten Geräten für `109c`, `105e` und `106b`.
+Bei unbekannten Kennungen oder einem Gerätewechsel müssen die Befehle
+abgelehnt werden. `tests/test_upgrade_handoff.py` prüft die Übergabe
+beim Update mit simulierten Empfängern.
+
+`tests/test_system_shutdown.py` trennt das Herunterfahren des Rechners
+von Stopp und Neustart des Dienstes. Bei `106b` darf der Dienst nur
+die nachweislich freigegebene USB-Instanz erneut übernehmen. Pausieren
+und Deinstallieren erfordern weiterhin die bestätigte Rückgabe oder die
+stabile Abwesenheit des Geräts. `make test-control-center-ui` prüft die
+Bedienung einschließlich der Auswahl des Empfängers und der Motoren.
+Der Aufruf `--bundle-desktop-self-test` mit der geprüften AppImage
+simuliert die Einrichtung auf CachyOS und Garuda.
+
+**Ergebnisse am Standardempfänger auf CachyOS.** Während des Updates
+von `-26` auf `-28` blieb der Empfänger im Ruhemodus `0575` eingesteckt.
+Der Treiberwechsel gelang ohne Neustart. Bei einem späteren Neustart
+stoppte der Dienst ohne aktive Funkverbindung in 36,35 ms. Nach dem
+Systemstart wechselte der Empfänger von `0575` zu `109c`. Alle 50
+lesenden Stichproben lieferten beide Sticks, beide Trigger und drei
+Gyroachsen. Diese Werte belegen die Datenübertragung. Der vollständige
+Stickweg, Motorimpulse und das Schreiben einer Kalibrierung wurden dabei
+nicht geprüft. Die Abnahme mit echter `106b`-Hardware steht noch aus.
+Weitere Ergebnisse stehen im [Prüfbericht](RELEASE_AUDIT.md).
+
+## Frühere Prüfung von Herunterfahren und Neustart mit Treiber -26
 
 `make test-alpha` prüft mit `tests/test_system_shutdown.py` die Erkennung
 der systemd-Aufträge und den Sitzungsstopp für `109c`. Fehlende Bestätigung,
@@ -23,7 +54,7 @@ verwendet keine Geräte. `make test-alpha` muss auch direkt nach dem Entpacken
 ohne vorhandenes `build/` funktionieren.
 
 `make test-public-readme` prüft beide Sprachen, die Links und die Trennung
-zwischen alpha19 und den älteren Downloads. `make test-control-center`
+zwischen alpha21 und den älteren Downloads. `make test-control-center`
 prüft die archivierte, signierte Paketliste aus PRE-ALPHA.4 zum Ausgabezeitpunkt
 und ihre Ablehnung nach Ablauf. Der kompakte Schlüssel muss den alten Katalog
 abweisen. `python3 -B scripts/maintain_release_catalog.py` meldet für diese

@@ -16,6 +16,18 @@ changes locally. No public remote, tag, upload or push without explicit
 maintainer approval. Preserve third-party notices and source provenance.
 Own sources use GPL-2.0-only; preserve the UAPI Linux-syscall-note exception.
 
+## PRE-ALPHA.8 · Control Center alpha21 and driver -28
+
+Read the [release checklist](docs/PUBLIC_RELEASE_CHECK.md),
+[project state](docs/PROJECT_STATE.md) and [compact update policy](docs/COMPACT_UPDATES.md).
+Keep the approved driver inputs from `a22c7a2` and the alpha21 snapshot
+from `b2a8066` immutable. Keep earlier downloads and tags available. Use
+`GameSir Native Linux <release version> · <main change>` for release titles.
+The standard receiver hardware update used an idle receiver. Separate
+these results from simulated tests on the Dragon’s Dogma 2 receiver.
+Issue #2 remains open. Any further signing, installation, activation
+or publication needs separate maintainer approval.
+
 ## PRE-ALPHA.7 · Control Center alpha19 and driver -26
 
 Read the [release checklist](docs/PUBLIC_RELEASE_CHECK.md),

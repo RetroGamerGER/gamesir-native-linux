@@ -1,3 +1,39 @@
+# PRE-ALPHA.8 · Release checklist
+
+[Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_8.md)
+· [Driver validation](RELEASE_AUDIT.md) · [Update policy](COMPACT_UPDATES.md)
+
+**GameSir Native Linux PRE-ALPHA.8 · G7 Pro Family Support (Driver -28)**
+pairs Control Center `0.1.0.alpha21` with `gamesir-native-dkms 0.1.0.alpha3-28`.
+
+- The [source tag](https://github.com/RetroGamerGER/gamesir-native-linux/tree/v0.1.0-pre-alpha.8)
+  identifies the tested build snapshot `b2a806691bbbdbcbedac9c021eb4630d842b3c36`.
+  [GitHub checks on the tag](https://github.com/RetroGamerGER/gamesir-native-linux/actions/runs/51316150699)
+  covered the public pages, licensing and source manifest.
+- The [build guide](COMPACT_REBUILD.md) identifies driver source `a22c7a2`.
+  The bundled and standalone packages have SHA-256
+  `a6905f2aa786fcb42fa9f08a47cc489ab4bf9def0ab5deddd31fb8d8844f9639`.
+  Keep earlier tags, downloads, the legacy catalog and historical driver
+  inputs unchanged.
+- Compact catalog revision 7 binds the AppImage, driver and source archive
+  to the build commit. It uses the existing compact key and expires on
+  22 January 2027 at 11:01:40 UTC. Alpha18, alpha19 and alpha21 accepted
+  the new signature offline, including with previously cached metadata.
+- Preserve the exact build snapshot when updating public links on `main`.
+  Validate the public assets before deploying the signed catalog and the
+  download links. Never publish signing inputs, private logs or local captures.
+  Further signatures and releases require separate approval.
+
+## Publication record for PRE-ALPHA.8
+
+The [December 23 pre-release](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.8)
+has [seven verified downloads](evidence/PRE_ALPHA8_PUBLICATION_20261223.json).
+All seven were downloaded without authentication and matched the local
+sizes and SHA-256 digests. The public AppImage passed its six self-tests.
+The source archive, build inputs, distribution lock and bundled driver
+matched the checked build. The seven earlier releases retained their
+asset IDs, filenames, sizes and digests.
+
 # PRE-ALPHA.7 · Release checklist
 
 [Release guide](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md) · [Driver validation](RELEASE_AUDIT.md) ·

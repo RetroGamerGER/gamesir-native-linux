@@ -2,32 +2,36 @@
 
 [English overview](../README.md#setup) · [Deutsch](../README.de.md#einrichtung) · [Updates](COMPACT_UPDATES.md)
 
-[Control Center alpha19](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md) includes
-`gamesir-native-dkms 0.1.0.alpha3-26` for x86-64 CachyOS and Garuda Linux.
+[Control Center alpha21](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_8.md) includes
+`gamesir-native-dkms 0.1.0.alpha3-28` for x86-64 CachyOS and Garuda Linux.
+The standard G7 Pro (`109c`), ZZZ (`105e`) and Dragon’s Dogma 2 (`106b`)
+share guided stick calibration and four motor controls. The new `106b`
+paths have been tested with simulated devices. Physical verification is
+still needed. Use one 2.4 GHz receiver for the live display.
 Kernel drivers can cause freezes, boot failures and data loss.
 Use a disposable test system with a recovery path.
 
 ## Bedienung
 
-**Versionshinweis** · [Prüfe die AppImage vor dem ersten Start](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md#deutsch).
-Bei alpha18 und alpha19 ruft nur **Updates prüfen** den signierten Katalog ab.
-Lade für den Wechsel auf Treiber `-26` die AppImage alpha19 direkt herunter.
-Eine vorhandene `-25` kann installiert bleiben. Schließe ein früher
-vorbereitetes Update zuerst ab.
+**Versionshinweis** · [Prüfe die AppImage vor dem ersten Start](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_8.md#deutsch).
+Nur **Updates prüfen** ruft den signierten Katalog ab. Lade die AppImage
+alpha21 für Treiber `-28` direkt herunter. Eine vorhandene `-25`, `-26` oder
+lokale `-27` kann installiert bleiben. Schließe ein früher vorbereitetes
+Update zuerst ab.
 Bei Problemen bleibt der lokale Versionsvergleich verfügbar. Der frühere
 Treiber `-20.1` kann nach erfolgreicher Prüfung über **Reparieren** übernommen
 werden. Prüfe den Plan vor der Bestätigung. Dieser Wechsel ist auf echter
 Hardware noch nicht vollständig getestet.
 
-1. Spiele und Controller-Programme schließen. Das AppImage in der lokalen
+1. Spiele und Controller-Programme schließen. Die AppImage in der lokalen
    Desktop-Sitzung öffnen. Eine vorhandene Installation wird zunächst nur geprüft.
 2. Fehlt der Treiber und sind alle Voraussetzungen erfüllt, erscheint automatisch
    die Systemfreigabe. Der Dialog kann als ausführendes Programm Python anzeigen.
    Das Passwort nur dort eingeben. Die App richtet den Treiber und die
-   experimentelle Kalibrierungshilfe und die Vibrationsfreigabe für das
-   angemeldete Konto gemeinsam ein. Ein Abbruch löst keine
+   experimentelle Kalibrierungshilfe ein und schaltet die Vibration für
+   das angemeldete Konto frei. Ein Abbruch löst keine
    erneute automatische Abfrage aus.
-3. Der Treiber startet künftig ohne geöffnetes AppImage. Bei Bedarf Empfänger
+3. Der Treiber startet künftig auch bei geschlossener App. Bei Bedarf Empfänger
    einstecken und Controller einschalten. Eine vorhandene Pause bleibt erhalten.
    Bei **Neustart erforderlich** das System selbst neu starten.
 4. Die beiden Kreise zeigen die aktuelle Stickposition. Ein Strich steht für einen
@@ -39,17 +43,26 @@ Hardware noch nicht vollständig getestet.
    keine dauerhafte Speicherung im Controller.
 5. **Reparieren** und **Deinstallieren** zeigen vorab eine Bestätigung.
    Persönliche Einstellungen und allgemeine Systempakete bleiben erhalten.
-   Das Löschen des AppImages allein entfernt keinen Treiber. Ein erneuter
+   Das Löschen der AppImage allein entfernt keinen Treiber. Ein erneuter
    App-Start nach vollständiger Entfernung bietet die Installation wieder an.
 
-**Zusatztasten belegen** zeigt die vier Tasten live an. Mit **Steam-Bibliothek
-öffnen** ruft die App den registrierten Steam-Client über die Desktop-Sitzung
-auf. Dafür werden Steam und `xdg-open` aus `xdg-utils` benötigt. Die App
+**G7-Pro-Varianten** · Die Standardversion (`109c`), die ZZZ-Edition
+(`105e`) und die Dragon’s Dogma 2 Edition (`106b`) bieten dieselbe
+Stick-Kalibrierung und vier einzeln wählbare Motoren. Für `106b` stehen
+die Prüfung der Motoren und das Speichern der Kalibrierung am echten
+Gerät noch aus. Die Installation startet keine Kalibrierung.
+
+**Zusatztasten belegen** zeigt L4, R4, L5 und R5 live an. Bei `106b`
+erscheint zusätzlich die vordere M-Taste als M1. Share ist eine eigene
+Taste. Mit **Steam-Bibliothek öffnen** ruft die App den registrierten
+Steam-Client über die Desktop-Sitzung auf. Dafür werden Steam und `xdg-open` aus `xdg-utils` benötigt. Die App
 übergibt nur den Bibliothekslink und startet kein Spiel. Die Zuordnung zum Spiel
-erfolgt in Steam Input. Nach Änderungen an Steam oder Gamescope einmal ab- und
-wieder anmelden. Die App beendet keine Sitzung. Die optionale Gamescope-Anbindung
-benötigt die passende CachyOS-Sitzung. Die Gyro-Anzeige setzt einen passenden Sensorknoten voraus und
-ist experimentell. Die Skala ist nicht kalibriert.
+erfolgt in Steam Input. Das Update kann eine unterstützte vorhandene
+Steam-Integration auf `0.1.0.alpha3-1` aktualisieren. Nach Änderungen an
+Steam oder Gamescope einmal ab- und wieder anmelden. Die App beendet keine
+Sitzung. Die optionale Gamescope-Anbindung benötigt die passende
+CachyOS-Sitzung. Die experimentelle Gyro-Anzeige erfordert einen
+passenden Sensorknoten. Die Skala ist nicht kalibriert.
 
 **Vibration testen** löst nur nach Auswahl eines Motors einen kurzen Impuls aus.
 Installation, Update und Reparatur erlauben den Apps des aufrufenden Kontos
@@ -67,13 +80,13 @@ abmelden und wieder anmelden. Die App beendet keine Sitzung.
 Bei einer belegten Paketverwaltung wartet die App. Nach einem unklaren
 Ergebnis zuerst den Status aktualisieren. Bei unpassenden Kernel-Headern
 das System über die Distribution aktualisieren, neu starten und erneut prüfen.
-Bei einer geprüften `-23`, `-24` oder `-25` fragt die App beim Öffnen einmal
-automatisch nach der Systemfreigabe für `-26`. Vorher Spiele und
-Controller-Programme schließen. Abbrechen beendet diesen Versuch. Die App
-kalibriert keine Sticks und startet den Rechner nicht selbst neu. Wenn
+Bei einer geprüften Installation von `-23` bis `-27` fragt die App beim
+Öffnen einmal automatisch nach der Systemfreigabe für `-28`. Vorher Spiele und
+Controller-Programme schließen. Abbrechen beendet diesen Versuch. Beim Update
+kalibriert die App keine Sticks und startet den Rechner nicht selbst neu. Wenn
 ein Neustart angefordert wird, die Arbeit speichern, neu starten und
 die App erneut öffnen. Eine vorhandene Pause bei Bedarf über **Fortsetzen**
-beenden. Bei `-26` wird kein automatisches Update angefordert. Unbekannte
+beenden. Bei `-28` wird kein automatisches Update angefordert. Unbekannte
 oder neuere Treiber bleiben geschützt.
 
 **Der Empfänger kann beim Update eingesteckt bleiben.** Kann der alte
@@ -81,7 +94,7 @@ Treiber ihn direkt freigeben, erfolgt das Update sofort. Bei `-23` und
 `-24` kann die App **Update vorbereitet** anzeigen, wenn der Dienst einen
 Empfänger im Modus `109c` verwaltet oder dessen Zuordnung noch offen ist. Bis zum
 Neustart bleibt der bisherige Treiber installiert. Du kannst die App schließen. Beim nächsten
-normalen Systemstart wird `-26` automatisch vor dem Treiberstart installiert.
+normalen Systemstart installiert die App `-28` vor dem Treiberstart.
 Du brauchst die App dafür nicht erneut zu öffnen. Der PC startet nie von
 selbst neu.
 
@@ -97,17 +110,18 @@ allein wiederholt den Auftrag nicht.
 
 **Ab installiertem Treiber `-25`** kann die App den Empfänger im Modus
 `109c` bei einem Treiberwechsel direkt übergeben, auch wenn der Controller
-gerade ausgeschaltet ist. Währenddessen ist die Verbindung zum Spiel kurz
-unterbrochen. Der Empfänger bleibt am selben USB-Anschluss. Schließe vorab
-Controller-Programme und beende jede Kalibrierung. Bei einem Fehler prüfe
+gerade ausgeschaltet ist. Ab `-27` gibt es denselben Übergabeweg für
+`106b`. Die ZZZ-Edition `105e` behält ihren eigenen Rückgabeweg. Während
+der Übergabe ist die Verbindung zum Spiel kurz unterbrochen. Der Empfänger
+bleibt am selben USB-Anschluss. Schließe vorab Controller-Programme und beende jede Kalibrierung. Bei einem Fehler prüfe
 den Status in der App, bevor du es erneut versuchst. Für den ersten Wechsel
 von `-23` oder `-24` entscheidet noch die bisherige Version über die Freigabe.
-Die Deinstallation verlangt weiterhin die vollständige Rückgabe des Geräts.
 
-**Beim Ausschalten oder Neustarten des Rechners** prüft `-26`, ob die
-Sitzung mit dem Standardempfänger `109c` beendet ist. Beim manuellen Stopp
-des Dienstes und bei der Deinstallation gelten weiterhin die bisherigen
-Prüfungen. Eine ausstehende Rückgabe kann Zeit beanspruchen.
+**Beim Ausschalten oder Neustarten des Rechners** prüft `-28` bei
+`109c` und `106b`, ob der Treiber die Sitzung für genau diesen Empfänger
+beendet hat. Das Gerät kann dabei im nativen Modus bleiben. Für Pausieren
+und Deinstallieren muss die Rückgabe des Empfängers oder seine Abwesenheit
+bestätigt sein. Eine ausstehende Rückgabe kann Zeit beanspruchen.
 [Hilfe bei Problemen](INSTALLATION.md#6-release-ownership-and-recover-safely)
 
 ## Build and policy
@@ -121,17 +135,18 @@ the runtime's extract-and-run mode if FUSE is unavailable. The launcher
 points at the exact local image path and should be regenerated after a move.
 
 Only an eligible initial inspection may automatically request system
-authorization for a fresh installation or the verified upgrade from `-23`,
-`-24` or `-25` to `-26`. Each setup operation runs a single pkexec worker. Isolated host
+authorization for a fresh installation or a verified upgrade from
+revisions `-23` through `-27` to `-28`. Each setup operation runs a single pkexec worker. Isolated host
 Python verifies the sealed loader, planner, ALPM bridge and four pinned archives.
 No permanent privileged package installer is registered. The separate scoped
-TMR helper installs its own Polkit action and a vendor modprobe option. It never
+TMR helper `0.1.0.alpha1-5` installs its own Polkit action and a vendor
+modprobe option. It never
 runs automatically. Changes to package state and controller ownership are
 blocked during calibration and after an uncertain lease return. No automatic
 firmware writes, calibration replay or forced module unload.
 
 The verified installer adds motor access only after a successful install or
-repair, including upgrades from revisions 23, 24 and 25. The authenticated desktop caller's
+repair, including upgrades from revisions 23 through 27. The authenticated desktop caller's
 UID selects a local account. The worker checks the account and dedicated system
 group against local files and NSS, appends the single membership with usermod
 and verifies that existing memberships survived. An unsuccessful check is
@@ -143,8 +158,8 @@ is never retried. The same receiver and instance checks apply in both paths.
 
 SHA-256 pins check consistency with the local build. They do not authenticate
 the publisher.
-Alpha17 reads the legacy signed catalog on explicit request. Alpha18 and
-alpha19 share a separate public key. An explicit check reads compact
+Alpha17 reads the legacy signed catalog on explicit request. Alpha18, alpha19 and
+alpha21 share a separate public key. An explicit check reads compact
 metadata and falls back to a local comparison if verification fails.
 The installer uses only the bundled GameSir packages.
 See [compact updates](COMPACT_UPDATES.md) for the transition.
@@ -157,7 +172,8 @@ configured HTTPS repositories with trusted package signatures are used.
 There is no automatic database refresh, system upgrade or reboot. Unavailable
 matching headers, kernel signing restrictions and unknown package layouts
 can block setup. The app preserves unrecognized or newer drivers. It supports
-reviewed core revisions 16 through 20, 20.1, 20.2 and 23 through 26. The automatic upgrade path checks the installed package metadata
+reviewed core revisions 16 through 20, 20.1, 20.2 and 23 through 28.
+The automatic upgrade path checks the installed package metadata
 and guard files, verifies package integrity and rechecks the plan at
 authorization. Declining a request or losing a result never starts a retry.
 Damaged or overridden removal guards block changes.
@@ -166,12 +182,12 @@ For a managed 109c, the verified -23 and -24 managers can end its session while
 still refusing return. Binding xpad to a 109c does not prove a return to
 100a. The desktop worker checks the manager under the prepared package lock.
 For this case it stages the self-contained, local delta once in the private
-`/var/lib/gamesir-native-update-26` directory. The system unit
-`gamesir-native-update-26.service` is wanted by multi-user.target and ordered
+`/var/lib/gamesir-native-update-28` directory. The system unit
+`gamesir-native-update-28.service` is wanted by multi-user.target and ordered
 before gamesir-native.service. It checks a different kernel boot ID, the
 snapshot digest, old package and on-disk module, account and distribution.
 With the same kernel, the complete inventory and exact plan must still match.
-For a different kernel, alpha19 permits only a newer version of the same
+For a different kernel, alpha21 permits only a newer version of the same
 package as identified by its protected pkgbase file and package ownership.
 It requires matching header ownership, version and UTS release, a valid DKMS
 build for the running kernel and the original driver source identity. The
@@ -188,7 +204,9 @@ queues the enabled service without waiting on its own ordering dependency.
 The application confirms preparation separately from completed installation.
 Boot failures are recorded in the system journal under the update unit.
 
-Revisions 25 and 26 support in-place receiver transfer during upgrades.
+Revisions 25 through 28 support in-place transfer of managed `109c`
+receivers during upgrades. Revisions 27 and 28 also support this for
+`106b`. The ZZZ `105e` uses its own same-instance return path.
 The worker records the manager PID and USB lifetime tokens under the
 package lock. The old manager ends its session, validates the kernel
 release and remains paused. After the package operation, the app verifies
@@ -198,14 +216,20 @@ package operation can restore only a fully stopped, intact original with
 unchanged inventory, guards and module build. A mixed installation is
 left for explicit repair. Healthy installations need no forced reinstall.
 
-The kernel sources are identical in `-25` and `-26`. The module version
-`0.1.0.alpha3` alone cannot identify this update. Check the installed
-package revision with `pacman -Q gamesir-native-dkms`. Revision 26 updates
-the service and `gsnative-ctl`. On a confirmed system shutdown or reboot,
-the service can log `shutdown_quiesced` after verifying that the exact
-`109c` session has ended. It retains the ownership record and explicitly
-reports when a return to `100a/xpad` remains unconfirmed. This path does
-not apply to manual service stops, repair or removal.
+The kernel sources were identical in `-25` and `-26`. They changed for
+`-28`. The module version `0.1.0.alpha3` alone cannot identify the package.
+Check `pacman -Q gamesir-native-dkms`. For a live upgrade compare the
+loaded `/sys/module/gs_native/srcversion` with `modinfo -F srcversion gs_native`.
+The running module and the installed build for this kernel must agree.
+
+On a confirmed shutdown or reboot the service can log `shutdown_quiesced`
+after verifying the end of the exact `109c` or `106b` session. It retains
+the ownership record and explicitly reports when a return to `100a/xpad`
+remains unconfirmed. During a systemd stop or restart with one healthy
+managed `106b`, a separate check can record `restart_detached`. Only the
+same free interface in the same boot is eligible for recovery by this
+route. Neither result proves stock return. Pause, explicit release and
+uninstall still require verified return or stable absence.
 
 The post-install hook is limited to first installation.
 The desktop worker verifies the resulting state. Updates and repairs
@@ -221,11 +245,12 @@ its own.
 ## Offline build
 
 See [rebuild instructions](COMPACT_REBUILD.md) for a Git-free reconstruction
-from the companion source archive. For a build from Git, use a checkout
-containing commit `a7cae5e715d499783c0c1a29aa6fc0f1de55c4fd`. Its 203
-driver build inputs include the original package documentation. Their
-source archive at `SOURCE_DATE_EPOCH=1798012800` has SHA-256
-`67fd194dfe48c60fad167ed14defcb568186b9c28baf91d4b6ab90f807ee414f`.
+from the companion source archive. For a Git build of PRE-ALPHA.8, check
+out `b2a806691bbbdbcbedac9c021eb4630d842b3c36` with the driver commit
+`a22c7a23c18c7d282cdb370d2dbb57826f76882e` in its history. The 204 driver
+inputs include the original package documentation. Their source archive
+at `SOURCE_DATE_EPOCH=1798019800` has SHA-256
+`ee5bb12e207422070235b810df0f4810cf1f4ebc5645a0004ff5a4b0df6d9b8c`.
 The GitHub-generated source ZIP alone lacks this history.
 
 Build as an ordinary user in an empty workspace. The driver builder verifies
@@ -238,9 +263,10 @@ A changed build must be reviewed before updating any pin.
    The script checks its fixed digest and links the client using its generic
    startup objects. It refuses client builds that require a newer CPU.
 2. Run `python -B scripts/desktop_companion.py --dest HELPER` as a normal user.
-   Place `tmr.pkg.tar.gz` and the two checksum-pinned published integration
-   packages named `steam.pkg.tar.zst` and `gamescope.pkg.tar.zst` alongside the
-   driver. Use `scripts/package_control_center.py stage --desktop-driver DRIVER_FILE --dest OVERLAY`.
+   Rebuild Steam from the companion source kit and use the unchanged
+   PRE-ALPHA.3 Gamescope package. Place `tmr.pkg.tar.gz`, `steam.pkg.tar.zst`
+   and `gamescope.pkg.tar.zst` alongside the driver.
+   Use `scripts/package_control_center.py stage --desktop-driver DRIVER_FILE --dest OVERLAY`.
    The overlay contains only project files and cannot be compressed alone.
 3. Check the alpha2 AppImage, distribution lock and source archive against
    [the published hashes](evidence/PRE_ALPHA4_PUBLICATION_20261022.json).
@@ -251,14 +277,22 @@ A changed build must be reviewed before updating any pin.
    and `--dest` to a new directory. This retains the verified
    generic x86-64 libraries and notices even on a CPU-optimized build host.
 4. Use `scripts/package_control_center.py image` on the prepared AppDir with
-   the original alpha2 runtime container, its full SHA-256, epoch 1798015800
+   the original alpha2 runtime container, its full SHA-256, epoch 1798020400
    and a trusted local mksquashfs. Check the output manifest and the image
    against the new source lock. The optional `desktop --extract-and-run`
    subcommand stages a launcher without registering it on a live desktop.
 
 Run `make test`, `make test-control-center-ui` and the AppImage flag
 `--bundle-desktop-self-test`. The latter runs a real nonprivileged loader
-probe and both simulated workflows. The [CachyOS hardware checks](PROJECT_STATE.md)
-covered a driver handover and two system reboots. Clean installations, downloads,
-cancellation and removal on both targets still need hardware acceptance.
-See the [release audit](RELEASE_AUDIT.md) for the scope of PRE-ALPHA.7.
+probe and simulated workflows for both desktop distributions. On CachyOS
+the AppImage upgraded `-26` to `-28` with the receiver plugged in and
+idle (`0575`). The module was replaced without rebooting. After a later
+reboot, the standard `109c` reported inputs. This test did not cover
+transfer of an active session, fresh installation or removal. See the
+[release audit](RELEASE_AUDIT.md) for the scope of PRE-ALPHA.8.
+
+For comparison only, PRE-ALPHA.7 used driver commit
+`a7cae5e715d499783c0c1a29aa6fc0f1de55c4fd` and 203 source inputs. Their
+archive at `SOURCE_DATE_EPOCH=1798012800` had SHA-256
+`67fd194dfe48c60fad167ed14defcb568186b9c28baf91d4b6ab90f807ee414f`.
+The alpha19 image epoch was 1798015800.

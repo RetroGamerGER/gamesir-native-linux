@@ -1,3 +1,55 @@
+# PRE-ALPHA.8 · Driver -28 · 23 December 2026
+
+[Control Center alpha21](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_8.md)
+bundles `gamesir-native-dkms 0.1.0.alpha3-28`, calibration helper
+`0.1.0.alpha1-5` and Steam integration `0.1.0.alpha3-1`. The optional
+trigger bridge is distributed separately.
+
+## Standard receiver on CachyOS
+
+The tested alpha21 AppImage upgraded an existing installation of `-26`.
+The standard receiver stayed plugged in, with the controller offline
+(`3537:0575`). The service stopped, the old module unloaded and the new
+module loaded during the same boot. About 26 seconds elapsed from service
+stop to startup, including DKMS and system boot image generation.
+The 220 regular files across the three updated packages matched the
+bundled archives. DKMS reported the deprecated CLEAN setting. All three
+module builds completed. The kernel reported an unverified DKMS module
+signature on both versions and loaded the module on this host.
+
+At the next reboot the service stopped in 36 ms while idle. That timing
+does not measure shutdown with an active wireless session. The service
+started automatically under Linux 7.4.0-1-cachyos. The receiver changed
+from `0575` to `109c` after controller power-on. All 50 read-only samples
+returned valid stick and trigger values and three gyro axes. Battery
+status was available. No motor pulse or calibration write was requested.
+
+The live update did not exercise an active receiver handover. Fresh
+installation on Garuda hardware, the migration from `-20.1`, and physical
+checks of the new Dragon’s Dogma 2 (`106b`) paths remain open. The
+[original report and patch by tit4nnub](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2)
+cover an earlier code base. Tests on the standard model cannot establish
+the behavior of that edition.
+
+## Automated coverage
+
+- The alpha21 source passed 2,392 Python tests, C checks and 67 SDL cases.
+  The module built for 6.18.69-1-cachyos-lts, 7.3.9-arch1-1 and
+  7.4.0-1-cachyos. The Arch build reported a different GCC build date.
+- Simulated devices covered the three native identities, four motor
+  channels, force feedback, calibration, device replacement and failed
+  stop operations. The 26 virtual machine runs used real systemd jobs with
+  simulated USB and kernel replies. No physical devices were passed through.
+- Eleven isolated libalpm transactions covered install, upgrade from `-26`
+  and `-27`, reinstall and removal. These used synthetic dependencies
+  without host installation hooks. The packaged desktop self-test also
+  exercised older upgrade paths on simulated CachyOS and Garuda setups.
+- Two builds produced identical AppImages and source archives.
+  Verification covered 1,893 application files, 1,545 source files and
+  77 components. The standalone driver matches the embedded package.
+  Alpha18, alpha19 and alpha21 accepted revision 7 with or without a cached
+  revision 6. They rejected rollback and invalid or missing signatures.
+
 # PRE-ALPHA.7 · Driver -26 · 23 December 2026
 
 [Control Center alpha19](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md) bundles

@@ -1,4 +1,11 @@
-# Rebuilding Control Center alpha21 (local test build)
+# Rebuilding Control Center alpha21 for PRE-ALPHA.8
+
+[Release and download verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_8.md)
+
+The build uses the unchanged alpha21 project snapshot from commit
+`b2a806691bbbdbcbedac9c021eb4630d842b3c36`. Use the corresponding
+source archive from `v0.1.0-pre-alpha.8` for an exact rebuild. Later
+documentation and catalog changes are outside that snapshot.
 
 Use a disposable, unprivileged x86-64 build environment with an Arch toolchain.
 The commands below assume Bash and new output directories. Do not start the app
@@ -26,7 +33,8 @@ generic startup objects and applies the same compiler options as the original.
 Set `GLIBC` to the verified generic Arch
 `glibc-2.44+r95+ga19add984c22-1-x86_64.pkg.tar.zst`. The script pins its
 digest. The separate `project/companions/README.md` describes all three
-companion builds and the unchanged PRE-ALPHA.3 Gamescope package.
+companion builds and the unchanged PRE-ALPHA.3 Gamescope package. Set
+`RELEASE3` to the directory containing that verified Gamescope archive.
 
 ```sh
 python3 -B scripts/desktop_driver.py --sources "$KIT/project/driver-28" --glibc "$GLIBC" --dest "$W/packages"
@@ -59,7 +67,7 @@ python3 -B scripts/package_control_center.py image --appdir "$W/release/GameSir-
 "$W/image/"*.AppImage --appimage-extract-and-run --bundle-desktop-self-test
 ```
 
-The draft payload stays outside the AppImage to avoid a self-referential
-digest. The source archive includes the public policies and public historical
+The revision 7 update catalog stays outside the AppImage to avoid
+a self-referential digest. The source archive includes the public policies and public historical
 catalog for compatibility tests. Only the compact public key is staged for
 the application. No private signing input is needed for these steps.

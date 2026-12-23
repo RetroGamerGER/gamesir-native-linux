@@ -1,4 +1,10 @@
-# Local alpha21 · G7 Pro family · Driver -28
+# PRE-ALPHA.8 · GameSir G7 Pro family · Driver -28
+
+[Download and verify alpha21](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_8.md)
+for x86-64 CachyOS and Garuda Linux. The source tag
+[`v0.1.0-pre-alpha.8`](https://github.com/RetroGamerGER/gamesir-native-linux/tree/v0.1.0-pre-alpha.8)
+identifies the exact build snapshot `b2a8066`. The driver inputs are from
+`a22c7a2`. The [signed compact catalog](COMPACT_UPDATES.md) uses revision 7.
 
 The three known native G7 Pro identities share input, motion, force feedback,
 four individual motor channels and guided stick calibration. These are
@@ -14,7 +20,11 @@ The [Windows image observation](G7_PRO_VARIANTS.md) concerns presentation.
 It does not establish hardware or firmware equivalence. The new `106b` paths
 have simulated coverage. Physical motor response, calibration and session
 return on this edition still need testing. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2)
-remains open. The public download and signed catalog still refer to alpha19.
+remains open. On CachyOS, alpha21 updated the installed driver from `-26`
+to `-28` with a plugged-in, idle standard receiver. The new module loaded
+without a reboot. After a later reboot and controller power-on, all 50
+readings included both sticks, triggers, battery and gyro data.
+[Scope and remaining tests](RELEASE_AUDIT.md)
 
 # Local alpha20 · Experimental Dragon’s Dogma 2 Edition · Driver -27
 

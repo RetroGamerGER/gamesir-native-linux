@@ -3,6 +3,7 @@
 """Check the public entry point without network, GUI, root or device access."""
 from pathlib import Path
 from html.parser import HTMLParser
+import hashlib
 import re
 import unittest
 from urllib.parse import unquote, urlsplit
@@ -119,7 +120,8 @@ class PublicReadmeTests(unittest.TestCase):
 
     def test_local_links_and_anchors_in_both_languages(self):
         for relative in ('README.md', 'README.de.md', 'docs/COMPACT_UPDATES.md',
-                         'docs/RELEASE_PRE_ALPHA_6.md'):
+                         'docs/RELEASE_PRE_ALPHA_6.md', 'docs/RELEASE_PRE_ALPHA_7.md',
+                         'docs/RELEASE_PRE_ALPHA_8.md'):
             source = ROOT / relative
             for target in link_targets(read_document(relative)):
                 parsed = urlsplit(target)
@@ -136,7 +138,7 @@ class PublicReadmeTests(unittest.TestCase):
                             ids.add(re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-"))
                         self.assertIn(unquote(parsed.fragment), ids)
 
-    def test_downloads_point_to_alpha19_and_preserve_earlier_releases(self):
+    def test_downloads_point_to_alpha21_and_preserve_earlier_releases(self):
         releases = "https://github.com/RetroGamerGER/gamesir-native-linux/releases/"
         for lang, page in (('en', 'README.md'), ('de', 'README.de.md')):
             text = read_document(page)
@@ -145,21 +147,41 @@ class PublicReadmeTests(unittest.TestCase):
             with self.subTest(page=page):
                 self.assertIn(f'docs/images/gamesir-alpha17-{lang}.png', links)
                 self.assertIn('README.md' if lang == 'de' else 'README.de.md', links)
-                for version, tag in (('alpha18', '6'), ('-20.1', '5'), ('alpha2', '4')):
-                    row = next(line for line in table.splitlines() if version in line)
+                rows = [line for line in table.splitlines() if line.startswith('|')]
+                for version, tag in (('alpha19', '7'), ('alpha18', '6'), ('-20.1', '5'), ('alpha2', '4')):
+                    # Match the entire version so alpha2 cannot match alpha21.
+                    row = next(line for line in rows if re.search(re.escape(version) + r'\b', line.split('|')[1]))
                     self.assertIn(releases + 'tag/v0.1.0-pre-alpha.' + tag, row)
-                current = next(line for line in table.splitlines() if line.startswith('|') and '-26' in line)
+                current = next(line for line in rows if '`-28`' in line)
                 self.assertIn('docs/DESKTOP_SETUP.md', current)
-                self.assertIn('alpha19', current)
-                self.assertIn(releases + 'tag/v0.1.0-pre-alpha.7', current)
-                download = releases + 'download/v0.1.0-pre-alpha.7/'
+                self.assertIn('alpha21', current)
+                self.assertIn(releases + 'tag/v0.1.0-pre-alpha.8', current)
+                download = releases + 'download/v0.1.0-pre-alpha.8/'
                 self.assertEqual([url for url in links if url.endswith('.AppImage')],
-                                 [download + 'GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha19-x86_64.AppImage'])
+                                 [download + 'GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha21-x86_64.AppImage'])
                 self.assertIn(download + 'SHA256SUMS', link_targets(table))
+                self.assertIn('RELEASE_PRE_ALPHA_8.md', table)
+                self.assertIn('https://github.com/RetroGamerGER/gamesir-native-linux/issues/2', links)
+                self.assertIn('tit4nnub', text)
+                for product in ('109c', '105e', '106b'):
+                    self.assertIn(f'`{product}`', text)
+
+    def test_release_8_guide_lists_all_seven_files(self):
+        guide = read_document('docs/RELEASE_PRE_ALPHA_8.md')
+        prefix = 'GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha21'
+        files = {prefix + '-x86_64.AppImage', prefix + '-Corresponding-Sources.tar.zst',
+                 'gamesir-native-dkms-0.1.0.alpha3-28-x86_64.pkg.tar.gz',
+                 'BUILD_INPUTS.json', 'DISTRIBUTION_LOCK.json', 'RELEASE_NOTES.md', 'SHA256SUMS'}
+        rows = re.findall(r'^\| `([^`]+)` \| `([0-9a-f]{64})` \|$', guide, re.MULTILINE)
+        self.assertEqual(len(rows), len(files))
+        self.assertEqual({name for name, digest in rows}, files)
+        manifest = ''.join(f'{digest}  {name}\n' for name, digest in rows if name != 'SHA256SUMS')
+        self.assertEqual(hashlib.sha256(manifest.encode('ascii')).hexdigest(), dict(rows)['SHA256SUMS'])
+        self.assertIn('b2a806691bbbdbcbedac9c021eb4630d842b3c36', guide)
 
     def test_public_entry_guides_do_not_include_private_machine_details(self):
         for relative in ("README.md", "README.de.md", "docs/COMPACT_UPDATES.md",
-                         "docs/INSTALLATION.md", "docs/RELEASE_AUDIT.md"):
+                         "docs/INSTALLATION.md", "docs/RELEASE_AUDIT.md", "docs/RELEASE_PRE_ALPHA_8.md"):
             with self.subTest(document=relative):
                 text = read_document(relative)
                 self.assertIsNone(PRIVATE_DETAILS.search(text),
