@@ -251,14 +251,19 @@ static int session(int fd, unsigned int seconds)
 	return failed || interrupted;
 }
 
-static int read_boot_info(int fd, struct gsn_boot_status *status)
+static int get_boot_status(int fd, struct gsn_boot_status *status)
 {
 	memset(status, 0, sizeof(*status));
 	if (ioctl(fd, GSN_GET_BOOT_STATUS, status)) {
 		perror("GET_BOOT_STATUS");
 		return 1;
 	}
-	if (status->abi_version != GSN_ABI_VERSION || status->state > 9 || status->reserved)
+	return status->abi_version != GSN_ABI_VERSION || status->state > 9 || status->reserved;
+}
+
+static int read_boot_info(int fd, struct gsn_boot_status *status)
+{
+	if (get_boot_status(fd, status))
 		return 1;
 	printf("bootstrap state=%u error=%d failed_stage=%u pad=%u imu=%u handover=%u port_token=%llu instance_token=%llu\n",
 	       status->state, status->error, status->failed_stage, status->pad_seen,
@@ -343,6 +348,44 @@ static int service_command(int fd, bool resume, unsigned long long port, unsigne
 	return 0;
 }
 
+/* Shutdown policy belongs to the supervisor. Prove only local quiescence,
+ * using one pinned FD for the entire transaction. END does not prove a
+ * transition to 100a or xpad. Never issue another END after a failed read.
+ */
+static int shutdown_end(int fd, unsigned long long port, unsigned long long instance)
+{
+	struct gsn_boot_status boot;
+	struct gsn_info before = {0}, after = {0};
+
+	/* HANDED_OFF=7 requires IMU evidence. WAIT_RECEIVER=9 is passive. */
+	if (!port || !instance || get_boot_status(fd, &boot) ||
+	    boot.port_token != port || boot.instance_token != instance ||
+	    boot.error || boot.failed_stage || boot.pad_seen > 1 ||
+	    boot.imu_seen > 1 || boot.handover_attempted > 1 ||
+	    (boot.state != 9 && (boot.state != 7 || !boot.imu_seen))) {
+		fputs("Shutdown ownership unverified, no END issued\n", stderr);
+		return 1;
+	}
+	if (ioctl(fd, GSN_GET_INFO, &before) || before.abi_version != GSN_ABI_VERSION ||
+	    before.pid != 0x109c || before.state != 1 || before.last_error ||
+	    before.output_enabled != 1 || before.session_active != (boot.state == 7)) {
+		fputs("Shutdown runtime unverified, no END issued\n", stderr);
+		return 1;
+	}
+	if (ioctl(fd, GSN_END_SESSION)) {
+		perror("END_SESSION");
+		return 1;
+	}
+	/* State 3 with output enabled is a resumable PM pause. */
+	if (ioctl(fd, GSN_GET_INFO, &after) || after.abi_version != GSN_ABI_VERSION ||
+	    after.pid != 0x109c || after.state != 3 || after.last_error ||
+	    after.output_enabled || after.session_active) {
+		fputs("Shutdown quiescence unverified after END\n", stderr);
+		return 1;
+	}
+	return 0;
+}
+
 static bool token_number(const char *text, unsigned long long *out)
 {
 	char *end;
@@ -403,18 +446,20 @@ int main(int argc, char **argv)
 	unsigned long long expected_port = 0, expected_instance = 0;
 	int fd, ret;
 	const char *path;
+	bool shutdown_op = argc > 1 && !strcmp(argv[1], "shutdown-end");
 
 	if (argc == 2 && !strcmp(argv[1], "--self-test"))
 		return self_test();
-	if (argc < 3 || (strcmp(argv[1], "input-info") && strcmp(argv[1], "publish-input") && strcmp(argv[1], "info") && strcmp(argv[1], "sample") && strcmp(argv[1], "session") && strcmp(argv[1], "bootstrap") && strcmp(argv[1], "boot-info") && strcmp(argv[1], "end") && strcmp(argv[1], "resume"))) {
+	if (argc < 3 || (!shutdown_op && strcmp(argv[1], "input-info") && strcmp(argv[1], "publish-input") && strcmp(argv[1], "info") && strcmp(argv[1], "sample") && strcmp(argv[1], "session") && strcmp(argv[1], "bootstrap") && strcmp(argv[1], "boot-info") && strcmp(argv[1], "end") && strcmp(argv[1], "resume"))) {
 		printf("gsnative-ctl --help | --self-test\ngsnative-ctl info /dev/gsnative-INTERFACE [--expect-port TOKEN --expect-instance TOKEN]\ngsnative-ctl sample /dev/gsnative-INTERFACE\ngsnative-ctl session /dev/gsnative-INTERFACE [SECONDS 1..%u]\ngsnative-ctl bootstrap /dev/gsnative-INTERFACE [--handoff-xpad]\ngsnative-ctl boot-info /dev/gsnative-INTERFACE\ngsnative-ctl end /dev/gsnative-INTERFACE [--expect-port TOKEN --expect-instance TOKEN]\ngsnative-ctl resume /dev/gsnative-INTERFACE [--expect-port TOKEN --expect-instance TOKEN]\nStatus commands info/boot-info return 4 only if open reports a busy control node.\nHardware operations require separate user approval.\n", GSN_TOOL_MAX_SESSION_SECONDS);
 		puts("gsnative-ctl input-info|publish-input /dev/gsnative-INTERFACE --expect-port TOKEN --expect-instance TOKEN\nOptional deferred input only; publication never retries or starts USB output.");
+		puts("gsnative-ctl shutdown-end /dev/gsnative-INTERFACE --expect-port TOKEN --expect-instance TOKEN\nSupervisor shutdown only. Quiescence does not verify a return to xpad.");
 		return argc == 1 || (argc == 2 && !strcmp(argv[1], "--help")) ? 0 : 2;
 	}
 	bool input_op = !strcmp(argv[1], "input-info") || !strcmp(argv[1], "publish-input");
-	bool token_op = input_op || !strcmp(argv[1], "end") || !strcmp(argv[1], "resume") ||
+	bool token_op = input_op || shutdown_op || !strcmp(argv[1], "end") || !strcmp(argv[1], "resume") ||
 			!strcmp(argv[1], "info");
-	if (input_op && argc != 7) return 2;
+	if ((input_op || shutdown_op) && argc != 7) return 2;
 	if (token_op && argc != 3 &&
 	    (argc != 7 || strcmp(argv[3], "--expect-port") || strcmp(argv[5], "--expect-instance") ||
 	     !token_number(argv[4], &expected_port) || !token_number(argv[6], &expected_instance)))
@@ -444,7 +489,9 @@ int main(int argc, char **argv)
 		close(fd);
 		return 1;
 	}
-	if (input_op)
+	if (shutdown_op)
+		ret = shutdown_end(fd, expected_port, expected_instance);
+	else if (input_op)
 		ret = input_command(fd, !strcmp(argv[1], "publish-input"), expected_port, expected_instance);
 	else if (!strcmp(argv[1], "end") || !strcmp(argv[1], "resume"))
 		ret = service_command(fd, !strcmp(argv[1], "resume"), expected_port, expected_instance);
@@ -463,5 +510,9 @@ int main(int argc, char **argv)
 		perror("close");
 		ret = 1;
 	}
+	if (!ret && shutdown_op &&
+	    (printf("shutdown-quiesced pid=109c port_token=%llu instance_token=%llu\n",
+		    expected_port, expected_instance) < 0 || fflush(stdout)))
+		return 1;
 	return ret;
 }

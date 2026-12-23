@@ -227,9 +227,12 @@ class PackageTests(unittest.TestCase):
                     self.assertTrue((licensing.parent / link.split('#')[0]).is_file(), link)
             # README links stay valid after installation: retaining docs/ is
             # necessary, not merely copying all Markdown by basename.
-            for link in re.findall(r'\]\(([^)]+)\)', (docroot / 'README.md').read_text()):
-                if not link.startswith(('https:', 'http:', '#')):
-                    self.assertTrue((docroot / link.split('#')[0]).is_file(), link)
+            for name in ('README.md', 'README.de.md', 'docs/RELEASE_PRE_ALPHA_6.md',
+                         'docs/COMPACT_UPDATES.md', 'docs/RELEASE_AUDIT.md'):
+                guide = docroot / name
+                for link in re.findall(r'\]\(([^)]+)\)', guide.read_text()):
+                    if not link.startswith(('https:', 'http:', '#')):
+                        self.assertTrue((guide.parent / link.split('#')[0]).is_file(), (name, link))
             hook = (staged / 'usr/share/libalpm/hooks/60-gamesir-native-release.hook').read_text()
             self.assertIn('AbortOnFail', hook)
             self.assertIn('When = PreTransaction', hook)

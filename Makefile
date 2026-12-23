@@ -109,6 +109,7 @@ test-alpha:
 	$(PYTHON) -B tests/test_input_publication.py
 	$(PYTHON) -B tests/test_kernel_toolchain.py
 	$(PYTHON) -B tests/test_service_manager.py
+	$(PYTHON) -B tests/test_system_shutdown.py
 	$(PYTHON) -B tests/test_upgrade_handoff.py
 	$(PYTHON) -B tests/test_manager_reconnect.py
 	$(PYTHON) -B tests/test_service_client.py
@@ -140,6 +141,7 @@ test-startup:
 	$(PYTHON) -B tests/run_startup_test.py
 	$(PYTHON) -B tests/check_kernel_startup.py
 	$(PYTHON) -B tests/check_service_pm.py
+	$(PYTHON) -B tests/check_service_shutdown.py
 	$(PYTHON) -B tests/check_kernel_claim.py
 	$(PYTHON) -B tests/check_kernel_ff_lifetime.py
 

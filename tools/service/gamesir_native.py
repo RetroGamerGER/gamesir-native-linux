@@ -44,7 +44,7 @@ HEALTHY_RUN_SECONDS = 60
 # Normal status cadence is 2 s, with a 3 s getter deadline. Longer gaps
 # cannot establish continuously observed health, even if the next read passes.
 HEALTHY_MAX_GAP_SECONDS = 6
-JOB_SECONDS = {"bootstrap": 40, "boot-info": 3, "info": 3, "end": 5, "resume": 10,
+JOB_SECONDS = {"bootstrap": 40, "boot-info": 3, "info": 3, "end": 5, "shutdown-end": 5, "resume": 10,
                "input-info": 3, "publish-input": 3}
 READ_ONLY = frozenset(("info", "boot-info", "input-info"))
 INPUT_READY_SECONDS = 10
@@ -79,7 +79,7 @@ OUTPUT_SCOPE = "supervisor-bounded combined stdout/stderr, not the complete orig
 
 
 def requires_tokens(operation, pid):
-    return (operation in ('end', 'resume', 'input-info', 'publish-input') or
+    return (operation in ('end', 'shutdown-end', 'resume', 'input-info', 'publish-input') or
             (operation == 'info' and pid in NATIVE_PIDS))
 
 
@@ -301,6 +301,10 @@ class Manager:
         # daemon restart. Never adopt an unexplained existing native binding.
         self.leases = saved.get("leases", {})
         self.stopping = False
+        # These proofs never survive daemon restart or authorize a stock return.
+        self.shutdown_target = None
+        self.shutdown_proofs = {}
+        self.shutdown_since = None
         self.scan_error = ""
         self.port_errors = {}
         self.normal_since = None
@@ -392,8 +396,8 @@ class Manager:
         target = device or entry.device
         guard = self.host.observe_guard if operation in READ_ONLY else self.host.guard
         guard(target)
-        if operation == "end":
-            if not entry.kernel_tokens:
+        if operation in ("end", "shutdown-end"):
+            if not valid_kernel_tokens(entry.kernel_tokens):
                 raise Unsafe("No kernel ownership proof for END")
             entry.end_attempted = True
             self.remember(entry)  # A crash may not repeat an uncertain END.
@@ -631,6 +635,8 @@ class Manager:
         self.scan_error = 'Upgrade verification pending'
 
     def command(self, command):
+        if self.shutdown_target and command != 'status':
+            raise Unsafe('System shutdown in progress')
         if self.upgrade_targets is not None and command not in ('status', 'release-upgrade'):
             raise Unsafe('Upgrade in progress; wait for the new manager')
         if type(command) is dict:
@@ -689,6 +695,77 @@ class Manager:
                                 if e.status_conflict else 0}
                             for p, e in self.entries.items()}}
 
+    def begin_stop(self, signum):
+        self.stopping = True
+        if (signum == signal.SIGTERM and not self.paused and not self.tmr.runs and
+                self.upgrade_targets is None and not self.scan_error and not self.port_errors):
+            self.shutdown_target = system_shutdown_target()
+
+    def can_shutdown_end(self, entry, current):
+        # Restrict the alternative completion criterion to healthy, live
+        # sessions. A failed operation or a recovery lease still needs stock.
+        record = self.leases[current.port]
+        return (self.shutdown_target is not None and self.stopping and not self.paused
+                and self.upgrade_targets is None and not self.tmr.runs and not self.port_errors
+                and current == entry.device and current.pid == '109c' and current.driver == 'gs_native'
+                and entry.phase in ('active', 'receiver_wait') and not entry.error
+                and not entry.status_conflict and not entry.candidate and not entry.cleanup_attempted
+                and entry.bootstrap_started and not entry.end_attempted and not entry.end_succeeded
+                and valid_kernel_tokens(entry.kernel_tokens)
+                and record.get('device') == asdict(current) and record.get('phase') == entry.phase
+                and record.get('kernel_tokens') == entry.kernel_tokens
+                and record.get('bootstrap_started') is True and not record.get('end_attempted'))
+
+    def shutdown_quiesced(self):
+        """End this kernel's work without declaring a return or releasing a lease."""
+        if (not self.shutdown_target or not self.stopping or self.paused or self.tmr.runs
+                or self.upgrade_targets is not None or not self.leases
+                or self.scan_error or self.port_errors or any(e.job is not None for e in self.entries.values())
+                or not self.leases.keys() <= self.shutdown_proofs.keys()
+                or not self.managed_returned(self.observed, quiesced=self.leases)):
+            self.shutdown_since = None
+            return False
+        for port, record in self.leases.items():
+            entry = self.entries.get(port)
+            device, tokens = self.shutdown_proofs[port]
+            if (not entry or entry.phase != 'returning' or entry.error or entry.cleanup_attempted
+                    or not entry.end_attempted or not entry.end_succeeded or self.clock() >= entry.deadline
+                    or self.observed.get(port) != device or entry.device != device
+                    or entry.kernel_tokens != list(tokens) or record.get('device') != asdict(device)
+                    or record.get('kernel_tokens') != list(tokens) or not record.get('end_succeeded')):
+                self.shutdown_since = None
+                return False
+        # Allow a real 100a/xpad return to take precedence. Never rely on
+        # the scan that preceded a child exit, or on a cancelled transaction.
+        if self.shutdown_since is None:
+            self.shutdown_since = self.clock()
+        if self.clock() - self.shutdown_since < 1:
+            return False
+        if system_shutdown_target() != self.shutdown_target:
+            self.shutdown_target = None
+            return False
+        try:
+            for port in self.leases:
+                self.host.guard(self.shutdown_proofs[port][0])
+            fresh = self.host.scan()
+        except (OSError, Unsafe):
+            self.shutdown_since = None
+            return False
+        if getattr(fresh, 'errors', {}) or fresh != self.observed:
+            self.shutdown_since = None
+            return False
+        for port in self.leases:
+            self.host.log('shutdown_quiesced', port=port, target=self.shutdown_target,
+                          message='109c session stopped. 100a/xpad return unconfirmed. Lease retained.')
+        return True
+
+    def stop_result(self, deadline):
+        if self.returned() or self.upgrade_ready() or self.shutdown_quiesced():
+            return 0
+        if self.clock() > deadline:
+            return 1
+        return None
+
     def returned(self):
         if (not self.inhibited or self.scan_error or self.leases or
                 any(e.job for e in self.entries.values())):
@@ -713,7 +790,7 @@ class Manager:
                 return False
         return self.managed_returned(devices, upgrade=True)
 
-    def managed_returned(self, devices, *, upgrade=False):
+    def managed_returned(self, devices, *, upgrade=False, quiesced=()):
         # Deadband on another, never-managed dongle is outside our return scope.
         # An unexpected replacement on one of our ports remains fail-closed.
         # A daemon restart drops the transient handoff proof. A still-present
@@ -722,6 +799,8 @@ class Manager:
                for p, d in devices.items()):
             return False
         for port in self.entries.keys() | self.leases.keys():
+            if port in quiesced:
+                continue  # Shutdown-only proof, never passed by returned() or upgrade_verified().
             if upgrade and port in self.upgrade_targets:
                 continue  # Separately verified free 109c, never a normal return.
             if port in self.port_errors:
@@ -1070,12 +1149,26 @@ class Manager:
             else:
                 entry.phase = "active"
                 entry.next_check = self.clock()
-        elif operation == "end":
+        elif operation in ("end", "shutdown-end"):
             entry.end_succeeded = rc == 0 and not entry.timed_out
+            if operation == "shutdown-end":
+                # Both the post-END read and close must have succeeded on the
+                # same FD. A receipt is local to this process and this boot.
+                tokens = entry.kernel_tokens
+                if (entry.end_succeeded and not entry.cancel_requested and
+                        self.clock() < entry.deadline and entry.phase == 'ending' and
+                        current == entry.device and valid_kernel_tokens(tokens) and
+                        output == (f'shutdown-quiesced pid=109c port_token={tokens[0]} '
+                                   f'instance_token={tokens[1]}\n')):
+                    self.shutdown_proofs[current.port] = (current, tuple(tokens))
+                else:
+                    entry.end_succeeded = False
+                    entry.error = 'Shutdown END unverified; observing stock return only, no repeat'
+                    self.notice('shutdown_unverified', entry.device, entry.error)
+            elif rc:
+                entry.error = "END failed; only observing verified return, no repeat"
             entry.phase = "returning"
             entry.deadline = self.clock() + RETURN_SECONDS
-            if rc and operation == "end":
-                entry.error = "END failed; only observing verified return, no repeat"
             self.remember(entry)
 
     def retire_returned_timeout(self, entry, current):
@@ -1214,8 +1307,9 @@ class Manager:
             if current.driver != "gs_native":
                 self.fail(entry, "Foreign 109c owner; no END or rebind attempted", "blocked")
                 return
+            shutdown = self.can_shutdown_end(entry, current)
             entry.device = current
-            self.start(entry, "end")
+            self.start(entry, "shutdown-end" if shutdown else "end")
             entry.phase = "ending"
             self.remember(entry)
         elif self.clock() >= entry.deadline:
@@ -2154,6 +2248,43 @@ class HapticBackend:
         self.manager.host.haptics(entry.device, commands)
 
 
+def system_shutdown_target():
+    """Only a live system manager transaction ending this kernel counts.
+
+    Default service dependencies keep shutdown.target waiting for our stop.
+    SIGTERM, logind announcements and a userspace-only reboot are insufficient.
+    Query PID 1 from the main loop, not from a signal handler.
+    """
+    targets = ('poweroff.target', 'reboot.target')
+    service = 'gamesir-native.service'
+    units = (*targets, 'shutdown.target', 'soft-reboot.target', service)
+
+    def query(*args):
+        return subprocess.run(
+            ['/usr/bin/systemctl', '--system', '--no-pager', *args],
+            env={'LC_ALL': 'C', 'SYSTEMD_COLORS': '0'}, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
+            timeout=1).stdout.decode('ascii')
+
+    try:
+        if query('show', '--property=SystemState', '--value') != 'stopping\n':
+            return None
+        listing = query('--plain', '--full', '--no-legend', 'list-jobs', *units)
+        jobs = {}
+        for line in listing.splitlines():
+            number, unit, action, state = line.split()
+            if not number.isdecimal() or unit in jobs or unit not in units:
+                return None
+            jobs[unit] = (action, state)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    for target in targets:
+        if jobs == {service: ('stop', 'running'), 'shutdown.target': ('start', 'waiting'),
+                    target: ('start', 'waiting')}:
+            return target
+    return None
+
+
 def daemon(args):
     from haptics_broker import Broker, SocketServer
     private_directory(args.runtime)
@@ -2186,7 +2317,8 @@ def daemon(args):
     stop = []
 
     def on_signal(_sig, _frame):
-        stop.append(True)
+        if not stop:
+            stop.append(_sig)
 
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
@@ -2196,16 +2328,15 @@ def daemon(args):
             host.drain_inputs()
             if stop and stop_deadline is None:
                 # A system shutdown is not the user's persistent Deadband pause.
-                manager.stopping = True
                 stop_deadline = time.monotonic() + RETURN_SECONDS + JOB_SECONDS["bootstrap"] + 5
+                manager.begin_stop(stop[0])
             manager.tick()
             if haptic_server:
                 haptic_server.tick()
             if stop_deadline is not None:
-                if manager.returned() or manager.upgrade_ready():
-                    return 0
-                if time.monotonic() > stop_deadline:
-                    return 1
+                result = manager.stop_result(stop_deadline)
+                if result is not None:
+                    return result
             control_server.tick()
             for key, mask in selector.select(0.1):
                 key.data.handle(key, mask)

@@ -80,14 +80,36 @@ int main(int argc, char **argv)
 
 
 class ServiceClient(unittest.TestCase):
-    def test_status_busy_is_only_an_unopened_passive_node(self):
+    @classmethod
+    def setUpClass(cls):
         build = ROOT / "build/test-service-client"
         build.mkdir(parents=True, exist_ok=True)
-        source, binary = build / "status.c", build / "status"
+        source, cls.status_binary = build / "status.c", build / "status"
         source.write_text(STATUS_SOURCE)
         subprocess.run(["clang", "-std=c11", "-Wall", "-Wextra", "-Werror",
                         "-fsanitize=address,undefined", "-I", str(ROOT), str(source),
-                        "-o", str(binary)], check=True)
+                        "-o", str(cls.status_binary)], check=True)
+
+    def test_shutdown_end_requires_one_pinned_verified_transaction(self):
+        invalid = ("bad-missing", "bad-incomplete", "bad-order", "bad-zero", "bad-negative",
+                   "bad-overflow", "bad-whitespace", "bad-extra", "bad-instance")
+        failed = ("open-busy", "open-disconnected", "fstat-busy", "proof-read-failure",
+                  "proof-instance", "proof-port", "proof-state", "proof-abi", "proof-reserved",
+                  "proof-failed", "proof-error", "proof-stage", "proof-no-imu", "proof-bad-flag",
+                  "pre-disconnect", "pre-pm", "pre-abi", "pre-zzz", "pre-100a", "pre-106b",
+                  "pre-error", "pre-off", "pre-inactive", "pre-wait-active", "end-fail",
+                  "post-disconnect", "post-abi", "post-zzz", "post-pm", "post-error",
+                  "post-active", "post-running", "post-gone", "close-busy")
+        for mode in ("active", "waiting", *invalid, *failed):
+            with self.subTest(mode=mode):
+                result = subprocess.run([self.status_binary, "shutdown-end", mode],
+                                        capture_output=True, text=True, timeout=5)
+                status = 2 if mode in invalid else 1 if mode in failed else 0
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(result.stdout, "" if status else
+                                 "shutdown-quiesced pid=109c port_token=91 instance_token=9223372036854775811\n")
+
+    def test_status_busy_is_only_an_unopened_passive_node(self):
         cases = [(command, failure, 4 if failure == "open-busy" else
                   0 if failure == "none" else 1)
                  for command in ("info", "boot-info")
@@ -108,7 +130,7 @@ class ServiceClient(unittest.TestCase):
             ("bad-whitespace", 2), ("bad-incomplete", 2))]
         for command, failure, status in cases:
             with self.subTest(command=command, failure=failure):
-                result = subprocess.run([str(binary), command, failure], capture_output=True,
+                result = subprocess.run([self.status_binary, command, failure], capture_output=True,
                                         text=True, timeout=5)
                 self.assertEqual(result.returncode, status, result.stderr)
                 if status == 4:
@@ -198,7 +220,7 @@ STATUS_SOURCE = r'''
 #include <unistd.h>
 #include "include/uapi/gs_native.h"
 static const char *command, *failure;
-static bool checked;
+static bool checked, shutdown_op;
 static int opens, stats, calls, closes;
 static int fake_open(const char *path, int flags, ...)
 {
@@ -223,10 +245,21 @@ static int fake_fstat(int fd, struct stat *st)
 static int fake_ioctl(int fd, unsigned long request, ...)
 {
     va_list ap;
-    assert(fd == 123); calls++;
-    assert(request == (checked ? (calls == 1 ? GSN_GET_BOOT_STATUS : GSN_GET_INFO) :
-        !strcmp(command, "info") ? GSN_GET_INFO : GSN_GET_BOOT_STATUS));
-    assert(calls <= (checked ? 2 : 1));
+    assert(fd == 123 && opens == 1 && !closes); calls++;
+    if (shutdown_op) {
+        const unsigned long order[] = {GSN_GET_BOOT_STATUS, GSN_GET_INFO, GSN_END_SESSION, GSN_GET_INFO};
+        assert(calls <= 4 && request == order[calls-1]);
+        if (request == GSN_END_SESSION) {
+            if (!strcmp(failure, "end-fail")) { errno = EIO; return -1; }
+            return 0;
+        }
+        if ((calls == 2 && !strcmp(failure, "pre-disconnect")) ||
+            (calls == 4 && !strcmp(failure, "post-disconnect"))) { errno = ENODEV; return -1; }
+    } else {
+        assert(request == (checked ? (calls == 1 ? GSN_GET_BOOT_STATUS : GSN_GET_INFO) :
+            !strcmp(command, "info") ? GSN_GET_INFO : GSN_GET_BOOT_STATUS));
+        assert(calls <= (checked ? 2 : 1));
+    }
     if (!strcmp(failure, "ioctl-busy")) { errno = EBUSY; return -1; }
     if (!strcmp(failure, "proof-read-failure")) { errno = ENODEV; return -1; }
     va_start(ap, request);
@@ -242,6 +275,26 @@ static int fake_ioctl(int fd, unsigned long request, ...)
         if (!strcmp(failure, "failed")) {
             info->state = 2; info->last_error = -EIO; info->session_active = 0;
         }
+        if (shutdown_op && calls == 2) {
+            if (!strcmp(failure, "pre-abi")) info->abi_version++;
+            if (!strcmp(failure, "pre-zzz")) info->pid = 0x105e;
+            if (!strcmp(failure, "pre-100a")) info->pid = 0x100a;
+            if (!strcmp(failure, "pre-106b")) info->pid = 0x106b;
+            if (!strcmp(failure, "pre-error")) info->last_error = -EIO;
+            if (!strcmp(failure, "pre-off")) info->output_enabled = 0;
+            if (!strcmp(failure, "pre-pm")) { info->state = 3; info->session_active = 0; }
+            if (!strcmp(failure, "waiting") || !strcmp(failure, "pre-inactive")) info->session_active = 0;
+        }
+        if (shutdown_op && calls == 4) {
+            info->state = 3; info->output_enabled = info->session_active = 0;
+            if (!strcmp(failure, "post-abi")) info->abi_version++;
+            if (!strcmp(failure, "post-zzz")) info->pid = 0x105e;
+            if (!strcmp(failure, "post-pm")) info->output_enabled = 1;
+            if (!strcmp(failure, "post-error")) info->last_error = -ESHUTDOWN;
+            if (!strcmp(failure, "post-active")) info->session_active = 1;
+            if (!strcmp(failure, "post-running")) info->state = 1;
+            if (!strcmp(failure, "post-gone")) info->state = 4;
+        }
     } else {
         struct gsn_boot_status *status = va_arg(ap, struct gsn_boot_status *);
         memset(status, 0, sizeof(*status)); status->abi_version = 1; status->state = 7;
@@ -254,6 +307,14 @@ static int fake_ioctl(int fd, unsigned long request, ...)
         if (!strcmp(failure, "proof-state")) status->state = 3;
         if (!strcmp(failure, "proof-abi")) status->abi_version++;
         if (!strcmp(failure, "proof-reserved")) status->reserved = 1;
+        if (shutdown_op) {
+            if (!strcmp(failure, "waiting") || !strcmp(failure, "pre-wait-active")) status->state = 9;
+            else if (strcmp(failure, "proof-no-imu")) status->imu_seen = 1;
+            if (!strcmp(failure, "proof-failed")) status->state = 8;
+            if (!strcmp(failure, "proof-error")) status->error = -EIO;
+            if (!strcmp(failure, "proof-stage")) status->failed_stage = 5;
+            if (!strcmp(failure, "proof-bad-flag")) status->imu_seen = 2;
+        }
     }
     va_end(ap);
     return 0;
@@ -274,17 +335,22 @@ static int fake_close(int fd)
 int main(int argc, char **argv)
 {
     char *args[] = {"gsnative-ctl", NULL, "/dev/gsnative-offline", "--expect-port", "91",
-        "--expect-instance", "9223372036854775811", NULL};
+        "--expect-instance", "9223372036854775811", NULL, NULL};
     int result, count;
     assert(argc == 3); failure = argv[2];
     checked = !strcmp(argv[1], "checked-info");
+    shutdown_op = !strcmp(argv[1], "shutdown-end");
     command = checked ? "info" : argv[1]; args[1] = (char *)command;
-    count = checked ? 7 : 3;
+    count = checked || shutdown_op ? 7 : 3;
     if (!strcmp(failure, "bad-zero")) args[4] = "0";
     if (!strcmp(failure, "bad-negative")) args[4] = "-91";
     if (!strcmp(failure, "bad-overflow")) args[6] = "18446744073709551616";
     if (!strcmp(failure, "bad-whitespace")) args[4] = " 91";
     if (!strcmp(failure, "bad-incomplete")) count = 5;
+    if (!strcmp(failure, "bad-missing")) count = 3;
+    if (!strcmp(failure, "bad-order")) args[3] = "--expect-instance";
+    if (!strcmp(failure, "bad-instance")) args[6] = "0";
+    if (!strcmp(failure, "bad-extra")) { args[7] = "extra"; count = 8; }
     result = client_main(count, args);
     if (!strncmp(failure, "bad-", 4)) {
         assert(!opens && !stats && !calls && !closes);
@@ -295,8 +361,13 @@ int main(int argc, char **argv)
         assert(!stats && !calls && !closes);
     else {
         assert(stats == 1 && closes == 1);
-        assert(calls == (!strcmp(failure, "fstat-busy") ? 0 :
-            checked && strncmp(failure, "proof-", 6) && strcmp(failure, "ioctl-busy") ? 2 : 1));
+        if (shutdown_op)
+            assert(calls == (!strcmp(failure, "fstat-busy") ? 0 :
+                !strncmp(failure, "proof-", 6) ? 1 : !strncmp(failure, "pre-", 4) ? 2 :
+                !strcmp(failure, "end-fail") ? 3 : 4));
+        else
+            assert(calls == (!strcmp(failure, "fstat-busy") ? 0 :
+                checked && strncmp(failure, "proof-", 6) && strcmp(failure, "ioctl-busy") ? 2 : 1));
     }
     return result;
 }

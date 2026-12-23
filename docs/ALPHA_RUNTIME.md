@@ -1,5 +1,50 @@
 # Alpha-Laufzeit und Besitzregeln
 
+## Lokaler Teststand -26 vom 23. Dezember 2026
+
+Der Dienst unterscheidet beim Standardempfänger `109c` zwei Ergebnisse.
+Nach `END` kann der Kernel eine stillgelegte Sitzung bestätigen. Die
+Rückkehr zur USB-Kennung `100a` und zum Treiber `xpad` muss der Dienst
+gesondert beobachten. Eine Garantie für diesen Wechsel nach `END` ist nicht belegt.
+In zwei Systemprotokollen mit `-25` blieb `109c` nach 30 Sekunden
+sichtbar. Erst nach insgesamt 75 Sekunden endete der Dienst mit Fehler.
+Warum die Firmware die Kennung beibehielt, ist ungeklärt.
+
+Beim Ausschalten oder Neustart des Rechners prüft der Dienst nach SIGTERM
+den Zustand des Systemmanagers, den laufenden Stopp von `gamesir-native.service`
+und die wartenden Startaufträge für `shutdown.target` und genau eines von
+`poweroff.target` oder `reboot.target`. Einen Dienstneustart oder einen
+Neustart allein des Benutzerlands behandelt er weiterhin wie einen normalen
+Stopp. Dasselbe gilt, wenn die Abfrage fehlschlägt.
+
+Für eine gesunde aktive oder wartende `109c`-Sitzung prüft `shutdown-end`
+über denselben geöffneten Gerätezugang die beiden Kernelkennungen und den
+Ausgangszustand. Es fordert einmal `END` an und liest anschließend erneut
+den Zustand. Nur `GS_QUIESCED` ohne Fehler, Ausgabeerlaubnis oder aktive
+Sitzung sowie ein erfolgreicher Abschluss des Gerätezugangs zählen. Nach
+mindestens einer Sekunde prüft der Dienst den Systemauftrag und die
+Gerätezuordnung erneut. Alle verwalteten Anschlüsse müssen geklärt sein.
+
+Bei bestätigtem Sitzungsende ohne beobachtete Rückkehr meldet das Journal
+`shutdown_quiesced`. Der Dienst darf mit Status 0 enden. `returned` bleibt
+falsch und die gespeicherte Zuordnung bleibt erhalten. Ein Neustart des
+Dienstes im selben Systemlauf berechtigt weder zu einem zweiten `END` noch
+zur Übernahme der alten Bestätigung. Erst eine neue Boot-ID belegt, dass
+die früheren Kernelobjekte nicht mehr existieren. Eine manuelle Pause bleibt
+gespeichert.
+
+**Manuelle Freigabe, Reparatur und Entfernung** erhalten durch diesen
+Abschaltpfad keine zusätzlichen Rechte. Die gesonderte Freigabe für
+Treiberupdates bleibt unverändert. Bei unklarer Lage gelten weiterhin die
+bisherigen Prüfungen und Fristen. Bitte keine Zustandsdateien löschen.
+
+Die Offline-Tests laufen mit `make test-startup test-alpha`. Die reale
+Abnahme am Empfänger steht aus. Beim Test sind die Meldungen des
+vorherigen Systemstarts und die Eingaben nach dem nächsten Start relevant.
+Für weitere Gerätekennungen wie `106b` ist damit keine Aussage verbunden.
+
+## Frühere Teststände
+
 20. Oktober: Eine enge Offline-Korrektur löst die Sperre einer neuen,
 noch unversuchten `100a`-Instanz nach nachgewiesen beendetem direktem
 `109c`-Start mit fehlenden Daten und VERIFY-Timeout. Erst ein neuer vollständiger

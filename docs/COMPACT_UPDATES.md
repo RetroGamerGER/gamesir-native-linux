@@ -71,7 +71,7 @@ the AppImage, bundled driver package and corresponding source archive.
 Use `--verify` for a local file comparison. This check is separate from
 the signature check. Never put the unsigned file at the production URL.
 
-The [signed compact catalog](../updates/compact.json) started with revision
+The [signed compact catalog](https://github.com/RetroGamerGER/gamesir-native-linux/blob/89dd12e04ee5ef4d5e65402858fbc2a002a2cf67/updates/compact.json) started with revision
 5 for PRE-ALPHA.6. That revision expires on 20 January 2027 at 18:33:57 UTC.
 Future signatures need separate approval. Use the compact key and the
 existing Ed25519 envelope over the project domain and exact payload bytes. The strictly validated `compact` channel has a distinct
