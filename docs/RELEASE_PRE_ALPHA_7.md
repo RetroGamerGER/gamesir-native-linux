@@ -88,3 +88,17 @@ Eine separate Treiberinstallation entfällt.
 Use the **Corresponding-Sources.tar.zst** asset for the complete build kit
 with the exact driver inputs, runtime sources and notices. GitHub's automatic
 source archives cover the Git tree only.
+
+## SHA-256 · Prüfsummen
+
+The tag points to the exact build source. The [signed catalog](../updates/compact.json)
+and [public download record](evidence/PRE_ALPHA7_PUBLICATION_20261223.json)
+are on `main`.
+
+[Build source](https://github.com/RetroGamerGER/gamesir-native-linux/commit/a547faf136bd88fd25cedc2e7197f429cc4a537a) · [All checksums](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.7/SHA256SUMS)
+
+| File · Datei | SHA-256 |
+| --- | --- |
+| `GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha19-x86_64.AppImage` | `b11fb05627ece6a9f64accab2fe7310471e2080b12b4bb38b8f4278e59e71677` |
+| `gamesir-native-dkms-0.1.0.alpha3-26-x86_64.pkg.tar.gz` | `6d425c2723e526a62548eaec406c52ea4fa02069689f20e35ae0fcb18e9f8183` |
+| `GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha19-Corresponding-Sources.tar.zst` | `c568d735bee3a169d94d08920e3700b9bfa7092e158f99d78bc3d0607d14884f` |

@@ -3,6 +3,18 @@
 [Release guide](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md) · [Driver validation](RELEASE_AUDIT.md) ·
 [Catalog verification](COMPACT_UPDATES.md)
 
+## Publication record
+
+[PRE-ALPHA.7](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.7)
+was published as a pre-release on 23 December 2026. The [tagged source](https://github.com/RetroGamerGER/gamesir-native-linux/commit/a547faf136bd88fd25cedc2e7197f429cc4a537a)
+passed the [project checks](https://github.com/RetroGamerGER/gamesir-native-linux/actions/runs/51292955221).
+All [seven public downloads](evidence/PRE_ALPHA7_PUBLICATION_20261223.json)
+matched the reviewed files. The downloaded AppImage passed its six
+self-tests. The delivered source archive passed the distribution check.
+Asset IDs, names, sizes and digests for the six earlier releases were unchanged.
+
+## Release titles and checks
+
 Use the GitHub title format `GameSir Native Linux <release version> · <main change>`.
 Name the affected component when it helps users choose a download. For
 `v0.1.0-pre-alpha.7` use **GameSir Native Linux PRE-ALPHA.7 · Shutdown & Reboot Fix (Driver -26)**.

@@ -30,6 +30,23 @@ All 50 passive samples reported both sticks, both triggers, the battery
 and three gyro axes. This check measured data availability. Physical
 range, calibration, vibration and sustained gameplay need separate tests.
 
+## Control Center alpha19 checks
+
+- The source kit and AppImage matched byte for byte across two builds,
+  including one built from the exported tree. Both driver rebuilds and
+  the package inside the AppImage matched the approved hardware build.
+- The distribution check covered 1,893 application files, 1,545 source
+  files and 77 components. All 2,358 Python tests, 55 SDL cases and six
+  AppImage self-tests passed.
+- In an isolated package database the real `-25` and `-26` archives
+  passed a libalpm upgrade with placeholder dependencies and no host hooks.
+  USB handover tests used a simulated controller.
+- The signed revision 6 was accepted by alpha18 and alpha19 with revision 5
+  cached. Both rejected a subsequent rollback. The English and German
+  update dialogs were exercised with local responses and simulated devices.
+- The packaged client recognized an installed `-26` on CachyOS with its
+  receiver waiting for radio. This check made no installation changes.
+
 ## Simulated receiver and failure cases
 
 - With a simulated clock and receiver held at `109c`, the packaged services
