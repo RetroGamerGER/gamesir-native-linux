@@ -295,7 +295,7 @@ static int device_driver_attach(const struct device_driver *driver, struct devic
 	usb_lock_device(&target_usb);
 	bool direct = false;
 	bool accepted = !gsn_probe_authorize(&target_intf, requested_pid, &direct);
-	if (accepted) assert(direct == (requested_pid == 0x109c));
+	if (accepted) assert(direct == (requested_pid == 0x109c || requested_pid == 0x106b));
 	assert(!gsn_claim_consume(&target_intf)); /* One probe, including failure. */
 	usb_unlock_device(&target_usb);
 	if (!accepted)
@@ -342,14 +342,17 @@ static void reset(void)
 static const char valid[] = "1 4-3.1:1.0 4 42 10001 20002\n";
 static ssize_t run(const char *request)
 {
-	ssize_t result = acquire && requested_pid == 0x109c ?
-		acquire_109c_store(&gsn_driver.driver, request, strlen(request)) :
-		acquire ? (requested_pid == 0x105e ?
-		acquire_105e_store(&gsn_driver.driver, request, strlen(request)) :
-		acquire_100a_store(&gsn_driver.driver, request, strlen(request))) :
-		requested_pid == 0x105e ?
-		claim_105e_store(&gsn_driver.driver, request, strlen(request)) :
-		claim_100a_store(&gsn_driver.driver, request, strlen(request));
+	ssize_t (*store)(struct device_driver *, const char *, size_t);
+	if (requested_pid == 0x109c || requested_pid == 0x106b) {
+		assert(acquire);
+		store = requested_pid == 0x109c ? acquire_109c_store : acquire_106b_store;
+	} else if (requested_pid == 0x105e) {
+		store = acquire ? acquire_105e_store : claim_105e_store;
+	} else {
+		assert(requested_pid == 0x100a);
+		store = acquire ? acquire_100a_store : claim_100a_store;
+	}
+	ssize_t result = store(&gsn_driver.driver, request, strlen(request));
 	assert(!pending_claim && !claim_lock.held && !claim_gate_lock.held);
 	assert(target_intf.refs == 1 && !target_usb.locked);
 	assert(!gsn_claim_consume(&target_intf)); /* No reusable right after return. */
@@ -382,18 +385,19 @@ static void native_descriptor(unsigned int pid)
 static const char release_request[] =
 	"1 4-3.1:1.0 4 42 10001 20002 30003 4000000000000000004 4000000000000000004\n";
 
-static void setup_upgrade(void)
+static void setup_upgrade(unsigned int pid)
 {
 	reset();
 	upgrade_mode = true;
-	native_descriptor(0x109c);
+	requested_pid = pid;
+	native_descriptor(pid);
 	target_usb.portnum = 1;
 	target_intf.dev.driver = &gsn_driver.driver;
 	target_intf.condition = USB_INTERFACE_BOUND;
 	target_intf.data = &session;
 	session = (struct gsn_device){.ref.refs = 1, .udev = &target_usb, .intf = &target_intf, .boot = &boot,
-		.rt = {.state = GS_QUIESCED, .pid = 0x109c}, .end_succeeded = true, .stopping = true,
-		.output_used = true, .stop_sent = true};
+		.rt = {.state = GS_QUIESCED, .pid = pid}, .end_succeeded = true, .stopping = true,
+		.output_used = pid == 0x109c, .stop_sent = pid == 0x109c};
 	session.identity.port = session.identity.instance = 4000000000000000004ULL;
 	assert(!gsn_describe(&target_intf, &session.identity));
 	boot = (struct gsn_boot){.origin = &target_usb, .root = &root_usb, .parent = &root_usb,
@@ -402,7 +406,9 @@ static void setup_upgrade(void)
 
 static ssize_t run_upgrade(const char *request)
 {
-	ssize_t ret = release_upgrade_109c_store(&gsn_driver.driver, request, strlen(request));
+	ssize_t ret = requested_pid == 0x109c ?
+		release_upgrade_109c_store(&gsn_driver.driver, request, strlen(request)) :
+		release_upgrade_106b_store(&gsn_driver.driver, request, strlen(request));
 
 	assert(!pending_claim && target_intf.refs == 1 && !xpad_module.refs);
 	assert(!target_usb.locked && !claim_lock.held && !claim_gate_lock.held);
@@ -410,20 +416,21 @@ static ssize_t run_upgrade(const char *request)
 	return ret;
 }
 
-static unsigned int upgrade_cases(void)
+static unsigned int upgrade_cases(unsigned int pid)
 {
+	unsigned int other = pid == 0x109c ? 0x106b : 0x109c;
 	const char *invalid[] = {valid, "1 4-3.1:1.0 4 42 10001 20002 30003 2",
 		"1 4-3.1:1.0 4 42 10001 20002 30003 0 2", "1 4-3.1:1.0 4 42 10001 20002 30003 1 0",
 		"1 4-3.1:1.0 4 42 10001 20002 30003 2 3 4"};
 	unsigned int checks = 0;
 
 	for (unsigned int n = 0; n < ARRAY_SIZE(invalid); n++) {
-		setup_upgrade();
+		setup_upgrade(pid);
 		assert(run_upgrade(invalid[n]) == -EINVAL && !enumerations && !releases);
 		checks++;
 	}
-	for (unsigned int n = 0; n < 38; n++) {
-		setup_upgrade();
+	for (unsigned int n = 0; n < 43; n++) {
+		setup_upgrade(pid);
 		switch (n) {
 		case 0: admin = false; break;
 		case 1: persistent_mode = false; break;
@@ -452,7 +459,7 @@ static unsigned int upgrade_cases(void)
 		case 24: session.tmr.held = 1; break;
 		case 25: session.pm_quiesced = true; break;
 		case 26: session.stop_error = -EPIPE; break;
-		case 27: session.stop_sent = false; break;
+		case 27: session.output_used = true; session.stop_sent = false; break;
 		case 28: session.rt.session_active = 1; break;
 		case 29: session.rt.state = GS_RUNNING; break;
 		case 30: session.rt.error = -EIO; break;
@@ -463,28 +470,35 @@ static unsigned int upgrade_cases(void)
 		case 35: alt.endpoint[1].desc.wMaxPacketSize = 32; break;
 		case 36: session.ref.refs++; break;
 		case 37: boot.ref.refs++; break;
+		case 38: session.identity.pid = other; break;
+		case 39: session.rt.pid = other; break;
+		case 40: boot.core.device.pid = other; break;
+		case 41: requested_pid = other; break;
+		case 42: target_usb.descriptor.idProduct = other; break;
 		}
 		assert(run_upgrade(release_request) < 0 && !releases && !session.upgrade_releasing);
 		assert(session.io_lock.held == (n == 32) && interface_lock.held == (n == 33));
 		checks++;
 	}
 	for (int n = 1; n <= 2; n++) {
-		setup_upgrade();
+		setup_upgrade(pid);
 		mutation = n;
 		assert(run_upgrade(release_request) < 0 && releases == 1);
 		assert(target_intf.dev.driver == (n == 1 ? NULL : &foreign_driver));
 		checks++;
 	}
 	for (unsigned int waiting = 0; waiting < 2; waiting++) {
-		setup_upgrade();
-		session.output_used = session.stop_sent = !waiting;
+		setup_upgrade(pid);
+		session.output_used = session.stop_sent = !waiting && pid == 0x109c;
 		assert(run_upgrade(release_request) == (ssize_t)strlen(release_request));
 		assert(releases == 1 && !target_intf.dev.driver && !target_intf.data);
 		assert(run_upgrade(release_request) < 0 && releases == 1);
-		/* A fresh probe still needs a new, explicit direct 109c acquisition. */
+		/* A fresh probe still needs a new, explicit direct acquisition. */
 		upgrade_mode = false;
 		acquire = true;
-		requested_pid = 0x109c;
+		requested_pid = other;
+		assert(run(valid) == -ENODEV && !attaches && releases == 1);
+		requested_pid = pid;
 		assert(run(valid) == (ssize_t)strlen(valid) && attaches == 1 && releases == 1);
 		assert(target_intf.dev.driver == &gsn_driver.driver);
 		checks++;
@@ -633,15 +647,12 @@ int main(void)
 	}
 	/* New acquisition requires no xpad at all, and only releases exact IF0
 	 * when xpad happens to have won initial USB probing. No other owner. */
-	for (unsigned pid = 0; pid < 3; pid++) {
+	const unsigned pids[] = {0x100a, 0x105e, 0x109c, 0x106b};
+	for (unsigned pid = 0; pid < ARRAY_SIZE(pids); pid++) {
 		for (unsigned owner = 0; owner < 4; owner++) {
 			reset(); acquire = true;
-			if (pid) {
-				requested_pid = target_usb.descriptor.idProduct = pid == 1 ? 0x105e : 0x109c;
-				alt.desc.bInterfaceSubClass = 0x47;
-				alt.desc.bInterfaceProtocol = 0xd0;
-				alt.endpoint[0].desc.wMaxPacketSize = alt.endpoint[1].desc.wMaxPacketSize = 64;
-			}
+			if (pid)
+				native_descriptor(requested_pid = pids[pid]);
 			target_intf.dev.driver = owner == 0 ? NULL : owner == 1 ? &xpad :
 				owner == 2 ? &foreign_driver : &gsn_driver.driver;
 			assert(owner < 2 ? run(valid) == (ssize_t)strlen(valid) : run(valid) == -ENODEV);
@@ -671,22 +682,25 @@ int main(void)
 	reset();
 	bool direct = true;
 	assert(gsn_probe_authorize(&target_intf, 0x109c, &direct) == -ENODEV && !direct);
+	assert(gsn_probe_authorize(&target_intf, 0x106b, &direct) == -ENODEV && !direct);
 	boot_pending = true;
 	assert(!gsn_probe_authorize(&target_intf, 0x109c, &direct) && !direct);
+	assert(!gsn_probe_authorize(&target_intf, 0x106b, &direct) && !direct);
 	boot_pending = false;
 	assert(gsn_probe_authorize(&target_intf, 0x100a, &direct) == -ENODEV);
 	assert(gsn_probe_authorize(&target_intf, 0x105e, &direct) == -ENODEV);
-	cases += 4;
+	cases += 6;
 	/* Repeat all replacement/attach faults on explicit native-mode acquisition. */
-	for (int n = 1; n <= 9; n++) {
-		reset(); acquire = true; requested_pid = target_usb.descriptor.idProduct = 0x109c;
-		alt.desc.bInterfaceSubClass = 0x47; alt.desc.bInterfaceProtocol = 0xd0;
-		alt.endpoint[0].desc.wMaxPacketSize = alt.endpoint[1].desc.wMaxPacketSize = 64;
-		target_intf.dev.driver = &xpad; mutation = n;
-		assert(run(valid) < 0 && releases == 1 && attaches == 1); cases++;
+	for (unsigned pid = 2; pid < ARRAY_SIZE(pids); pid++) {
+		for (int n = 1; n <= 9; n++) {
+			reset(); acquire = true; requested_pid = pids[pid];
+			native_descriptor(requested_pid);
+			target_intf.dev.driver = &xpad; mutation = n;
+			assert(run(valid) < 0 && releases == 1 && attaches == 1); cases++;
+		}
+		cases += upgrade_cases(pids[pid]);
 	}
 	cases += return_cases();
-	cases += upgrade_cases();
 	printf("PASS: %u actual-kernel claim/acquire/return scenarios; upgrade detach and direct re-acquire, optional xpad, exact instance/inodes, auto/manual gate, "
 		"concurrent task, single consume, malformed input, disconnect/replacement/attach failure, "
 		"balanced refs and no surviving permission\n", cases);

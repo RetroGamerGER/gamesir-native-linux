@@ -67,11 +67,11 @@ def main():
                     "-fno-sanitize-recover=all", "-I", BUILD, PROJECT / "tests/service_pm_fake.c",
                     *[PROJECT / "src" / f"gs_{name}.c" for name in ("protocol", "runtime", "startup", "sensor")],
                     "-o", binary], check=True, timeout=45)
-    for pid in ("100a", "109c", "105e"):
+    for pid in ("100a", "109c", "105e", "106b"):
         for receiver_wait in (0, 1):
             check_resume(binary, pid, receiver_wait)
             check_disconnect(binary, pid, receiver_wait)
-    print("PASS: 6 two-cycle PM paths and 12 disconnect races through kernel, client and manager")
+    print("PASS: 8 two-cycle PM paths and 16 disconnect races through kernel, client and manager")
 
 
 if __name__ == "__main__":

@@ -62,6 +62,8 @@ int gs_runtime_pulse(struct gs_runtime *r, const struct gsn_pulse *p, gs_u64 now
 	gs_runtime_tick(r, now);
 	if (!r->owner || !r->output_enabled || !r->session_active)
 		return -EPERM;
+	if (!gs_pid_motors(r->pid))
+		return -EOPNOTSUPP;
 	if (p->abi_version != GSN_ABI_VERSION || p->motor >= 4 ||
 	    p->reserved[0] || p->reserved[1] || p->reserved[2])
 		return -EINVAL;
@@ -195,6 +197,8 @@ int gs_runtime_rumble(struct gs_runtime *r, gs_u16 strong, gs_u16 weak, gs_u64 n
 		return -ENODEV;
 	if (!r->persistent || !r->output_enabled || !r->session_active)
 		return -EPERM;
+	if (!gs_pid_motors(r->pid))
+		return -EOPNOTSUPP;
 	if ((strong || weak) && !gs_runtime_data_ready(r, now))
 		return -EAGAIN;
 	value[GS_LEFT_GRIP] = (strong * 100u + 32767u) / 65535u;

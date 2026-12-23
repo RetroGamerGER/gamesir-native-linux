@@ -107,7 +107,7 @@ static void ready(struct gs_startup *s, struct gs_boot_device *d, int with_pad)
 	assert(s->state == GS_BOOT_READY && s->imu_seen);
 }
 
-static void capture_replay(void)
+static void capture_replay(unsigned int pid)
 {
 	struct gs_startup s;
 	struct gs_boot_device d;
@@ -129,7 +129,7 @@ static void capture_replay(void)
 	assert(s.transition_completed && !s.native_output_started);
 	assert(gs_boot_removed(&s, d.port, d.instance, base + captured_remove_us) == 0);
 	native = base + captured_add_us;
-	d = device(0x109c, native);
+	d = device(pid, native);
 	assert(gs_boot_arrived(&s, &d, native) == 0);
 	/* Two separately captured segments, explicitly synthetic join. */
 	for (i = 0; i < 6; i++) {
@@ -149,18 +149,18 @@ static void capture_replay(void)
 	assert(gs_boot_next(&s, &d, s.now_us, &tx) == -EALREADY && !tx.length);
 	assert(gs_boot_takeover(&s, &d, s.now_us, &handoff) == -EALREADY);
 	/* Existing runtime still owns the post-start input policy. */
-	assert(gs_runtime_init(&runtime, 0x109c, 1) == 0);
+	assert(s.device.pid == pid);
+	assert(gs_runtime_init(&runtime, pid, 1) == 0);
 	assert(gs_runtime_accepts(&runtime, GS_PAD_GIP));
 	assert(gs_runtime_accepts(&runtime, GS_IMU));
 	assert(!gs_runtime_accepts(&runtime, GS_PAD_XINPUT));
 }
 
-/* Direct starts use the recorded 109c native-init bytes; the 105e branch
- * remains a synthetic variant, not captured ZZZ packet evidence.
+/* The recorded 109c native-init bytes are synthetic for 105e and 106b.
  */
 static void direct_variant_start(unsigned int pid)
 {
-	for (unsigned int failure = 0; failure < 9; failure++) {
+	for (unsigned int failure = 0; failure < 10; failure++) {
 		struct gs_startup s = {0};
 		struct gs_boot_device d = device(pid, 0);
 		struct gs_boot_tx tx;
@@ -192,8 +192,11 @@ static void direct_variant_start(unsigned int pid)
 			no_more(&s, &d);
 			continue;
 		}
-		if (failure == 8) {
-			d.instance++;
+		if (failure >= 8) {
+			if (failure == 8)
+				d.instance++;
+			else
+				d.pid = pid == 0x109c ? 0x106b : 0x109c;
 			assert(gs_boot_next(&s, &d, s.now_us, &tx) == -ENODEV && !tx.length);
 			no_more(&s, &d);
 			continue;
@@ -298,11 +301,11 @@ static void begin_guards(void)
 	}
 }
 
-static void enumeration_guards(void)
+static void enumeration_guards(unsigned int pid)
 {
 	unsigned int fault;
 
-	for (fault = 0; fault < 9; fault++) {
+	for (fault = 0; fault < 10; fault++) {
 		struct gs_startup s;
 		struct gs_boot_device d, candidate;
 		struct gs_boot_tx tx;
@@ -325,7 +328,7 @@ static void enumeration_guards(void)
 		assert(gs_boot_removed(&s, d.port, d.instance, s.now_us + 1) == 0);
 		assert(s.phase_deadline_us == deadline);
 		assert(gs_boot_next(&s, NULL, s.now_us, &tx) == 0);
-		candidate = device(0x109c, s.now_us + 10);
+		candidate = device(pid, s.now_us + 10);
 		candidate.port = 999;
 		assert(gs_boot_arrived(&s, &candidate, s.now_us + 10) == 0);
 		assert(s.state == GS_BOOT_WAIT_ADD && s.phase_deadline_us == deadline);
@@ -337,6 +340,7 @@ static void enumeration_guards(void)
 		if (fault == 5) candidate.interface_number = 1;
 		if (fault == 6) candidate.enumerated_us = s.removed_us - 1;
 		if (fault == 7) candidate.enumerated_us = s.now_us + 1;
+		if (fault == 9) candidate.pid = 0x105e; /* Only direct startup. */
 		assert(gs_boot_arrived(&s, &candidate, fault == 8 ? deadline : s.now_us) < 0);
 		no_more(&s, &d);
 	}
@@ -670,8 +674,9 @@ static void direct_sensor_evidence(void)
 
 static void receiver_wait_cases(void)
 {
-	for (unsigned int pid_index = 0; pid_index < 3; pid_index++) {
-		unsigned int pid = (unsigned int[]){0x100a, 0x109c, 0x105e}[pid_index];
+	const unsigned int pids[] = {0x100a, 0x109c, 0x105e, 0x106b};
+	for (unsigned int pid_index = 0; pid_index < sizeof(pids) / sizeof(pids[0]); pid_index++) {
+		unsigned int pid = pids[pid_index];
 		for (unsigned int test = 0; test < 9; test++) {
 			struct gs_startup s = {0};
 			struct gs_boot_device d = device(pid, 0), changed;
@@ -742,12 +747,15 @@ static void receiver_wait_cases(void)
 
 int main(void)
 {
-	capture_replay();
+	capture_replay(0x109c);
+	capture_replay(0x106b); /* Synthetic transition, not a 106b recording. */
 	direct_variant_start(0x105e);
 	direct_variant_start(0x109c);
+	direct_variant_start(0x106b);
 	transfer_failures();
 	begin_guards();
-	enumeration_guards();
+	enumeration_guards(0x109c);
+	enumeration_guards(0x106b);
 	input_and_handoff();
 	ordering_and_deadlines();
 	extra_input_and_ownership_guards();
@@ -756,6 +764,6 @@ int main(void)
 	moved_and_reconnected();
 	direct_sensor_evidence();
 	receiver_wait_cases();
-	puts("PASS: 15 captured TX packets; 75 per-transfer failures; 109c/experimental 105e direct 6-TX start/failure/same-instance guards, identity, ownership, pacing, deadlines, cancellation, idle-pad liveness, independent IMU, one-shot sequence handoff, four arbitrary topology tokens, two concurrent dongles, port moves and new reconnect sessions; 28 persistent standby cases including day-long no-TX waits and late IMU");
+	puts("PASS: 15 captured TX packets; 75 per-transfer failures; 109c/experimental 105e and 106b direct 6-TX start/failure/same-instance guards, identity, ownership, pacing, deadlines, cancellation, idle-pad liveness, independent IMU, one-shot sequence handoff, four arbitrary topology tokens, two concurrent dongles, port moves and new reconnect sessions; 37 persistent standby cases including day-long no-TX waits and late IMU");
 	return 0;
 }

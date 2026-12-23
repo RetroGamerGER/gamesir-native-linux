@@ -18,7 +18,8 @@ static unsigned ff_uploads, ff_plays;
 
 static int alpha(void) { return strstr(scenario(), "alpha17") != NULL || (!strcmp(scenario(), "observed-gyro") || !strcmp(scenario(), "experimental-six-axis")); }
 static int xpad(void) { return strstr(scenario(), "xpad11") != NULL; }
-/* Replay only captured input metadata, never actual USB/evdev traffic. */
+/* Synthetic evdev identities, never actual USB/evdev traffic. */
+static int dd2(void) { return getenv("GS_VARIANT") && !strcmp(getenv("GS_VARIANT"), "106b"); }
 static int zzz(void) { return getenv("GS_VARIANT") && !strcmp(getenv("GS_VARIANT"), "105e"); }
 int open(const char *p, int flags, ...)
 {
@@ -42,7 +43,8 @@ int ioctl(int fd, unsigned long req, ...)
     if ((k == 1 || k == 2) && _IOC_TYPE(req) == 'E' && n == 0x02) {
         /* Both halves of a synthetic pair keep the real variant identity. */
         *(struct input_id *)arg = (struct input_id){BUS_USB, 0x3537,
-            zzz() ? 0x105e : 0x109c, zzz() ? 0x0607 : 1};
+            zzz() ? 0x105e : dd2() ? 0x106b : 0x109c,
+            zzz() ? 0x0607 : dd2() ? 0x0153 : 1};
         return 0;
     }
     if (k == 1 && _IOC_TYPE(req) == 'E') {

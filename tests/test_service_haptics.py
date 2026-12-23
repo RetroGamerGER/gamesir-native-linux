@@ -216,7 +216,7 @@ class BackendContract(unittest.TestCase):
                 patch.object(service.os, "fstat", return_value=SimpleNamespace(st_mode=stat.S_IFCHR)), \
                 patch.object(service.os, "close") as closed, patch.object(service.fcntl, "ioctl") as ioctl:
             with self.assertRaises(service.Unsafe):
-                host.haptics(SimpleNamespace(node="/dev/gsnative-fake"), [(0, 75, 1000, False)])
+                host.haptics(SimpleNamespace(node="/dev/gsnative-fake", pid="109c"), [(0, 75, 1000, False)])
             self.assertEqual(guard.call_count, 2)
             ioctl.assert_not_called()
             closed.assert_called_once_with(123)

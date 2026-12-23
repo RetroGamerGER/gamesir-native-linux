@@ -63,9 +63,9 @@ int gs_sensor_convert(const struct gs_sensor_calibration *cal,
  * SDL frame: +X right, +Y up/out of face, +Z towards the player.
  * The observed body (G0,-G2,G1) becomes SDL (G0,G1,G2).
  * 7 output counts/raw at 100 counts/(degree/s) preserves exactly 0.07.
- * The 105e ZZZ may reuse it only with a separate experimental opt-in; its
- * axes and scale have not been physically validated. No accelerometer
- * mapping, bias estimate or display sensitivity is applied.
+ * Experimental 106b uses the same opt-in as 109c. The 105e ZZZ requires
+ * an additional opt-in. Axes and scale remain unverified on both variants.
+ * No accelerometer mapping, bias estimate or display sensitivity is applied.
  */
 #define GS_GYRO_OBSERVED_RESOLUTION 100
 #define GS_GYRO_OBSERVED_MIN (-32768 * 7)

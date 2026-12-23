@@ -109,23 +109,23 @@ class Fake:
         self.devices[d.port] = replace(d, driver="xpad")
 
     def check_upgrade_support(self, d, kernel_tokens):
-        if (d.pid != '109c' or d.driver != 'gs_native' or
+        if (d.pid not in ('109c', '106b') or d.driver != 'gs_native' or
                 kernel_tokens != service.boot_proof(proof(d))['tokens']):
             raise service.Unsafe("Invalid upgrade target")
 
-    def release_upgrade_109c(self, d, kernel_tokens):
+    def detach_quiesced(self, d, kernel_tokens):
         self.guard(d)
         self.check_upgrade_support(d, kernel_tokens)
         record = self.saved['leases'][d.port]
-        assert self.saved['paused'] and record['end_attempted'] and record['end_succeeded']
+        assert (self.saved['paused'] or d.pid == '106b') and record['end_attempted'] and record['end_succeeded']
         assert record['cleanup_attempted'] and record['kernel_tokens'] == kernel_tokens
-        self.calls.append(('release_upgrade_109c', d.port))
+        self.calls.append((f'release_upgrade_{d.pid}', d.port))
         self.devices[d.port] = replace(d, driver=None)
 
     def start(self, operation, d, kernel_tokens=None):
         (self.observe_guard if operation in service.READ_ONLY else self.guard)(d)
         job = {"operation": operation, "device": d, "result": None}
-        if operation in ("info", "resume") and d.pid in ("109c", "105e"):
+        if operation in ("info", "resume") and d.pid in ("109c", "106b", "105e"):
             job["kernel_tokens"] = kernel_tokens
         if operation == "info" and d.pid == "100a":
             job["result"] = (0, f"pid=100a state=1 error=0 OUT=0 session=0 pad={self.pad}")
@@ -410,7 +410,7 @@ class Policy(unittest.TestCase):
                     self.manager.tick()
                 self.host.complete('end', rc=int(reason == 'end'))
                 self.manager.tick()
-                detach = self.host.release_upgrade_109c
+                detach = self.host.detach_quiesced
                 def release(d, tokens):
                     if reason == 'write':
                         raise OSError('kernel rejected')
@@ -427,7 +427,7 @@ class Policy(unittest.TestCase):
                             self.host.save = original_save
                             raise OSError('failed to save handoff')
                         self.host.save = save
-                self.host.release_upgrade_109c = Mock(side_effect=release)
+                self.host.detach_quiesced = Mock(side_effect=release)
                 if reason == 'token':
                     self.manager.entries[target.port].kernel_tokens = [44, 99]
                 elif reason == 'owner':
@@ -443,7 +443,7 @@ class Policy(unittest.TestCase):
                 self.assertIn(target.port, self.host.saved['leases'])
                 self.assertEqual(self.host.calls.count(('end', target.port)), 1)
                 expected_writes = int(reason in ('write', 'replaced', 'rebound', 'scan', 'save'))
-                self.assertEqual(self.host.release_upgrade_109c.call_count, expected_writes)
+                self.assertEqual(self.host.detach_quiesced.call_count, expected_writes)
 
     def test_direct_release_stops_then_restores_same_105e_not_100a(self):
         entry = self.direct_boot()
@@ -2555,11 +2555,11 @@ class Adapter(unittest.TestCase):
         attribute.touch()
         for tokens in ([], [1, True], [0, 1], [1, 2**64], [1, 2, 3]):
             with self.assertRaises(service.Unsafe):
-                self.host.release_upgrade_109c(d, tokens)
+                self.host.detach_quiesced(d, tokens)
         self.assertFalse(attribute.read_bytes())
         with patch.object(service.os, 'write', return_value=1):
             with self.assertRaisesRegex(service.Unsafe, 'Incomplete'):
-                self.host.release_upgrade_109c(d, [1, 2])
+                self.host.detach_quiesced(d, [1, 2])
         def replace_interface(fd, payload):
             link.unlink()
             interface.rename(self.root / 'old-interface')
@@ -2567,7 +2567,7 @@ class Adapter(unittest.TestCase):
             return len(payload)
         with patch.object(service.os, 'write', side_effect=replace_interface):
             with self.assertRaisesRegex(service.Unsafe, 'interface changed'):
-                self.host.release_upgrade_109c(d, [1, 2])
+                self.host.detach_quiesced(d, [1, 2])
 
     def test_empty_or_invalid_decimal_metadata_names_field_and_quarantines_port(self):
         target = self.fixture()

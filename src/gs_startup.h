@@ -66,7 +66,7 @@ struct gs_boot_handoff {
 
 /* Port-independent candidate recognition from adapter-supplied descriptors.
  * No claim, activation or identity proof; ownership is checked at begin/arrived.
- * An unrequested 109c candidate must never be adopted by a pending transition
+ * An unrequested native candidate must never be adopted by a pending transition
  * on another port. One independent coordinator is needed per selected device.
  */
 int gs_boot_supported(const struct gs_boot_device *device);
@@ -74,8 +74,8 @@ int gs_boot_supported(const struct gs_boot_device *device);
 int gs_boot_poll(struct gs_startup *s, gs_u64 now_us);
 /* Preserve a transport/adapter failure; completed handoff is immutable. */
 void gs_boot_abort(struct gs_startup *s, int error);
-/* 100a transitions to correlated 109c; already-native 109c and experimental
- * 105e initialize the same owned instance, sharing init/verification/handoff.
+/* 100a transitions to correlated 109c or experimental 106b. Direct native
+ * starts, including 105e, initialize only the same owned instance.
  */
 int gs_boot_begin(struct gs_startup *s, const struct gs_boot_device *device,
 		  int authorized, gs_u64 now_us);

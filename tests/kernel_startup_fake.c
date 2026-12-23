@@ -449,6 +449,11 @@ static int usb_interrupt_msg(struct usb_device *d, unsigned ep, void *buf, int l
 			     int timeout)
 {
 	assert(ep == 2 && timeout == 250 && len > 0 && len <= 64);
+	if (d->descriptor.idProduct == 0x106b) {
+		const u8 *bytes = buf;
+		assert(bytes[0] != 0x09);
+		assert(!(bytes[0] == 0x0f && len >= 5 && bytes[4] == 0xfe));
+	}
 	assert(query_count == (direct_native ? 0u : 1u));
 	assert((d == &old_usb && old_g->io_lock.held) || (d == &new_usb && new_g->io_lock.held));
 	if (direct_native && tx_count < 6) {
@@ -773,7 +778,7 @@ static void setup_native(unsigned int pid, bool persistent)
 	assert(!gsn_describe(&old_intf, &old_g->identity));
 	assert(!gs_runtime_init(&old_g->rt, pid, 1));
 	old_g->rt.owner = 1;
-	old_g->direct_native = pid == 0x109c;
+	old_g->direct_native = pid == 0x109c || pid == 0x106b;
 }
 
 static void cleanup(void)
@@ -1246,9 +1251,9 @@ static unsigned failed_boot_end_cases(void)
 }
 
 /* Exercise END and the final control-open barrier with the actual startup
- * object, both after a transition and on an initially native 109c.
+ * object, both after a transition and on an initially native receiver.
  */
-static unsigned upgrade_cases(void)
+static unsigned upgrade_cases(unsigned int pid)
 {
 	for (unsigned int n = 0; n < 4; n++) {
 		struct gsn_device *g;
@@ -1257,15 +1262,18 @@ static unsigned upgrade_cases(void)
 		unsigned count;
 
 		if (n & 1)
-			setup_native(0x109c, true);
-		else
+			setup_native(pid, true);
+		else {
 			setup(4, 6, true);
+			new_usb.descriptor.idProduct = pid;
+		}
 		persistent_mode = true;
 		receiver_wait = no_imu = n >= 2;
 		assert(!run(n & 1 ? 0 : GSN_BOOT_ALLOW_XPAD_HANDOVER));
 		g = n & 1 ? old_g : new_g;
 		assert(!gsn_boot_status(g, &status));
-		struct gsn_claim claim = {.intf = g->intf, .port_token = status.port_token,
+		assert(g->rt.pid == pid && g->identity.pid == pid && g->boot->core.device.pid == pid);
+		struct gsn_claim claim = {.pid = pid, .intf = g->intf, .port_token = status.port_token,
 			.instance_token = status.instance_token};
 		if (g == old_g) {
 			control = old_fd;
@@ -1283,11 +1291,14 @@ static unsigned upgrade_cases(void)
 			gsn_release(NULL, &old_fd);
 			old_g = NULL;
 		}
+		claim.pid = pid == 0x109c ? 0x106b : 0x109c;
+		assert(!gsn_upgrade_prepare(&claim));
+		claim.pid = pid;
 		assert(gsn_upgrade_prepare(&claim) && !gsn_upgrade_prepare(&claim));
 		control.private_data = &g->misc;
 		assert(gsn_open(NULL, &control) == -ENODEV);
 		disconnect_fake(g);
-		assert(tx_count == count + (n < 2)); /* At most one final motor stop. */
+		assert(tx_count == count + (n < 2 && pid == 0x109c));
 		assert(old_intf.refs == 1 && new_intf.refs == 1 && hub.refs == 1 && root.refs == 1);
 		old_g = new_g = NULL;
 	}
@@ -1299,7 +1310,7 @@ static unsigned direct_native_cases(unsigned int pid)
 	unsigned cases = 0;
 	struct gsn_boot_status status;
 	struct gsn_info info;
-	if (pid == 0x109c) {
+	if (pid == 0x109c || pid == 0x106b) {
 		setup_native(pid, true);
 		old_g->direct_native = false;
 		assert(run(0) == -EBUSY && !tx_count);
@@ -1317,7 +1328,8 @@ static unsigned direct_native_cases(unsigned int pid)
 		       status.port_token == old_g->identity.port);
 		assert(!gsn_ioctl(&old_fd, GSN_GET_INFO, (unsigned long)&info));
 		assert(info.pid == pid && info.session_active);
-		assert(!gsn_ioctl(&old_fd, GSN_START_SESSION, 0) && tx_count == 6);
+		assert(gsn_ioctl(&old_fd, GSN_START_SESSION, 0) == (pid == 0x106b ? -EOPNOTSUPP : 0));
+		assert(tx_count == 6);
 		if (persistent) {
 			assert(!gsn_suspend(&old_intf, PMSG_SUSPEND));
 			assert(!gsn_resume(&old_intf));
@@ -1753,8 +1765,9 @@ static unsigned xinput_query_cases(void)
 static unsigned receiver_wait_adapter_cases(void)
 {
 	unsigned cases = 0;
-	for (unsigned pid_index = 0; pid_index < 3; pid_index++) {
-		unsigned pid = (unsigned[]){0x100a, 0x109c, 0x105e}[pid_index];
+	const unsigned pids[] = {0x100a, 0x109c, 0x105e, 0x106b};
+	for (unsigned pid_index = 0; pid_index < ARRAY_SIZE(pids); pid_index++) {
+		unsigned pid = pids[pid_index];
 		for (unsigned action = 0; action < 7; action++) {
 			struct gsn_boot_status status;
 			struct file fd;
@@ -1807,7 +1820,7 @@ static unsigned receiver_wait_adapter_cases(void)
 				assert(!gsn_open(NULL, &fd));
 				if (g == old_g) old_fd = fd;
 				assert(!gsn_ioctl(&fd, GSN_END_SESSION, 0));
-				assert(tx_count == count + 1); /* Existing final zero motor packet. */
+				assert(tx_count == count + (pid != 0x106b));
 			} else if (action == 1) {
 				assert(!gsn_ioctl(&fd, GSN_END_SESSION, 0));
 				assert(g->stopping && g->boot->core.error == -ECANCELED && tx_count == count);
@@ -1832,7 +1845,7 @@ static unsigned receiver_wait_adapter_cases(void)
 				g->identity.instance--;
 				assert(!gsn_ioctl(&fd, GSN_END_SESSION, 0));
 			}
-			assert(run(0) == -EBUSY && tx_count == count + (action == 0));
+			assert(run(0) == -EBUSY && tx_count == count + (action == 0 && pid != 0x106b));
 			if (g != old_g) gsn_release(NULL, &fd);
 			cleanup(); cases++;
 		}
@@ -1851,6 +1864,47 @@ static void tmr_receive(unsigned active, unsigned done)
 	old_g->rx_urb->actual_length = 64;
 	old_g->rx_urb->status = 0;
 	gsn_rx(old_g->rx_urb);
+}
+
+static void dd2_input_only(void)
+{
+	struct gsn_pulse pulse = {.abi_version = 1, .percent = 40, .duration_ms = 25};
+	struct ff_effect effect = {.type = FF_RUMBLE, .u.rumble.strong_magnitude = 65535};
+	struct gsn_tmr_status status;
+	struct gsn_tmr_request command = {.abi_version = 1, .operation = GSN_TMR_ACQUIRE};
+	u8 packet[64];
+
+	setup_native(0x106b, true);
+	experimental_tmr = true;
+	assert(!run(0) && tx_count == 6 && !old_g->output_used);
+	tmr_receive(0, 0);
+	assert(!old_g->tmr.number && !old_g->tmr.held && old_g->imu_packets);
+	assert(gsn_play_effect(old_g->input, NULL, &effect) == -EOPNOTSUPP);
+	for (pulse.motor = 0; pulse.motor < 4; pulse.motor++)
+		assert(gsn_ioctl(&old_fd, GSN_PULSE, (unsigned long)&pulse) == -EOPNOTSUPP);
+	assert(gsn_ioctl(&old_fd, GSN_STOP, 0) == -EOPNOTSUPP && !old_g->publication_cancelled);
+	command.port_token = old_g->identity.port;
+	command.instance_token = old_g->identity.instance;
+	assert(gsn_ioctl(&old_fd, GSN_TMR_GET, (unsigned long)&status) == -EOPNOTSUPP);
+	assert(gsn_ioctl(&old_fd, GSN_TMR_COMMAND, (unsigned long)&command) == -EOPNOTSUPP);
+	gsn_release(NULL, &old_fd);
+	old_fd.private_data = &old_g->misc;
+	assert(!gsn_open(NULL, &old_fd) && old_g->rt.session_active);
+	/* Exercise the last send gate too. Guide ACK is a different 13-byte packet. */
+	mutex_lock(&old_g->io_lock);
+	assert(gsn_send(old_g, NULL, 13, false) == -EPERM);
+	gs_motor_packet(packet, 1, (const u8[4]){0});
+	assert(gsn_send(old_g, packet, 13, true) == -EPERM);
+	assert(gsn_send(old_g, packet, 13, false) == -EPERM);
+	assert(tx_count == 6 && !old_g->rt.dirty);
+	gs_guide_ack(packet, 1);
+	assert(!gsn_send(old_g, packet, 13, false) && tx_count == 7);
+	mutex_unlock(&old_g->io_lock);
+	assert(!gsn_ioctl(&old_fd, GSN_END_SESSION, 0));
+	assert(old_g->end_succeeded && old_g->rt.state == GS_QUIESCED);
+	experimental_tmr = false;
+	cleanup();
+	assert(tx_count == 7);
 }
 
 static unsigned tmr_adapter_cases(void)
@@ -1973,6 +2027,8 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	cases += xinput_query_cases();
+	dd2_input_only();
+	cases++;
 	cases += tmr_adapter_cases();
 	cases += receiver_wait_adapter_cases();
 	cases += removal_order_cases(0);
@@ -2065,18 +2121,20 @@ int main(int argc, char **argv)
 	cleanup();
 	cases++;
 	cases += persistent_cases();
-	cases += upgrade_cases();
+	cases += upgrade_cases(0x109c);
+	cases += upgrade_cases(0x106b);
 	private_bridge_case();
 	cases++;
 	cases += failed_boot_end_cases();
 	cases += direct_native_cases(0x105e);
 	cases += direct_native_cases(0x109c);
+	cases += direct_native_cases(0x106b);
 	printf(
 	    "PASS: %u actual-kernel adapter scenarios; captured 15-TX bootstrap, arbitrary "
 	    "root/hub ports, handover permission/race, signal/disconnect/deadline/transfer "
 	    "failures, parallel reservation isolation, balanced refs, finite/persistent runtime, "
 	    "atomic bounded FF, explicit END, failed suspend STOP, one-shot checked PM resume, "
-	    "one-shot captured 100a control-IN query and post-transfer gates, actual-ioctl failed-bootstrap attestation and local END, direct109c/experimental105e/PM/same-instance rejection, "
+	    "one-shot captured 100a control-IN query and post-transfer gates, actual-ioctl failed-bootstrap attestation and local END, direct109c/experimental105e/106b/PM/same-instance rejection, 106b no motor or TMR, "
 	    "delayed USB removal/RX completion/resubmit ordering with strict final OUT/deadline/ownership gates, "
 	    "immutable first RX cause, narrow post-OUT9 EPIPE/EPROTO wait, logical RX retirement, READY and supervisor-signal fault races\n",
 	    cases);

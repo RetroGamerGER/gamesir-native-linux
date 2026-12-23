@@ -55,12 +55,12 @@ struct gsn_sample {
 /* Additive experimental ABI 1 commands. One synchronous, bounded setup attempt.
  * Opt-in persistent receiver_wait returns in state 9 with setup complete;
  * the kernel retains passive RX, not a userspace call or repeated setup.
- * Direct 105e startup stays on the claimed instance and uses flags=0.
+ * Direct native startup stays on the claimed instance and uses flags=0.
  */
 #define GSN_BOOT_ALLOW_XPAD_HANDOVER 1
 struct gsn_boot_request {
 	__u32 abi_version;
-	__u32 flags; /* Optional handover of only the correlated new 109c IF0. */
+	__u32 flags; /* Optional handover of only the correlated new 109c or 106b IF0. */
 	__u32 reserved[2];
 };
 

@@ -103,7 +103,7 @@ static void run_profile(unsigned pid, bool zzz) {
     }
     experimental_gyro=true; experimental_gyro_105e=zzz; persistent_mode=true;
     assert(!gsn_input_register(&a));
-    assert(a.gyro_registered && a.input->has_ff && !a.gyro_input->has_ff);
+    assert(a.gyro_registered && a.input->has_ff==(pid!=0x106b) && !a.gyro_input->has_ff);
     assert(a.input->id.product==pid && a.gyro_input->id.product==pid);
     assert(!memcmp(&a.input->id,&a.gyro_input->id,sizeof(a.input->id)));
     assert(!strcmp(a.input->name,"GameSir G7 Pro"));
@@ -186,7 +186,7 @@ static void run_profile(unsigned pid, bool zzz) {
     puts("PASS: actual sensor adapter emits eight fresh six-axis frames independently of Guide holds/releases; paddle state preserved");
     /* Disabled experiment never adds fake acceleration; other capabilities survive. */
     for(unsigned i=704;i<=707;i++) assert(d.input->key_capabilities[i]);
-    assert(d.input->has_ff && !d.gyro_input->has_ff);
+    assert(d.input->has_ff==(pid!=0x106b) && !d.gyro_input->has_ff);
     experimental_gyro_105e=false;
     for(unsigned i=0;i<2;i++) {
         struct gsn_device other={.udev=&u,.intf=&intf,.rt.pid=i?0x105e:0x100a,.accel_scale={8192,1}};
@@ -250,7 +250,7 @@ static void run_profile(unsigned pid, bool zzz) {
 
 /* Exact model/gate matrix, including simultaneous standard + ZZZ pairing. */
 static void profile_matrix(void) {
-    const unsigned pids[]={0x109c,0x105e,0x100a,0x0575,0x1022,0xffff};
+    const unsigned pids[]={0x109c,0x105e,0x106b,0x100a,0x0575,0x1022,0xffff};
     struct usb_device u={.descriptor.bcdDevice=0x607};
     struct usb_interface intf={.dev.name="2-3.4:1.0"};
     unsigned cases=0;
@@ -266,9 +266,11 @@ static void profile_matrix(void) {
         if(experimental_accel && !experimental_gyro) {
             assert(result==-EINVAL && !g.gyro_registered && !g.input_registered);
         } else {
-            bool sensor=experimental_gyro && (pids[model]==0x109c || (pids[model]==0x105e && experimental_gyro_105e));
+            bool sensor=experimental_gyro && (pids[model]==0x109c || pids[model]==0x106b ||
+                                               (pids[model]==0x105e && experimental_gyro_105e));
             bool deferred=sensor && experimental_accel && persistent_mode && defer_input;
             assert(!result && g.gyro_registered==sensor && !!g.input->uniq==sensor);
+            assert(g.input->has_ff==(persistent_mode && (pids[model]==0x109c || pids[model]==0x105e)));
             assert(g.input_deferred==deferred && g.input_registered==!deferred);
         }
         free(g.input); free(g.gyro_input); cases++;
@@ -286,6 +288,7 @@ static void profile_matrix(void) {
 int main(void) {
     run_profile(0x109c,false);
     run_profile(0x109c,true);
+    run_profile(0x106b,false);
     run_profile(0x105e,true);
     profile_matrix();
 }

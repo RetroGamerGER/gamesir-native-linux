@@ -110,7 +110,7 @@ The app never reboots the PC on its own. [Update and recovery steps](docs/DESKTO
 | --- | --- |
 | Standard G7 Pro with 2.4 GHz receiver | Main test device. Wired and Bluetooth operation remain unverified. |
 | G7 Pro Zenless Zone Zero Edition | Experimental support with limited hardware coverage. |
-| G7 Pro Dragon’s Dogma 2 Edition (`106b`) | Unsupported. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) remains open. |
+| G7 Pro Dragon’s Dogma 2 Edition (`106b`) | Experimental 2.4 GHz support in local alpha20 with driver `-27`. Public alpha19 lacks this support. Calibration and vibration are disabled for this edition. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) remains open. |
 | CachyOS desktop, x86-64 | Verified `-25` → `-26` with the receiver attached. On two later reboots the service stopped in 1.21 and 1.26 seconds. [Test details](docs/RELEASE_AUDIT.md) |
 | Garuda Linux desktop, x86-64 | Coverage is limited to isolated checks. A clean hardware installation is still pending. |
 | Gamescope / Gaming Mode | Run setup from the desktop. [Gamescope integration](docs/STEAM_GAMESCOPE.md) is optional. |

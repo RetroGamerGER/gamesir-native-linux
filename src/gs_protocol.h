@@ -15,8 +15,25 @@ typedef __s32 gs_s32;
 typedef __u32 gs_u32;
 typedef __u64 gs_u64;
 
-/* Shared native protocol family. 105e uses an experimental same-instance start. */
+/* Only these native PIDs may follow a correlated 100a removal. */
+static inline int gs_pid_transition_target(unsigned int pid)
+{
+	return pid == 0x109c || pid == 0x106b;
+}
+
+/* 105e uses an experimental same-instance start. */
 static inline int gs_pid_native(unsigned int pid)
+{
+	return gs_pid_transition_target(pid) || pid == 0x105e;
+}
+
+/* Input compatibility alone does not authorize either kind of output. */
+static inline int gs_pid_motors(unsigned int pid)
+{
+	return pid == 0x109c || pid == 0x105e;
+}
+
+static inline int gs_pid_tmr(unsigned int pid)
 {
 	return pid == 0x109c || pid == 0x105e;
 }

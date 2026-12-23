@@ -87,7 +87,7 @@ the signature check. Never put the unsigned file at the production URL.
 
 The [signed compact catalog](https://github.com/RetroGamerGER/gamesir-native-linux/blob/89dd12e04ee5ef4d5e65402858fbc2a002a2cf67/updates/compact.json) started with revision
 5 for PRE-ALPHA.6. That revision expires on 20 January 2027 at 18:33:57 UTC.
-[Revision 6](../updates/compact.json) covers PRE-ALPHA.7, Control Center
+[Revision 6](https://github.com/RetroGamerGER/gamesir-native-linux/blob/41b4e6daa7de87391157303a12aad0ce0a0b7b40/updates/compact.json) covers PRE-ALPHA.7, Control Center
 alpha19 and driver `-26`. It expires on **22 January 2027 at 09:00:12 UTC**.
 Both packaged clients accepted it with revision 5 cached. Use revision 7
 or later for renewal. Future signatures need separate approval. Use the compact key and the

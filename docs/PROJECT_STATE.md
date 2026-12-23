@@ -1,3 +1,45 @@
+# Local alpha20 · Experimental Dragon’s Dogma 2 Edition · Driver -27
+
+This local build adds the G7 Pro Dragon’s Dogma 2 Edition 2.4 GHz receiver
+(`3537:106b`). [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2)
+remains open for hardware validation. The download links below refer to
+previous releases. The local build has no published update catalog.
+
+Thanks to **tit4nnub** for the GPL-2.0-only patch and captures on one unit
+with bcdDevice 1.53. The [original patch](https://github.com/user-attachments/files/36726257/gamesir-native-106b.patch.txt)
+has SHA-256 `d2426aaf8213017e4f63a688ffd947c6b42e9b68c929c8e2941732c87d2f0460`.
+It targeted 7764c36. This adaptation uses the current exact-instance driver,
+service and compact interface. It keeps existing USB packets and timings.
+
+- Direct startup and a verified transition from `100a` use the existing
+  bootstrap. Live inputs, battery and experimental motion share the same
+  instance checks. Motion scaling is uncalibrated. Steam mappings include
+  L4/R4/L5/R5, M (708) and Share (167). The original tester observed these
+  buttons independently. This build disables force feedback, motor tests
+  and TMR calibration for `106b`. Wired and Bluetooth modes remain unverified.
+- During power-off and reboot, the service checks the actual system job,
+  PID, port and instance tokens and a clean END. It retains the ownership
+  record unless it observes a genuine stock return.
+- A separate path handles an explicit systemd stop or restart with one
+  healthy managed `106b`. After the same checks and a grace period for
+  stock return, the kernel can detach only the exact idle interface.
+  The service records `restart_detached`. It keeps the lease and reports
+  stock return as unconfirmed. On the next start the manager checks for
+  the same free interface in the same boot. Normal discovery, rate limits
+  and scoped acquisition apply again. A different owner or instance, a
+  failed END or a lost detach result gives no authority for another write.
+- Explicit release, pause and uninstall still require verified stock
+  return or stable absence. The service never invents a switch command.
+  If recovery is blocked, close controller software and disconnect the
+  receiver for at least ten seconds during release. Preserve the state
+  file and inspect the service journal before retrying.
+
+Before making a compatibility claim, test real direct and transitioned
+startup, independent button events, motion, standby/wake, suspend/resume,
+radio reconnect, service stop/start, restart, power-off and reboot. Repeat
+with a standard receiver separately. Do not copy the hardware findings
+from the older patch to this build.
+
 # PRE-ALPHA.7 · Shutdown and reboot · 23 December 2026
 
 [Control Center alpha19](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md) includes

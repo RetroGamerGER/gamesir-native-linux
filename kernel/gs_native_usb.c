@@ -48,7 +48,7 @@ module_param(test_interface, charp, 0400);
 MODULE_PARM_DESC(test_interface, "Exact sysfs interface (e.g. 8-6:1.0); required, single binding only");
 static ushort test_pid;
 module_param(test_pid, ushort, 0400);
-MODULE_PARM_DESC(test_pid, "Exact expected PID: 0x100a, 0x109c or experimental 0x105e; required");
+MODULE_PARM_DESC(test_pid, "Exact expected PID: 0x100a, 0x109c, experimental 0x106b or 0x105e; required");
 static bool enable_output;
 static bool experimental_tmr;
 module_param(experimental_tmr, bool, 0400);
@@ -63,7 +63,7 @@ static bool defer_input;
 module_param(defer_input, bool, 0400);
 MODULE_PARM_DESC(defer_input, "Opt-in two-phase persistent motion-profile input; requires updated manager, default false");
 module_param(experimental_gyro, bool, 0400);
-MODULE_PARM_DESC(experimental_gyro, "Opt-in 109c evdev gyro: observed axes, user-selected 0.07 dps/raw; no accelerometer calibration");
+MODULE_PARM_DESC(experimental_gyro, "Opt-in 109c/106b evdev gyro: experimental axes and 0.07 dps/raw; no accelerometer calibration");
 static uint accel_counts_per_g_num = 8192;
 module_param(accel_counts_per_g_num, uint, 0400);
 MODULE_PARM_DESC(accel_counts_per_g_num, "EXPERIMENTAL replaceable acceleration counts/g numerator");
@@ -165,7 +165,7 @@ struct gsn_device {
 	struct gs_boot_device identity;
 	struct gsn_boot *boot;
 	bool boot_handoff, boot_claimed, pm_quiesced, resume_ready, resuming;
-	bool direct_native; /* Exact acquire_109c grant, never an unrestricted probe. */
+	bool direct_native; /* Exact acquire_109c/106b grant, never an unrestricted probe. */
 	bool end_succeeded, upgrade_releasing; /* io_lock: explicit END and final open barrier */
 	struct gsn_sample sample;
 	struct gs_tmr tmr; /* lock: RX, continuity and exclusive maintenance state */
@@ -286,9 +286,12 @@ static int gsn_send(struct gsn_device *g, const u8 *packet, int len, bool stop)
 	allowed = g->rt.output_enabled && gs_pid_native(g->rt.pid) &&
 		(stop || (!g->stopping && g->rt.state == GS_RUNNING && g->rt.session_active &&
 			  READ_ONCE(g->intf->condition) == USB_INTERFACE_BOUND));
+	if (!packet || stop || packet[0] == 0x09)
+		allowed = allowed && gs_pid_motors(g->rt.pid);
 	if (packet && len == 64 && packet[0] == 0x0f && packet[4] == 0xfe) {
 		gs_tmr_check(&g->tmr, ktime_get_ns());
-		allowed = allowed && experimental_tmr && g->tmr.held && !g->tmr.error;
+		allowed = allowed && gs_pid_tmr(g->rt.pid) && experimental_tmr &&
+			g->tmr.held && !g->tmr.error;
 	}
 	ret = 0;
 	if (allowed && !packet &&
@@ -751,7 +754,7 @@ static void gsn_rx(struct urb *urb)
 	kind = gs_decode(g->rx_buf, urb->actual_length, &frame);
 	spin_lock_irqsave(&g->lock, flags);
 	accepts = gs_runtime_accepts(&g->rt, kind);
-	if (accepts && experimental_tmr)
+	if (accepts && experimental_tmr && gs_pid_tmr(g->rt.pid))
 		gs_tmr_receive(&g->tmr, g->rx_buf, urb->actual_length, ktime_get_ns());
 	if (!accepts)
 		g->rejected_packets++;
@@ -1054,7 +1057,7 @@ static int gsn_start(struct gsn_device *g)
 	spin_unlock_irqrestore(&g->lock, flags);
 	if (ret)
 		return ret;
-	g->output_used = true;
+	g->output_used = gs_pid_motors(g->rt.pid);
 	g->stop_sent = false;
 	/* Explicit START only. No initialization from probe, open, or hotplug. */
 	for (i = 0; i < 3; i++) {
@@ -1324,6 +1327,12 @@ static ssize_t acquire_109c_store(struct device_driver *driver, const char *buf,
 }
 static DRIVER_ATTR_WO(acquire_109c);
 
+static ssize_t acquire_106b_store(struct device_driver *driver, const char *buf, size_t count)
+{
+	return gsn_claim_store(buf, count, 0x106b, true);
+}
+static DRIVER_ATTR_WO(acquire_106b);
+
 /* Called under the USB parent lock. A reconfiguration can create a new IF0
  * on the same USB device, so check the interface's own kernfs identity too.
  */
@@ -1460,17 +1469,18 @@ static bool gsn_upgrade_prepare(struct gsn_claim *claim)
 	 */
 	if (!b || kref_read(&b->ref) != 1 || kref_read(&g->ref) != 1 ||
 	    !g->end_succeeded || g->upgrade_releasing ||
-	    g->identity.pid != 0x109c || g->identity.port != claim->port_token ||
+	    !gs_pid_transition_target(claim->pid) || g->identity.pid != claim->pid ||
+	    g->identity.port != claim->port_token ||
 	    g->identity.instance != claim->instance_token || !gsn_boot_owned_route(b, g))
 		goto out;
 	spin_lock_irqsave(&g->lock, flags);
 	spin_lock(&b->lock);
 	ready = g->stopping && !g->pm_quiesced && !g->resume_ready && !g->resuming &&
 		!g->rt.owner && !g->tmr.handle && !g->tmr.held &&
-		g->rt.pid == 0x109c && g->rt.state == GS_QUIESCED &&
+		g->rt.pid == claim->pid && g->rt.state == GS_QUIESCED &&
 		!g->rt.error && !g->rt.session_active && !g->stop_error &&
 		(!g->output_used || g->stop_sent) &&
-		b->core.device.pid == 0x109c && b->core.device.port == claim->port_token &&
+		b->core.device.pid == claim->pid && b->core.device.port == claim->port_token &&
 		b->core.device.instance == claim->instance_token;
 	if (ready)
 		g->upgrade_releasing = true;
@@ -1481,13 +1491,12 @@ out:
 	return ready;
 }
 
-/* Leave only the exact, quiescent 109c IF0 free for a new module. Never
+/* Leave only the exact, quiescent native IF0 free for a new owner. Never
  * bind a fallback, change the USB mode or issue another motor command.
  */
-static ssize_t release_upgrade_109c_store(struct device_driver *driver,
-					  const char *buf, size_t count)
+static ssize_t gsn_release_upgrade(const char *buf, size_t count, unsigned int pid)
 {
-	struct gsn_claim claim = { .pid = 0x109c, .upgrade = true };
+	struct gsn_claim claim = { .pid = pid, .upgrade = true };
 	struct usb_interface *intf;
 	struct usb_device *udev;
 	int ret;
@@ -1530,7 +1539,20 @@ out:
 	mutex_unlock(&claim_lock);
 	return ret ? ret : (ssize_t)count;
 }
+
+static ssize_t release_upgrade_109c_store(struct device_driver *driver,
+					  const char *buf, size_t count)
+{
+	return gsn_release_upgrade(buf, count, 0x109c);
+}
 static DRIVER_ATTR_WO(release_upgrade_109c);
+
+static ssize_t release_upgrade_106b_store(struct device_driver *driver,
+					  const char *buf, size_t count)
+{
+	return gsn_release_upgrade(buf, count, 0x106b);
+}
+static DRIVER_ATTR_WO(release_upgrade_106b);
 
 static struct attribute *gsn_driver_attrs[] = {
 	&driver_attr_claim_100a.attr,
@@ -1538,9 +1560,11 @@ static struct attribute *gsn_driver_attrs[] = {
 	&driver_attr_acquire_100a.attr,
 	&driver_attr_acquire_105e.attr,
 	&driver_attr_acquire_109c.attr,
+	&driver_attr_acquire_106b.attr,
 	&driver_attr_return_xpad_100a.attr,
 	&driver_attr_return_xpad_105e.attr,
 	&driver_attr_release_upgrade_109c.attr,
+	&driver_attr_release_upgrade_106b.attr,
 	NULL
 };
 ATTRIBUTE_GROUPS(gsn_driver);
@@ -1599,7 +1623,7 @@ static bool gsn_boot_pending(struct usb_device *udev)
 	return match;
 }
 
-/* Called before allocation/RX. Direct 109c needs the same one-shot, exact
+/* Called before allocation/RX. Direct 109c/106b needs the same one-shot, exact
  * acquisition gate as start-mode devices. A correlated transition retains
  * its existing pending-bootstrap path, without granting a second startup.
  */
@@ -1609,7 +1633,7 @@ static int gsn_probe_authorize(struct usb_interface *intf, unsigned int pid,
 	*direct_native = false;
 	if (persistent_mode && (pid == 0x100a || pid == 0x105e) && !gsn_claim_consume(intf))
 		return -ENODEV;
-	if (bootstrap_mode && pid == 0x109c) {
+	if (bootstrap_mode && gs_pid_transition_target(pid)) {
 		*direct_native = persistent_mode && gsn_claim_consume(intf);
 		if (!*direct_native && !gsn_boot_pending(interface_to_usbdev(intf)))
 			return -ENODEV;
@@ -1780,7 +1804,8 @@ static int gsn_boot_adopt(struct gsn_device *g)
 		now = gsn_now_us();
 		remaining = h.next_heartbeat_us > now ? h.next_heartbeat_us - now : 0;
 		g->next_heartbeat = jiffies + usecs_to_jiffies(remaining);
-		g->output_used = true;
+		/* Only motor-capable runtimes can owe a final zero packet. */
+		g->output_used = gs_pid_motors(g->rt.pid);
 		g->stop_sent = false;
 		g->boot_handoff = true;
 	} else {
@@ -1986,7 +2011,8 @@ static int gsn_boot_handover(struct gsn_boot *b)
 		goto put_intf;
 	}
 	spin_unlock_irqrestore(&b->lock, flags);
-	if (!gsn_boot_route(b, udev) || gsn_describe(intf, &d) || d.pid != 0x109c) {
+	if (!gsn_boot_route(b, udev) || gsn_describe(intf, &d) ||
+	    !gs_pid_transition_target(d.pid)) {
 		ret = -ENODEV;
 		goto put_intf;
 	}
@@ -2058,7 +2084,7 @@ static int gsn_bootstrap(struct gsn_device *g, const struct gsn_boot_request *re
 	mutex_lock(&g->io_lock);
 	if (g->tmr.handle || g->stopping ||
 	    (g->identity.pid != 0x100a && g->identity.pid != 0x105e &&
-	     !(g->identity.pid == 0x109c && g->direct_native)) ||
+	     !(gs_pid_transition_target(g->identity.pid) && g->direct_native)) ||
 	    !g->rt.owner || g->boot) {
 		ret = -EBUSY;
 		goto unlock;
@@ -2327,7 +2353,7 @@ fail:
 
 /* io_lock held. Permit local END of an attested failed or waiting bootstrap.
  * No successful runtime means no motor output was authorized. In particular,
- * this is not permission to invent a 109c->100a command or adopt another node.
+ * this is not permission to invent a return command or adopt another node.
  */
 static bool gsn_unready_boot_owned(struct gsn_device *g)
 {
@@ -2419,7 +2445,7 @@ static int gsn_tmr_control(struct gsn_device *g, unsigned int cmd, void __user *
 	/* Even a disabled/failed TMR getter must close without ending gameplay. */
 	spin_lock_irqsave(&g->lock, flags);
 	g->tmr.handle = 1;
-	if (!experimental_tmr || !persistent_mode)
+	if (!experimental_tmr || !persistent_mode || !gs_pid_tmr(g->rt.pid))
 		ret = -EOPNOTSUPP;
 	else if (g->stopping || g->rt.state != GS_RUNNING ||
 		 !g->rt.session_active || !g->rt.output_enabled ||
@@ -2557,7 +2583,7 @@ static long gsn_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			ret = -EFAULT;
 		break;
 	case GSN_START_SESSION:
-		ret = gsn_start(g);
+		ret = gs_pid_motors(g->rt.pid) ? gsn_start(g) : -EOPNOTSUPP;
 		break;
 	case GSN_PULSE:
 		if (copy_from_user(&pulse, user, sizeof(pulse))) {
@@ -2573,6 +2599,10 @@ static long gsn_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			gsn_stop(g, true);
 		break;
 	case GSN_STOP:
+		if (!gs_pid_motors(g->rt.pid)) {
+			ret = -EOPNOTSUPP;
+			break;
+		}
 		g->publication_cancelled = true;
 		ret = gsn_stop(g, false);
 		break;
@@ -2666,7 +2696,7 @@ static int gsn_input_register(struct gsn_device *g)
 	input_set_abs_params(g->input, ABS_RZ, 0, 1023, 0, 0);
 	input_set_abs_params(g->input, ABS_HAT0X, -1, 1, 0, 0);
 	input_set_abs_params(g->input, ABS_HAT0Y, -1, 1, 0, 0);
-	if (persistent_mode && gs_pid_native(g->rt.pid)) {
+	if (persistent_mode && gs_pid_motors(g->rt.pid)) {
 		input_set_capability(g->input, EV_FF, FF_RUMBLE);
 		ret = input_ff_create_memless(g->input, NULL, gsn_play_effect);
 		if (ret)
@@ -3044,7 +3074,7 @@ static int gsn_probe(struct usb_interface *intf, const struct usb_device_id *id)
 	if (ret)
 		goto cleanup;
 	g->misc_registered = true;
-	if (bootstrap_mode && pid == 0x109c && !direct_native) {
+	if (bootstrap_mode && gs_pid_transition_target(pid) && !direct_native) {
 		ret = gsn_boot_connect(g);
 		if (ret)
 			goto cleanup;
@@ -3099,6 +3129,7 @@ static void gsn_shutdown(struct usb_interface *intf)
 static const struct usb_device_id gsn_ids[] = {
 	{ USB_DEVICE_INTERFACE_NUMBER(0x3537, 0x100a, 0) },
 	{ USB_DEVICE_INTERFACE_NUMBER(0x3537, 0x109c, 0) },
+	{ USB_DEVICE_INTERFACE_NUMBER(0x3537, 0x106b, 0) },
 	{ USB_DEVICE_INTERFACE_NUMBER(0x3537, 0x105e, 0) },
 	{ }
 };

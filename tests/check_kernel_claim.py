@@ -10,10 +10,12 @@ from project_paths import PROJECT, BUILD, RESULTS
 source = (PROJECT / 'kernel/gs_native_usb.c').read_text()
 names = ['gsn_describe', 'gsn_claim_parse', 'gsn_claim_identity', 'gsn_claim_find',
          'gsn_claim_consume', 'gsn_claim_store', 'claim_100a_store', 'claim_105e_store',
-         'acquire_100a_store', 'acquire_105e_store', 'acquire_109c_store', 'gsn_probe_authorize',
+         'acquire_100a_store', 'acquire_105e_store', 'acquire_109c_store', 'acquire_106b_store',
+         'gsn_probe_authorize',
          'gsn_return_interface', 'gsn_return_find', 'gsn_return_driver', 'gsn_return_store',
          'return_xpad_100a_store', 'return_xpad_105e_store', 'gsn_root', 'gsn_boot_route',
-         'gsn_boot_owned_route', 'gsn_upgrade_prepare', 'release_upgrade_109c_store']
+         'gsn_boot_owned_route', 'gsn_upgrade_prepare', 'gsn_release_upgrade',
+         'release_upgrade_109c_store', 'release_upgrade_106b_store']
 blocks = []
 for name in names:
     match = re.search(r'^static [^;{}]*\b' + name + r'\([^;{}]*\)\n\{', source, re.M)
@@ -41,7 +43,11 @@ if result.returncode:
 # Also require the tested gate to precede allocation, identity publication and RX.
 probe = source[source.index('static int gsn_probe('):]
 assert probe.index('gsn_probe_authorize(intf, pid, &direct_native)') < probe.index('identity.instance =')
-assert '&driver_attr_release_upgrade_109c.attr,' in source
+for pid in ('109c', '106b'):
+    assert f'USB_DEVICE_INTERFACE_NUMBER(0x3537, 0x{pid}, 0)' in source
+    assert f'&driver_attr_acquire_{pid}.attr,' in source
+    assert f'&driver_attr_release_upgrade_{pid}.attr,' in source
+    assert f'return_xpad_{pid}' not in source
 report = {'passed': True, 'hardware_access': False,
           'method': 'Actual extracted claim/parser/descriptor/probe gate C functions; fake USB core and locks',
           'functions': names, 'sanitizers': ['address', 'undefined'], 'coverage': result.stdout.strip(),

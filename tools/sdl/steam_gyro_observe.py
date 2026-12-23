@@ -156,8 +156,9 @@ def target_identity():
         if name not in ('GameSir G7 Pro', 'GameSir G7 Pro Motion Sensors'):
             continue
         require(name not in found, 'More than one GameSir; no automatic selection')
+        product = (device/'id/product').read_text().strip()
         require((device/'id/vendor').read_text().strip() == '3537' and
-                (device/'id/product').read_text().strip() == '109c', 'Unexpected GameSir ID')
+                product in ('109c', '106b'), 'Unexpected GameSir ID')
         interface = next((p for p in device.resolve().parents if (p/'bInterfaceNumber').exists()), None)
         require(interface is not None, 'No USB interface parent')
         require((interface/'bInterfaceNumber').read_text().strip() == '00' and
@@ -171,7 +172,7 @@ def target_identity():
         require(bool(uniq), 'Missing paired session identity')
         found[name] = (str(node), str(interface), uniq, meta.st_rdev,
                        (interface.parent/'busnum').read_text().strip(),
-                       (interface.parent/'devnum').read_text().strip())
+                       (interface.parent/'devnum').read_text().strip(), product)
     require(len(found) == 2, 'Expected native gamepad and gyro nodes')
     pad, sensor = found['GameSir G7 Pro'], found['GameSir G7 Pro Motion Sensors']
     require(pad[1:3] == sensor[1:3] and pad[4:] == sensor[4:], 'Unpaired native nodes')

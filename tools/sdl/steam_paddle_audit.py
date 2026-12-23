@@ -106,7 +106,7 @@ def classify(mapping_text, ui_log, guid, controller_index, ui_sha256=UI_SHA256):
         raise AuditError('Expected a 64-bit hexadecimal capability value')
     caps = int(fields['Capabilities'], 16)
     observed = dict(part.split(':', 1) for part in mapping['observed_mapping'].split(',')[2:] if part)
-    # 109c retains its established output labels. For 105e only SDL field
+    # 109c retains its established output labels. For 105e/106b only SDL field
     # identities are established offline; do not imply physical label proof.
     bindings = {label if pid == 0x109c else field: observed.get(field) == binding
                 for label, (field, binding) in PADDLES.items()}
@@ -138,10 +138,10 @@ def classify(mapping_text, ui_log, guid, controller_index, ui_sha256=UI_SHA256):
             'Classic XInput does not gain four button fields',
         ],
     }
-    if pid == 0x105e:
+    if pid in (0x105e, 0x106b):
         result['physical_paddle_labels'] = 'unconfirmed'
         result['limitations'].append(
-            '105e paddle matches describe SDL fields only; physical L4/R4/L5/R5 labels remain unconfirmed')
+            f'{pid:04x} paddle matches describe SDL fields only; physical L4/R4/L5/R5 labels remain unconfirmed')
     return result
 
 

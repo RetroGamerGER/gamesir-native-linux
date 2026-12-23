@@ -84,7 +84,7 @@ Du bestimmst selbst, wann du neu startest. [Ablauf und Hilfe bei Problemen](docs
 | --- | --- |
 | G7 Pro mit 2,4-GHz-Empfänger | Hauptgerät der Entwicklung. Kabel und Bluetooth sind noch nicht bestätigt. |
 | G7 Pro Zenless Zone Zero Edition | Experimentell, bisher nur teilweise am Gerät getestet. |
-| G7 Pro Dragon’s Dogma 2 Edition (`106b`) | Noch nicht unterstützt. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) bleibt offen. |
+| G7 Pro Dragon’s Dogma 2 Edition (`106b`) | Experimenteller Funkbetrieb in der lokalen alpha20 mit Treiber `-27`. Die öffentliche alpha19 unterstützt dieses Modell noch nicht. Kalibrierung und Vibration bleiben für diese Edition deaktiviert. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) bleibt offen. |
 | CachyOS-Desktop, x86-64 | Wechsel von `-25` auf `-26` mit eingestecktem Empfänger. Bei zwei späteren Neustarts stoppte der Dienst nach 1,21 und 1,26 Sekunden. [Testdetails](docs/RELEASE_AUDIT.md) |
 | Garuda-Linux-Desktop, x86-64 | Bisher nur isolierte Prüfungen. Eine Neuinstallation auf echter Hardware steht noch aus. |
 | Gamescope und Gaming Mode | Richte den Treiber auf dem Desktop ein. Die [Gamescope-Anbindung](docs/STEAM_GAMESCOPE.md) ist optional. |

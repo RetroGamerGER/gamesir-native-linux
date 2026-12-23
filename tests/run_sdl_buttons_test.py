@@ -31,10 +31,17 @@ def bitmap_codes(value):
     return [index for index in range(bits.bit_length()) if bits & (1 << index)]
 
 
-def native_zzz_hint():
+# Keep the expected identity independent of the installed session helper.
+# Issue #2 reports 106b/0153. SDL derives the name CRC in the sandbox.
+HINT_GUIDS = {'105e': '03004535373500005e10000007060000',
+              '106b': '03004535373500006b10000053010000'}
+
+
+def native_hint(product):
     source = (ROOT / 'tools/sdl/gamesir-plasma-env.sh').read_text()
-    value = re.search(r'(03004535373500005e10000007060000,[^"\n]+)', source)[1]
+    value = re.search(r'(' + HINT_GUIDS[product] + r',[^"\n]+)', source)[1]
     assert value.endswith(',') and ',crc:3545,' in value
+    assert 'misc1:b16,' in value and ('misc2:b15,' in value) == (product == '106b')
     return value
 
 
@@ -64,14 +71,18 @@ def main():
     host_ns = {name: os.readlink('/proc/self/ns/'+name) for name in ('mnt','user','pid','net','ipc','uts')}
     results = []
     for version in (3,2):
-        for product, profile in (('109c', 'native15'), ('109c', 'alpha17'), ('105e', 'alpha17'), ('105e', 'xpad11')):
+        for product, profile in (('109c', 'native15'), ('109c', 'alpha17'), ('105e', 'alpha17'),
+                                 ('105e', 'xpad11'), ('106b', 'alpha17'), ('106b', 'xpad11')):
             guid = None
             variants = (('native-hint',) if profile == 'xpad11' else
                         ('automatic', 'mapped', 'steam-proposal') if profile == 'alpha17' else ('automatic', 'mapped'))
+            if product in HINT_GUIDS and profile == 'alpha17':
+                variants += ('native-hint',)
             for variant in variants:
                 explicit = variant != 'automatic'
                 scenario = product + '-' + profile + '-' + variant
-                mapping = native_zzz_hint() if profile == 'xpad11' else mapper.mapping(guid,profile) if explicit else None
+                mapping = native_hint(product) if variant == 'native-hint' else (
+                    mapper.mapping(guid, profile) if explicit else None)
                 if variant == 'steam-proposal':
                     # Reproduce the observed shape with a synthetic GUID:
                     # misc1 is present; misc2 and all four paddles are absent.
@@ -87,7 +98,7 @@ def main():
                     '--setenv','GS_VARIANT',product]
                 if explicit:
                     args += ['--setenv','GS_MAPPING',mapping]
-                if profile == 'xpad11':
+                if variant == 'native-hint':
                     args += ['--setenv','SDL_GAMECONTROLLERCONFIG',mapping]
                 args += ['--ro-bind','/usr','/usr','--symlink','usr/lib','/lib','--symlink','usr/lib','/lib64',
                     '--proc','/proc','--dev','/dev','--ro-bind',str(fixture/'sys'),'/sys',
@@ -99,9 +110,11 @@ def main():
                 name = f'sdl{version}-{scenario}.log'
                 (REPORT/name).write_text(output)
                 guid = re.search(r'guid=([0-9a-f]{32})',output)[1]
-                identity_version = '0607' if product == '105e' else '0001'
+                identity_version = {'105e': '0607', '106b': '0153', '109c': '0001'}[product]
+                if product in HINT_GUIDS and profile == 'alpha17':
+                    assert guid == HINT_GUIDS[product], guid
                 if profile == 'xpad11':
-                    passed = ('mapping_scope_negative=xpad105e native_hint_applied=0' in output and
+                    passed = (f'mapping_scope_negative=xpad{product} native_hint_applied=0' in output and
                               'result=PASS' in output and 'raw_buttons=11' in output and
                               'iio opens=0;' in output and '"all_six_separate": true' in output)
                     results.append({'SDL_API':version, 'product':product, 'input_version':identity_version,

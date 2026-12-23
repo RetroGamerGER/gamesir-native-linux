@@ -21,6 +21,7 @@ package = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(package)
 GUID = '03004535373500009c10000053010000'
 ZZZ_GUID = '03004535373500005e10000007060000'
+DD2_GUID = '03004535373500006b10000053010000'
 INSTALLED_HELPER = '/usr/share/gamesir-native-steam/session.sh'
 
 
@@ -209,9 +210,12 @@ class SteamPackageTests(unittest.TestCase):
         self.assertEqual(data['argv'], args)
         self.assertEqual(data['env']['SENTINEL'], 'preserved')
         mapping = data['env']['SDL_GAMECONTROLLERCONFIG']
-        self.assertEqual(len(mapping.splitlines()), 2)
-        for guid, line in zip((GUID, ZZZ_GUID), mapping.splitlines()):
+        self.assertEqual(len(mapping.splitlines()), 3)
+        for guid, line in zip((GUID, ZZZ_GUID, DD2_GUID), mapping.splitlines()):
             self.assertTrue(line.startswith(guid + ',GameSir G7 Pro,'))
+            self.assertIn('misc1:b16,', line)
+            self.assertEqual('misc2:b15,' in line, guid == DD2_GUID)
+            self.assertIn('crc:3545,', line)
             for field in ('paddle1:b12,', 'paddle2:b11,', 'paddle3:b14,', 'paddle4:b13,'):
                 self.assertIn(field, line)
         self.assertEqual(result.stderr, '')
@@ -233,8 +237,10 @@ class SteamPackageTests(unittest.TestCase):
         tmp = self.shell_fixture()
         standard = '03000000373500009C10000000000000,My standard,a:b15,'
         zzz = '0300abCd373500005E10000001230000,My ZZZ,a:b7,'
-        for prior, missing in ((standard, ZZZ_GUID), (zzz, GUID),
-                               (standard + '\n' + zzz, None)):
+        dd2 = '03000000373500006B10000001230000,My DD2,a:b9,'
+        for prior, missing in ((standard, [ZZZ_GUID, DD2_GUID]), (zzz, [GUID, DD2_GUID]),
+                               (dd2, [GUID, ZZZ_GUID]), (standard + '\n' + zzz, [DD2_GUID]),
+                               ('\n'.join((dd2, standard, zzz)), [])):
             with self.subTest(prior=prior):
                 hints = {'PATH': '/usr/bin:/bin', 'SDL_GAMECONTROLLERCONFIG': prior}
                 wrapper = subprocess.run(['/bin/sh', str(tmp / 'gamesir-native-steam')],
@@ -247,11 +253,10 @@ class SteamPackageTests(unittest.TestCase):
                                         env=hints, text=True, capture_output=True,
                                         check=True, timeout=5)
                 self.assertEqual(plasma.stdout, value)
-                if missing is None:
-                    self.assertEqual(value, prior)
-                else:
-                    self.assertTrue(value.startswith(prior + '\n' + missing + ','))
-                    self.assertEqual(len(value.splitlines()), 2)
+                before = prior.splitlines()
+                self.assertEqual(value.splitlines()[:len(before)], before)
+                self.assertEqual([line.split(',')[0] for line in value.splitlines()[len(before):]],
+                                 missing)
                 self.assertEqual(wrapper.stderr + plasma.stderr, '')
 
     def test_missing_helper_skips_adapter_but_blocks_explicit_wrapper(self):
@@ -276,7 +281,8 @@ class SteamPackageTests(unittest.TestCase):
                                 capture_output=True, check=True, timeout=5)
         self.assertEqual(result.stdout.count(GUID + ','), 1)
         self.assertEqual(result.stdout.count(ZZZ_GUID + ','), 1)
-        self.assertEqual(len(result.stdout.splitlines()), 2)
+        self.assertEqual(result.stdout.count(DD2_GUID + ','), 1)
+        self.assertEqual(len(result.stdout.splitlines()), 3)
         self.assertEqual(result.stderr, '')
 
 

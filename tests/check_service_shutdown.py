@@ -58,16 +58,19 @@ int main(int argc, char **argv)
     struct file native_fd;
     struct gsn_device *g;
 
-    assert(argc == 3);
+    assert(argc == 4);
     unsigned pid = strtoul(argv[1], NULL, 16);
+    unsigned native = strtoul(argv[3], NULL, 16);
     bool waiting = !strcmp(argv[2], "waiting");
     bool changed = !strcmp(argv[2], "wrong-instance");
+    bool wrong_pid = !strcmp(argv[2], "wrong-pid");
     bool pm = !strcmp(argv[2], "suspend");
     bool stop_failed = !strcmp(argv[2], "stop-failed");
     unplug = !strcmp(argv[2], "disconnect");
 
     if (pid == 0x100a) {
         setup(4, 6, true);
+        new_usb.descriptor.idProduct = native;
         persistent_mode = true;
         receiver_wait = no_imu = waiting;
         assert(!run(GSN_BOOT_ALLOW_XPAD_HANDOVER));
@@ -89,23 +92,24 @@ int main(int argc, char **argv)
     control->private_data = &g->misc;
     assert(!gsn_open(NULL, control));
     unsigned before = tx_count;
-    int ret = shutdown_end(123, g->identity.port, g->identity.instance + changed);
-    if (pid == 0x105e || pm || changed) {
+    unsigned expected = wrong_pid ? (native == 0x106b ? 0x109c : 0x106b) : native;
+    int ret = shutdown_end(123, g->identity.port, g->identity.instance + changed, expected);
+    if (pid == 0x105e || pm || changed || wrong_pid) {
         assert(ret && !ends && tx_count == before && !g->end_succeeded);
     } else {
         assert(ends == 1 && g->stopping && !g->rt.session_active);
-        assert(tx_count == before + !waiting);
+        assert(tx_count == before + (!waiting && native == 0x109c));
         if (unplug) {
             assert(ret && g->rt.state == GS_DISCONNECTED);
         } else {
-            assert(g->udev->descriptor.idProduct == 0x109c);
+            assert(g->udev->descriptor.idProduct == native);
             if (stop_failed)
                 assert(ret && !g->end_succeeded && g->rt.state == GS_FAULTED && g->stop_error);
             else
                 assert(!ret && g->end_succeeded && g->rt.state == GS_QUIESCED);
             /* The later USB shutdown callback must not repeat a motor STOP. */
             gsn_shutdown(g->intf);
-            assert(tx_count == before + !waiting);
+            assert(tx_count == before + (!waiting && native == 0x109c));
         }
     }
     if (pid == 0x100a) {
@@ -128,12 +132,17 @@ def main():
                     "-x", "c", "-", *[PROJECT / "src" / f"gs_{name}.c"
                                        for name in ("protocol", "runtime", "startup", "sensor")],
                     "-o", binary], input=SOURCE, text=True, check=True, timeout=45)
-    modes = ("active", "waiting", "wrong-instance", "suspend", "stop-failed", "disconnect")
-    for pid in ("100a", "109c", "105e"):
+    modes = ("active", "waiting", "wrong-instance", "wrong-pid", "suspend", "stop-failed", "disconnect")
+    cases = 0
+    for pid, native in (("100a", "109c"), ("100a", "106b"), ("109c", "109c"),
+                        ("106b", "106b"), ("105e", "105e")):
         for mode in modes if pid != "105e" else modes[:2]:
-            run = subprocess.run([binary, pid, mode], capture_output=True, text=True, timeout=15)
-            assert run.returncode == 0, (pid, mode, run.stderr, run.stdout)
-    print("PASS: 14 shutdown paths through the real client and simulated kernel USB devices")
+            if mode == "stop-failed" and native == "106b":
+                continue  # No motor packet on experimental 106b, including END.
+            run = subprocess.run([binary, pid, mode, native], capture_output=True, text=True, timeout=15)
+            assert run.returncode == 0, (pid, native, mode, run.stderr, run.stdout)
+            cases += 1
+    print(f"PASS: {cases} shutdown paths through the real client and simulated kernel USB devices")
 
 
 if __name__ == "__main__":

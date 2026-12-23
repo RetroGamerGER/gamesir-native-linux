@@ -33,7 +33,7 @@ from input_readiness import ProcessedInputs, ReadinessError
 from tmr_maintenance import Maintenance, TmrError
 
 PORT = re.compile(r"[1-9][0-9]*-[1-9][0-9]*(?:\.[1-9][0-9]*)*")
-INFO = re.compile(r"pid=(100a|109c|105e) state=(\d+) error=(-?\d+) OUT=([01]) session=([01])\b")
+INFO = re.compile(r"pid=(100a|109c|106b|105e) state=(\d+) error=(-?\d+) OUT=([01]) session=([01])\b")
 PAD = re.compile(r"\bpad=(\d+)\b")
 BOOT = re.compile(r"^bootstrap state=(\d+) error=(-?\d+) failed_stage=(\d+) pad=([01]) imu=([01]) handover=([01]) port_token=(\d+) instance_token=(\d+)$", re.M)
 RETURN_SECONDS = 30
@@ -65,13 +65,14 @@ def input_status(output, tokens):
             not value['flags'] & 4):
         raise Unsafe('Invalid exact-instance six-axis publication status')
     return value
-START_PIDS = frozenset(("100a", "105e", "109c"))
-DIRECT_PIDS = frozenset(("105e", "109c"))
+RECEIVER_PIDS = frozenset(("109c", "106b"))
+DIRECT_PIDS = RECEIVER_PIDS | {"105e"}
+START_PIDS = DIRECT_PIDS | {"100a"}
 FALLBACK_PIDS = frozenset(("100a", "105e"))
 # Discovery never adopts a foreign or unexplained existing native binding.
 # xpad is an optional previous owner, not a source of initialization or input.
 START_OWNERS = (None, "xpad")
-NATIVE_PIDS = frozenset(("109c", "105e"))
+NATIVE_PIDS = DIRECT_PIDS
 STATUS_BUSY_EXIT = 4  # C client: only a getter's open(EBUSY), never an ioctl failure.
 DIAGNOSTIC_BYTES = 4096
 RECENT_FAILURES = 8
@@ -303,6 +304,7 @@ class Manager:
         self.stopping = False
         # These proofs never survive daemon restart or authorize a stock return.
         self.shutdown_target = None
+        self.service_job = None
         self.shutdown_proofs = {}
         self.shutdown_since = None
         self.scan_error = ""
@@ -315,7 +317,7 @@ class Manager:
         self.discovery_deferred = set()
         for port, record in self.leases.items():
             # Historical records contain only Device metadata. They have no
-            # kernel attestation and must never authorize a new 109c END.
+            # kernel attestation and must never authorize a new receiver END.
             if "device" not in record:
                 continue
             entry = Entry(Device(**record["device"]), record["phase"],
@@ -345,13 +347,24 @@ class Manager:
             entry.deadline = record.get("deadline", 0)
             if (entry.origin_pid not in START_PIDS or
                     (entry.origin_pid in DIRECT_PIDS and entry.device.pid != entry.origin_pid) or
-                    (entry.origin_pid == "100a" and entry.device.pid not in ("100a", "109c"))):
+                    (entry.origin_pid == "100a" and entry.device.pid != "100a" and entry.device.pid not in RECEIVER_PIDS)):
                 entry.phase = "blocked"
                 entry.error = "Missing or invalid original PID; no cleanup authority"
             if entry.phase == "blocked":
                 # Quarantine survives restart. A process conflict must not
                 # turn into a new END merely because the daemon was restarted.
                 pass
+            elif entry.phase == 'restart_detached':
+                # A verified detach conveys no permission to operate on an
+                # existing binding. Only this free IF0 may enter discovery.
+                if (entry.device.pid != '106b' or entry.device.driver is not None
+                        or entry.device.port != port or self.paused or entry.error or entry.candidate
+                        or not self.budget_boot or self.budget_boot != getattr(host, 'boot_id', None)
+                        or not valid_kernel_tokens(entry.kernel_tokens)
+                        or entry.bootstrap_started is not True or entry.end_attempted is not True
+                        or entry.end_succeeded is not True or entry.cleanup_attempted is not True):
+                    entry.phase = 'blocked'
+                    entry.error = 'Invalid service restart record'
             elif entry.device.pid in NATIVE_PIDS and entry.kernel_tokens:
                 entry.candidate = entry.device
                 entry.after_attest = ("returning" if entry.end_attempted else
@@ -599,8 +612,8 @@ class Manager:
             raise Unsafe('Incomplete device scan during upgrade')
         for port, device in devices.items():
             if port not in self.leases and (device.driver == 'gs_native' or
-                    (device.pid == '109c' and device.token in self.attempted)):
-                raise Unsafe('Unconfirmed native binding or previous 109c release')
+                    (device.pid in RECEIVER_PIDS and device.token in self.attempted)):
+                raise Unsafe('Unconfirmed native binding or previous receiver release')
         targets = {}
         for port, record in self.leases.items():
             entry = self.entries.get(port)
@@ -611,7 +624,7 @@ class Manager:
                     record.get('origin_pid') != entry.origin_pid):
                 raise Unsafe('Unconfirmed manager ownership during upgrade')
             device = entry.device
-            if entry.origin_pid != device.pid and (entry.origin_pid, device.pid) != ('100a', '109c'):
+            if entry.origin_pid != device.pid and not (entry.origin_pid == '100a' and device.pid in RECEIVER_PIDS):
                 raise Unsafe('Inconsistent initial PID during upgrade')
             if device.pid == '100a':
                 if entry.phase not in ('checking_start', 'waiting_input') or entry.bootstrap_started:
@@ -622,7 +635,7 @@ class Manager:
                   record.get('kernel_tokens') != entry.kernel_tokens):
                 raise Unsafe('Unconfirmed native session during upgrade')
             self.host.guard(device)
-            if device.pid == '109c':
+            if device.pid in RECEIVER_PIDS:
                 self.host.check_upgrade_support(device, entry.kernel_tokens)
                 targets[port] = (device, tuple(entry.kernel_tokens))
         paused, self.paused = self.paused, True
@@ -635,7 +648,7 @@ class Manager:
         self.scan_error = 'Upgrade verification pending'
 
     def command(self, command):
-        if self.shutdown_target and command != 'status':
+        if (self.shutdown_target or self.service_job) and command != 'status':
             raise Unsafe('System shutdown in progress')
         if self.upgrade_targets is not None and command not in ('status', 'release-upgrade'):
             raise Unsafe('Upgrade in progress; wait for the new manager')
@@ -700,14 +713,18 @@ class Manager:
         if (signum == signal.SIGTERM and not self.paused and not self.tmr.runs and
                 self.upgrade_targets is None and not self.scan_error and not self.port_errors):
             self.shutdown_target = system_shutdown_target()
+            if (not self.shutdown_target and len(self.leases) == 1
+                    and any(e.device.pid == '106b' for e in self.entries.values())):
+                self.service_job = system_shutdown_target(service_only=True)
 
     def can_shutdown_end(self, entry, current):
         # Restrict the alternative completion criterion to healthy, live
         # sessions. A failed operation or a recovery lease still needs stock.
         record = self.leases[current.port]
-        return (self.shutdown_target is not None and self.stopping and not self.paused
+        permitted = self.shutdown_target or (self.service_job and current.pid == '106b')
+        return (bool(permitted) and self.stopping and not self.paused
                 and self.upgrade_targets is None and not self.tmr.runs and not self.port_errors
-                and current == entry.device and current.pid == '109c' and current.driver == 'gs_native'
+                and current == entry.device and current.pid in RECEIVER_PIDS and current.driver == 'gs_native'
                 and entry.phase in ('active', 'receiver_wait') and not entry.error
                 and not entry.status_conflict and not entry.candidate and not entry.cleanup_attempted
                 and entry.bootstrap_started and not entry.end_attempted and not entry.end_succeeded
@@ -717,8 +734,8 @@ class Manager:
                 and record.get('bootstrap_started') is True and not record.get('end_attempted'))
 
     def shutdown_quiesced(self):
-        """End this kernel's work without declaring a return or releasing a lease."""
-        if (not self.shutdown_target or not self.stopping or self.paused or self.tmr.runs
+        """Verify a system stop or a scoped service detach without declaring stock return."""
+        if (not (self.shutdown_target or self.service_job) or not self.stopping or self.paused or self.tmr.runs
                 or self.upgrade_targets is not None or not self.leases
                 or self.scan_error or self.port_errors or any(e.job is not None for e in self.entries.values())
                 or not self.leases.keys() <= self.shutdown_proofs.keys()
@@ -741,7 +758,11 @@ class Manager:
             self.shutdown_since = self.clock()
         if self.clock() - self.shutdown_since < 1:
             return False
-        if system_shutdown_target() != self.shutdown_target:
+        if self.service_job:
+            if len(self.leases) != 1 or system_shutdown_target(service_only=True) != self.service_job:
+                self.service_job = None
+                return False
+        elif system_shutdown_target() != self.shutdown_target:
             self.shutdown_target = None
             return False
         try:
@@ -754,9 +775,26 @@ class Manager:
         if getattr(fresh, 'errors', {}) or fresh != self.observed:
             self.shutdown_since = None
             return False
+        if self.service_job:
+            entry = self.entries[next(iter(self.leases))]
+            if entry.device.pid != '106b' or self.clock() >= entry.deadline:
+                return False
+            try:
+                # The kernel checks the exact IF0, END, stop result and both
+                # tokens again under lock. A lost result cannot be replayed.
+                free = self.detach_receiver(entry)
+                entry.device = free
+                entry.phase = 'restart_detached'
+                self.remember(entry)
+            except (OSError, Unsafe) as error:
+                self.fail(entry, str(error), 'blocked')
+                return False
+            self.notice('service_detached', free,
+                        '106b interface free for restart. 100a/xpad return unconfirmed. Lease retained.')
+            return True
         for port in self.leases:
             self.host.log('shutdown_quiesced', port=port, target=self.shutdown_target,
-                          message='109c session stopped. 100a/xpad return unconfirmed. Lease retained.')
+                          message=f'{self.entries[port].device.pid} session stopped. 100a/xpad return unconfirmed. Lease retained.')
         return True
 
     def stop_result(self, deadline):
@@ -794,15 +832,15 @@ class Manager:
         # Deadband on another, never-managed dongle is outside our return scope.
         # An unexpected replacement on one of our ports remains fail-closed.
         # A daemon restart drops the transient handoff proof. A still-present
-        # attempted 109c is not stock return, even without an outstanding lease.
-        if any(d.pid == '109c' and d.token in self.attempted and p not in self.entries
+        # attempted receiver is not stock return, even without an outstanding lease.
+        if any(d.pid in RECEIVER_PIDS and d.token in self.attempted and p not in self.entries
                for p, d in devices.items()):
             return False
         for port in self.entries.keys() | self.leases.keys():
             if port in quiesced:
                 continue  # Shutdown-only proof, never passed by returned() or upgrade_verified().
             if upgrade and port in self.upgrade_targets:
-                continue  # Separately verified free 109c, never a normal return.
+                continue  # Separately verified free receiver, never a normal return.
             if port in self.port_errors:
                 return False
             current = devices.get(port)
@@ -811,9 +849,9 @@ class Manager:
                 # removal client is told that return has been verified.
                 return False
             origin = self.entries[port].origin_pid if port in self.entries else "100a"
-            # xpad on 109c is not proof of a usable fallback. Keep the same
+            # xpad on a native receiver is not proof of a usable fallback. Keep the same
             # manual-recovery requirement as a transitioned standard device.
-            fallback = "100a" if origin == "109c" else origin
+            fallback = "100a" if origin in RECEIVER_PIDS else origin
             if current and (current.pid != fallback or current.driver != "xpad"):
                 return False
         return True
@@ -823,7 +861,7 @@ class Manager:
         current = devices.get(entry.device.port)
         expected_instance = (current and
             ((entry.origin_pid in DIRECT_PIDS and current.pid == entry.origin_pid and current.token == entry.device.token) or
-             (entry.origin_pid == "100a" and current.pid == "109c" and current.token != entry.device.token)))
+             (entry.origin_pid == "100a" and current.pid in RECEIVER_PIDS and current.token != entry.device.token)))
         if (entry.device.port not in self.port_errors and
                 entry.device.port not in getattr(devices, "errors", {}) and expected_instance and
                 current.driver == "gs_native" and current.parent == entry.device.parent):
@@ -843,7 +881,7 @@ class Manager:
         discovery and its start budget. Old tokens grant no authority on it.
         Faulted sessions, bootstrap handoffs and changed hubs stay fail-closed.
         """
-        family = ("105e",) if entry.device.pid == "105e" else ("100a", "109c")
+        family = ("105e",) if entry.device.pid == "105e" else ("100a", entry.device.pid)
         if (entry.phase not in ("active", "receiver_wait") or entry.error or entry.timed_out or
                 entry.device.pid not in NATIVE_PIDS or entry.origin_pid not in family or
                 entry.end_attempted or entry.cleanup_attempted or len(entry.kernel_tokens) != 2):
@@ -1057,7 +1095,7 @@ class Manager:
             self.remember(entry)
             if entry.phase == "active":
                 if (getattr(self.host, 'readiness_enabled', False) and
-                        (current.pid == '109c' or current.pid == '105e' and
+                        (current.pid in RECEIVER_PIDS or current.pid == '105e' and
                          getattr(self.host, 'readiness_105e_enabled', False))):
                     entry.phase = 'input_check'
                     if not entry.publication_deadline:
@@ -1158,7 +1196,7 @@ class Manager:
                 if (entry.end_succeeded and not entry.cancel_requested and
                         self.clock() < entry.deadline and entry.phase == 'ending' and
                         current == entry.device and valid_kernel_tokens(tokens) and
-                        output == (f'shutdown-quiesced pid=109c port_token={tokens[0]} '
+                        output == (f'shutdown-quiesced pid={entry.device.pid} port_token={tokens[0]} '
                                    f'instance_token={tokens[1]}\n')):
                     self.shutdown_proofs[current.port] = (current, tuple(tokens))
                 else:
@@ -1181,7 +1219,7 @@ class Manager:
         diagnostic = entry.bootstrap_diagnostic
         status = diagnostic.get('reported_kernel_status') or {}
         if (self.inhibited or entry.job is not None or
-                entry.origin_pid != '109c' or entry.device.pid != '109c' or
+                entry.origin_pid not in RECEIVER_PIDS or entry.device.pid != entry.origin_pid or
                 not entry.bootstrap_started or not entry.end_attempted or
                 not entry.end_succeeded or not entry.kernel_tokens or
                 diagnostic.get('source_instance') != entry.device.token or
@@ -1205,7 +1243,19 @@ class Manager:
                     'Cold-native timeout ended; new 100a requires fresh budgeted discovery')
         return True
 
-    def release_upgrade_109c(self, entry, current):
+    def detach_receiver(self, entry):
+        original = entry.device
+        entry.cleanup_attempted = True
+        self.remember(entry)  # A failed write or lost result must never be retried.
+        self.host.detach_quiesced(original, entry.kernel_tokens)
+        fresh = self.host.scan()
+        self.merge_scan_errors(fresh)
+        free = replace(original, driver=None)
+        if original.port in self.port_errors or fresh.get(original.port) != free:
+            raise Unsafe('Exact receiver interface not verified free after detach')
+        return free
+
+    def release_upgrade_receiver(self, entry, current):
         """One exact END and one kernel-checked detach, only in this daemon."""
         original, tokens = self.upgrade_targets[entry.device.port]
         if entry.phase == 'blocked':
@@ -1220,14 +1270,7 @@ class Manager:
             return
         if entry.phase != 'returning' or not entry.end_succeeded:
             raise Unsafe('Upgrade END unverified; no detach or second END')
-        entry.cleanup_attempted = True
-        self.remember(entry)  # A failed write or lost result must never be retried.
-        self.host.release_upgrade_109c(original, entry.kernel_tokens)
-        fresh = self.host.scan()
-        self.merge_scan_errors(fresh)
-        free = replace(original, driver=None)
-        if current.port in self.port_errors or fresh.get(current.port) != free:
-            raise Unsafe('Exact 109c interface not verified free after upgrade release')
+        free = self.detach_receiver(entry)
         self.attempted.add(original.token)
         lease = self.leases.pop(original.port)
         try:
@@ -1246,7 +1289,7 @@ class Manager:
             # cleanup authority if somebody else subsequently binds it.
             return
         if self.upgrade_targets is not None and entry.device.port in self.upgrade_targets:
-            self.release_upgrade_109c(entry, current)
+            self.release_upgrade_receiver(entry, current)
             return
         if current.parent != entry.device.parent:
             self.fail(entry, "Hub lifetime changed; return target not trusted", "blocked")
@@ -1260,7 +1303,7 @@ class Manager:
         if entry.origin_pid == "105e":
             self.return_direct(entry, current)
             return
-        if entry.origin_pid not in ("100a", "109c"):
+        if entry.origin_pid != "100a" and entry.origin_pid not in RECEIVER_PIDS:
             self.fail(entry, "Unknown original PID; no return commands", "blocked")
             return
         if current.pid == "105e":
@@ -1298,14 +1341,17 @@ class Manager:
             self.attempted.add(current.token)
             self.leases.pop(current.port, None)
             self.save()
+        elif current.pid not in RECEIVER_PIDS or current.pid != entry.device.pid:
+            self.fail(entry, f"Unowned new {current.pid} instance; no return commands", "blocked")
+            return
         elif entry.phase == "blocked":
             return  # Keep observing; no repeated END, log or state-file storm.
         elif not entry.end_attempted:
             if current.token != entry.device.token:
-                self.fail(entry, "Unowned new 109c instance; no END attempted", "blocked")
+                self.fail(entry, f"Unowned new {current.pid} instance; no END attempted", "blocked")
                 return
             if current.driver != "gs_native":
-                self.fail(entry, "Foreign 109c owner; no END or rebind attempted", "blocked")
+                self.fail(entry, f"Foreign {current.pid} owner; no END or rebind attempted", "blocked")
                 return
             shutdown = self.can_shutdown_end(entry, current)
             entry.device = current
@@ -1313,8 +1359,8 @@ class Manager:
             entry.phase = "ending"
             self.remember(entry)
         elif self.clock() >= entry.deadline:
-            # Never issue a guessed 109c→100a mode packet or bind 109c to xpad.
-            self.fail(entry, "Return deadline: still 109c; manual attention required", "blocked")
+            # Never issue a guessed mode packet or bind a native receiver to xpad.
+            self.fail(entry, f"Return deadline: still {current.pid}; manual attention required", "blocked")
             self.remember(entry)
 
     def return_direct(self, entry, current):
@@ -1475,6 +1521,20 @@ class Manager:
                     continue
                 entry.absent_since = None
                 same = current.token == entry.device.token and current.parent == entry.device.parent
+                if entry.phase == 'restart_detached':
+                    if current.pid == '100a':
+                        self.return_one(entry, current)
+                    elif current != entry.device:
+                        self.fail(entry, "Detached receiver changed before restart", "blocked")
+                    elif not self.inhibited:
+                        # Retire only this verified free instance. Recheck
+                        # observation, owner, claim and rate limit on a fresh tick.
+                        self.attempted.discard(current.token)
+                        self.leases.pop(port)
+                        self.entries.pop(port)
+                        self.discovery_deferred.add(port)
+                        self.save()
+                    continue
                 if entry.phase == "released" and same and current.driver == "xpad":
                     continue
                 if entry.phase == "attesting":
@@ -1737,7 +1797,7 @@ class Host:
                 if self.value(path / "idVendor") != 0x3537:
                     continue
                 pid = self.value(path / "idProduct")
-                if pid not in (0x100a, 0x109c, 0x105e):
+                if f"{pid:04x}" not in START_PIDS:
                     continue
                 device = self.describe(path, pid)
                 result[device.port] = device
@@ -1876,16 +1936,16 @@ class Host:
                          'Release existing devices with the matching manager before upgrading.')
 
     def check_upgrade_support(self, device, kernel_tokens):
-        if (device.pid != '109c' or device.driver != 'gs_native' or
+        if (device.pid not in RECEIVER_PIDS or device.driver != 'gs_native' or
                 not valid_kernel_tokens(kernel_tokens)):
             raise Unsafe('Invalid upgrade release owner or tokens')
         self.claim_request(device)
-        path = self.sysfs / 'bus/usb/drivers/gs_native/release_upgrade_109c'
+        path = self.sysfs / f'bus/usb/drivers/gs_native/release_upgrade_{device.pid}'
         if not path.is_file() or path.is_symlink():
-            raise Unsafe('Loaded gs_native lacks exact 109c upgrade release')
+            raise Unsafe(f'Loaded gs_native lacks exact {device.pid} upgrade release')
         return path
 
-    def release_upgrade_109c(self, device, kernel_tokens):
+    def detach_quiesced(self, device, kernel_tokens):
         attribute = self.check_upgrade_support(device, kernel_tokens)
         interface = self.sysfs / 'bus/usb/devices' / device.port / device.interface
         fd = os.open(interface, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
@@ -1895,16 +1955,16 @@ class Host:
             request = (f'{self.claim_request(device).rstrip()} {identity.st_ino} '
                        f'{kernel_tokens[0]} {kernel_tokens[1]}\n').encode('ascii')
             if not 0 < identity.st_ino < 2**64 or len(request) >= 192:
-                raise Unsafe('Invalid exact 109c upgrade release request')
+                raise Unsafe(f'Invalid exact {device.pid} upgrade release request')
             out = os.open(attribute, os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
             try:
                 if os.write(out, request) != len(request):
-                    raise Unsafe('Incomplete 109c upgrade release')
+                    raise Unsafe(f'Incomplete {device.pid} upgrade release')
             finally:
                 os.close(out)
             self.guard(replace(device, driver=None))
             if not os.path.samestat(identity, interface.lstat()):
-                raise Unsafe('109c interface changed during upgrade release')
+                raise Unsafe(f'{device.pid} interface changed during upgrade release')
         finally:
             os.close(fd)
 
@@ -2003,6 +2063,8 @@ class Host:
                 raise Unsafe("Native operation requires exact positive kernel ownership tokens")
             argv.extend(["--expect-port", str(kernel_tokens[0]),
                          "--expect-instance", str(kernel_tokens[1])])
+            if operation == 'shutdown-end' and device.pid == '106b':
+                argv.extend(['--expect-pid', device.pid])
         child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, close_fds=True, start_new_session=True)
         os.set_blocking(child.stdout.fileno(), False)
@@ -2010,6 +2072,8 @@ class Host:
 
     def haptics(self, device, commands):
         """Only the bounded private ABI, on the manager's validated instance."""
+        if getattr(device, 'pid', None) not in ('109c', '105e'):
+            raise Unsafe("Motor output is unverified on this edition")
         if not 1 <= len(commands) <= 4:
             raise Unsafe("Expected one to four bounded motor commands")
         payloads = []
@@ -2230,7 +2294,7 @@ class HapticBackend:
             return {}
         return {hashlib.sha256(entry.device.token.encode()).hexdigest(): entry
                 for port, entry in self.manager.entries.items()
-                if entry.phase == "active" and port not in self.manager.port_errors and
+                if entry.phase == "active" and entry.device.pid in ("109c", "105e") and port not in self.manager.port_errors and
                 self.manager.observed.get(port) == entry.device}
 
     def devices(self):
@@ -2248,8 +2312,8 @@ class HapticBackend:
         self.manager.host.haptics(entry.device, commands)
 
 
-def system_shutdown_target():
-    """Only a live system manager transaction ending this kernel counts.
+def system_shutdown_target(*, service_only=False):
+    """Distinguish kernel shutdown from an explicit service stop/restart.
 
     Default service dependencies keep shutdown.target waiting for our stop.
     SIGTERM, logind announcements and a userspace-only reboot are insufficient.
@@ -2267,7 +2331,8 @@ def system_shutdown_target():
             timeout=1).stdout.decode('ascii')
 
     try:
-        if query('show', '--property=SystemState', '--value') != 'stopping\n':
+        states = ('running\n', 'degraded\n') if service_only else ('stopping\n',)
+        if query('show', '--property=SystemState', '--value') not in states:
             return None
         listing = query('--plain', '--full', '--no-legend', 'list-jobs', *units)
         jobs = {}
@@ -2277,6 +2342,11 @@ def system_shutdown_target():
                 return None
             jobs[unit] = (action, state)
     except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if service_only:
+        for action in ('stop', 'restart'):
+            if jobs == {service: (action, 'running')}:
+                return action
         return None
     for target in targets:
         if jobs == {service: ('stop', 'running'), 'shutdown.target': ('start', 'waiting'),

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
 """Source the optional session hint in child shells; never start SDL or Steam."""
+from itertools import combinations
 import json
 from pathlib import Path
 import shlex
@@ -13,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / 'tools/sdl/gamesir-plasma-env.sh'
 GUID = '03004535373500009c10000053010000'
 ZZZ_GUID = '03004535373500005e10000007060000'
+DD2_GUID = '03004535373500006b10000053010000'
 # Freeze the previously hardware-confirmed line independently of the helper.
 STANDARD_MAPPING = (GUID + ',GameSir G7 Pro,a:b0,b:b1,x:b2,y:b3,back:b6,guide:b8,start:b7,'
                     'leftstick:b9,rightstick:b10,leftshoulder:b4,rightshoulder:b5,'
@@ -20,6 +22,8 @@ STANDARD_MAPPING = (GUID + ',GameSir G7 Pro,a:b0,b:b1,x:b2,y:b3,back:b6,guide:b8
                     'leftx:a0,lefty:a1,rightx:a3,righty:a4,lefttrigger:a2,righttrigger:a5,'
                     'paddle1:b12,paddle2:b11,paddle3:b14,paddle4:b13,platform:Linux,crc:3545,')
 ZZZ_MAPPING = ZZZ_GUID + STANDARD_MAPPING[len(GUID):]
+DD2_MAPPING = (DD2_GUID + STANDARD_MAPPING[len(GUID):]).replace('misc1:b16,', 'misc1:b16,misc2:b15,')
+MAPPINGS = (STANDARD_MAPPING, ZZZ_MAPPING, DD2_MAPPING)
 sys.path.insert(0, str(ROOT / 'tools/sdl'))
 from steam_mapping_audit import audit_text
 
@@ -45,8 +49,9 @@ class SteamSessionEnvironment(unittest.TestCase):
             with self.subTest(hints=hints):
                 env = sourced(hints)
                 value = env['SDL_GAMECONTROLLERCONFIG']
-                self.assertEqual(value.splitlines(), [STANDARD_MAPPING, ZZZ_MAPPING])
-                for pid, guid, line in zip(('109c', '105e'), (GUID, ZZZ_GUID), value.splitlines()):
+                self.assertEqual(value.splitlines(), list(MAPPINGS))
+                for pid, guid, line in zip(('109c', '105e', '106b'), (GUID, ZZZ_GUID, DD2_GUID),
+                                           value.splitlines(), strict=True):
                     result = audit_text('SDL Mapping for 3537/' + pid + ': ' + line, guid)
                     self.assertEqual(result['status'], 'already_matches')
                     self.assertTrue(result['standard_bindings_unchanged'])
@@ -54,8 +59,8 @@ class SteamSessionEnvironment(unittest.TestCase):
                     # same-PID xpad/CRC fallback to native alpha17 capabilities.
                     self.assertIn('crc:3545,', line)
                     self.assertIn('misc1:b16,', line)
-                    self.assertNotIn('misc2:', line)
-                    if pid == '105e':
+                    self.assertEqual('misc2:b15,' in line, pid == '106b')
+                    if pid != '109c':
                         self.assertEqual(result['physical_paddle_labels'], 'unconfirmed')
 
     def test_other_controller_mapping_is_preserved_exactly(self):
@@ -66,6 +71,7 @@ class SteamSessionEnvironment(unittest.TestCase):
                 self.assertTrue(result['SDL_GAMECONTROLLERCONFIG'].startswith(value + '\n'))
                 self.assertEqual(result['SDL_GAMECONTROLLERCONFIG'].count(GUID + ','), 1)
                 self.assertEqual(result['SDL_GAMECONTROLLERCONFIG'].count(ZZZ_GUID + ','), 1)
+                self.assertEqual(result['SDL_GAMECONTROLLERCONFIG'].count(DD2_GUID + ','), 1)
 
     def test_repeated_sourcing_has_no_duplicate_or_other_environment_change(self):
         once = sourced()
@@ -74,27 +80,45 @@ class SteamSessionEnvironment(unittest.TestCase):
                          sourced(times=0))
 
     def test_existing_target_conflict_is_never_replaced(self):
-        for guid, addition in ((GUID, ZZZ_MAPPING), (GUID.upper(), ZZZ_MAPPING),
-                               (ZZZ_GUID, STANDARD_MAPPING), (ZZZ_GUID.upper(), STANDARD_MAPPING)):
+        for guid in (GUID, GUID.upper(), ZZZ_GUID, ZZZ_GUID.upper(), DD2_GUID, DD2_GUID.upper()):
+            addition = '\n'.join(line for line in MAPPINGS if not line.startswith(guid.lower()))
             for prefix in ('', 'other-controller-line\n'):
                 with self.subTest(guid=guid, prefix=prefix):
                     value = prefix + guid + ',My Mapping,a:b7,paddle1:b0,\n'
                     result = sourced({'SDL_GAMECONTROLLERCONFIG': value}, times=2)
                     self.assertEqual(result['SDL_GAMECONTROLLERCONFIG'], value + '\n' + addition)
 
-    def test_either_or_both_existing_defaults_are_idempotent(self):
-        for value, expected in ((STANDARD_MAPPING, STANDARD_MAPPING + '\n' + ZZZ_MAPPING),
-                                (ZZZ_MAPPING, ZZZ_MAPPING + '\n' + STANDARD_MAPPING),
-                                (STANDARD_MAPPING + '\n' + ZZZ_MAPPING,
-                                 STANDARD_MAPPING + '\n' + ZZZ_MAPPING)):
-            with self.subTest(value=value):
-                self.assertEqual(sourced({'SDL_GAMECONTROLLERCONFIG': value}, times=3)
-                                 ['SDL_GAMECONTROLLERCONFIG'], expected)
+    def test_existing_defaults_are_idempotent(self):
+        for size in range(1, len(MAPPINGS) + 1):
+            for prior in combinations(MAPPINGS, size):
+                with self.subTest(prior=prior):
+                    value = '\n'.join(prior)
+                    expected = [*prior, *(line for line in MAPPINGS if line not in prior)]
+                    self.assertEqual(sourced({'SDL_GAMECONTROLLERCONFIG': value}, times=3)
+                                     ['SDL_GAMECONTROLLERCONFIG'].splitlines(), expected)
+
+    def test_gamescope_passes_session_defaults_and_custom_mapping_to_stub(self):
+        wrapper = (ROOT / 'packaging/steam-gamescope/gamescope-launcher').read_text()
+        with tempfile.TemporaryDirectory() as folder:
+            stub = Path(folder) / 'print-mapping'
+            stub.write_text('#!/bin/sh\nprintf %s "$SDL_GAMECONTROLLERCONFIG"\n')
+            stub.chmod(0o700)
+            launcher = wrapper.replace('/usr/lib/steamos/steam-launcher', shlex.quote(str(stub)))
+            launcher = launcher.replace('/usr/share/gamesir-native-steam/session.sh', shlex.quote(str(HELPER)))
+            self.assertNotIn('/usr/lib/steamos/', launcher)
+            for prior in ('', DD2_GUID + ',My own controller,a:b1,'):
+                result = subprocess.run(['/bin/sh', '-c', launcher],
+                                        env={'PATH': '/usr/bin:/bin', 'SDL_GAMECONTROLLERCONFIG': prior},
+                                        text=True, capture_output=True, check=True, timeout=5)
+                expected = [prior, STANDARD_MAPPING, ZZZ_MAPPING] if prior else list(MAPPINGS)
+                self.assertEqual(result.stdout.splitlines(), expected)
+                self.assertFalse(result.stderr)
 
     def test_mixed_user_families_are_preserved_in_any_order(self):
         standard = '0300bEeF373500009C100000aBcD0000,User standard,a:b8,'
         zzz = '03000000373500005E10000000000000,User ZZZ,paddle1:b0,crc:1234,'
-        for value in (standard + '\n' + zzz, zzz + '\n' + standard + '\n'):
+        dd2 = '03000000373500006B10000000000000,User DD2,misc2:b0,'
+        for value in ('\n'.join((standard, zzz, dd2)), '\n'.join((dd2, zzz, standard, ''))):
             hints = {'SDL_GAMECONTROLLERCONFIG': value, 'OTHER_HINT': 'original'}
             with self.subTest(value=value):
                 self.assertEqual(sourced(hints, times=3), sourced(hints, times=0))
@@ -111,9 +135,9 @@ class SteamSessionEnvironment(unittest.TestCase):
             ('0300bEeF373500009C100000aBcD0000', ''),
         )
         for base_guid, fields in variants:
-            for guid, addition in ((base_guid, ZZZ_MAPPING),
-                                   (base_guid.replace('9c10', '5e10').replace('9C10', '5E10'),
-                                    STANDARD_MAPPING)):
+            for pid, own in zip(('9c10', '5e10', '6b10'), MAPPINGS, strict=True):
+                guid = base_guid.replace('9c10', pid).replace('9C10', pid.upper())
+                addition = '\n'.join(line for line in MAPPINGS if line != own)
                 for prefix in ('', 'other-guid,Other mapping,a:b0,\n'):
                     with self.subTest(guid=guid, fields=fields, prefix=prefix):
                         value = prefix + guid + ',User mapping,a:b7,' + fields + 'platform:Linux,\n'
@@ -133,7 +157,7 @@ class SteamSessionEnvironment(unittest.TestCase):
             '03000000373500009c100000zzzz0000',  # Invalid version hex.
             '03000000373500009c1000005301000',   # Truncated GUID.
         )
-        variants += tuple(guid.replace('9c10', '5e10') for guid in variants if '9c10' in guid)
+        variants += tuple(guid.replace('9c10', pid) for pid in ('5e10', '6b10') for guid in variants if '9c10' in guid)
         for guid in variants:
             with self.subTest(guid=guid):
                 value = guid + ',Other mapping,a:b7,platform:Linux,'
@@ -141,16 +165,17 @@ class SteamSessionEnvironment(unittest.TestCase):
                 self.assertTrue(result['SDL_GAMECONTROLLERCONFIG'].startswith(value + '\n'))
                 self.assertEqual(result['SDL_GAMECONTROLLERCONFIG'].count(GUID + ','), 1)
                 self.assertEqual(result['SDL_GAMECONTROLLERCONFIG'].count(ZZZ_GUID + ','), 1)
+                self.assertEqual(result['SDL_GAMECONTROLLERCONFIG'].count(DD2_GUID + ','), 1)
 
     def test_only_a_mapping_line_prefix_counts_as_existing_target(self):
-        for guid in (GUID, ZZZ_GUID, '03000000373500009c10000000000000',
-                     '03000000373500005e10000000000000'):
+        for guid in (GUID, ZZZ_GUID, DD2_GUID, '03000000373500009c10000000000000',
+                     '03000000373500005e10000000000000', '03000000373500006b10000000000000'):
             with self.subTest(guid=guid):
                 value = 'other-guid,Name contains ' + guid + ',a:b0,'
                 result = sourced({'SDL_GAMECONTROLLERCONFIG': value})
                 self.assertEqual(result['SDL_GAMECONTROLLERCONFIG'].splitlines()[0], value)
                 self.assertEqual(result['SDL_GAMECONTROLLERCONFIG'].splitlines(),
-                                 [value, STANDARD_MAPPING, ZZZ_MAPPING])
+                                 [value, *MAPPINGS])
 
     def test_nonempty_file_hint_prevents_all_changes(self):
         for prior in (None, '', 'other-guid,Existing mapping,a:b1,'):
@@ -190,6 +215,7 @@ class SteamSessionEnvironment(unittest.TestCase):
             self.assertTrue(result['SDL_GAMECONTROLLERCONFIG'].startswith(payload + '\n'))
             self.assertEqual(result['SDL_GAMECONTROLLERCONFIG'].count(GUID + ','), 1)
             self.assertEqual(result['SDL_GAMECONTROLLERCONFIG'].count(ZZZ_GUID + ','), 1)
+            self.assertEqual(result['SDL_GAMECONTROLLERCONFIG'].count(DD2_GUID + ','), 1)
 
 
 if __name__ == '__main__':

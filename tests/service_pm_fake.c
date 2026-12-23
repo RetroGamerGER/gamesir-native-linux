@@ -74,7 +74,7 @@ int main(int argc, char **argv)
 	assert(!check_boot_owner(123, g->identity.port, g->identity.instance, "INFO"));
 	if (argc == 4) {
 		disconnect_fake(g);
-		ret = info(123);
+		ret = info(123, false);
 		if (pid == 0x100a) {
 			gsn_release(NULL, control);
 			new_g = NULL;
@@ -82,7 +82,7 @@ int main(int argc, char **argv)
 		cleanup();
 		return ret;
 	}
-	ret = info(123);
+	ret = info(123, false);
 	gsn_release(NULL, control);
 	puts("--- resume ---");
 	control->private_data = &g->misc;
@@ -90,7 +90,7 @@ int main(int argc, char **argv)
 	assert(!service_command(123, true, g->identity.port, g->identity.instance));
 	assert(g->rt.session_active);
 	puts("--- active ---");
-	assert(!info(123));
+	assert(!info(123, false));
 	if (pid == 0x100a)
 		gsn_release(NULL, control);
 	cleanup();

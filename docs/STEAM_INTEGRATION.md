@@ -2,12 +2,17 @@
 
 # Dauerhafte optionale Steam-Integration
 
-Stand: 14. Oktober 2026. Neuer Paketstand **`gamesir-native-steam 0.1.0.alpha2-1`**
-für `109c` und zusätzlich `105e`, ausschließlich offline vorbereitet. Auf Garuda
-ist weiterhin `0.1.0.alpha1-1` installiert. Dessen realer Logout/Login mit
-normalem KDE-Menüstart und Paddle-Funktion ist für `109c` bestanden.
-Der native Treiber bleibt unverändert. Das installierte Dokument enthält den vorbereiteten Buildstand;
-der nachfolgende Installationsnachweis wird im Repository fortgeschrieben.
+**`gamesir-native-steam 0.1.0.alpha3-1`** ergänzt den Funkempfänger der
+Dragon’s Dogma 2 Edition (`3537:106b`). Bestehende Belegungen für `109c` und
+`105e` bleiben unverändert. Plasma, der explizite Steam-Starter und der
+optionale Gamescope-Starter verwenden denselben Helfer. Melde dich nach
+dem Paketwechsel vollständig ab und wieder an, damit die Sitzung die neuen
+Einträge erhält. Eigene Belegungen pro Gerätekennung haben Vorrang.
+
+Die Angaben zum Sondermodell stammen aus dem
+[Gerätebericht in Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2).
+Die SDL-Tests verwenden nachgebildete Eingaben. Wir haben die Sonderedition
+weder im Steam-Editor noch in einem Spiel am Gerät geprüft.
 
 ## Ziel und belegte Grundlage
 
@@ -72,13 +77,18 @@ dafür noch keine reale Abnahme.
 
 ## Zuordnung, Vorrang und Grenzen
 
-Beide Einträge verwenden den Namen `GameSir G7 Pro` und die tatsächliche PID;
-keine vorgetäuschte Xbox-Elite-Identität:
+Die drei Einträge verwenden den Namen `GameSir G7 Pro` und die jeweilige Produktkennung.
 
 | PID | SDL-GUID | Nachweis |
 |---|---|---|
 | `109c` | `03004535373500009c10000053010000` | reales SDL-/Steam-Mapping, unverändert übernommen |
 | `105e` | `03004535373500005e10000007060000` | aus gespeicherten nativen Gerätemerkmalen abgeleitet und gerätefrei mit installiertem SDL geprüft; kein beobachteter Steam-GUID |
+| `106b` | `03004535373500006b10000053010000` | aus USB-Version `0153` und nativem Gerätenamen abgeleitet, kein beobachteter Steam-GUID |
+
+Für `106b` meldet der Nutzer die unten genannten vier Paddle-Codes. Zusätzlich
+meldet M den Code 708 (`b15`, `misc2` in SDL3) und Share den Code 167
+(`b16`, `misc1`). SDL2 bietet für M nur den rohen Joystick-Button.
+Eine passende Anwendung muss die jeweiligen Felder unterstützen.
 
 Für `105e` stammen Name, VID/PID, Version `0607` und 17 registrierte Codes
 vom realen Alpha3-Test. Die bestehende SDL-Fixture spielt diese Merkmale in
@@ -99,8 +109,8 @@ verwendet zunächst dieselben Code-/Paddlefelder, seine Beschriftung bleibt zu p
 
 Andere Mappingzeilen bleiben bytegenau erhalten. Ein vorhandener Eintrag für
 dieselbe native Gerätefamilie hat Vorrang, auch bei Null-/anderer Namens-CRC
-oder abweichender Version; der Helfer ergänzt für diese PID nichts. Die andere
-PID wird unabhängig ergänzt, sofern dafür kein eigener Eintrag vorliegt. Ein nichtleerer
+oder abweichender Version; der Helfer ergänzt für diese PID nichts. Alle weiteren
+PIDs werden unabhängig ergänzt, sofern eigene Einträge fehlen. Ein nichtleerer
 `SDL_GAMECONTROLLERCONFIG_FILE` verhindert die Ergänzung ebenfalls. Der Helfer
 liest solche Dateien nicht, führt keine Mappingdaten als Shellcode aus und
 öffnet keine Geräte. Konflikte müssen vor Aktivierung gemeldet werden; kein
@@ -146,7 +156,7 @@ und nachfolgenden Steam-Tests anschließend erneut erfolgreich. Logs lokal
 unter `build/steam-integration-regression*.log`. Kein Kernel-/Managercode
 geändert. Paketinhalt: fünf eigene Nutzdateien, keine `.INSTALL`-Scriptlets.
 
-## ZZZ-Ergänzung und Rückkehr zum CachyOS test host
+## Früherer Stand mit alpha2 · ZZZ-Ergänzung
 
 [tester] hat die optionale Ergänzung für `105e` beauftragt und möchte den ZZZ
 anschließend aufbewahren. Der weitere CachyOS test host-Test verwendet den normalen

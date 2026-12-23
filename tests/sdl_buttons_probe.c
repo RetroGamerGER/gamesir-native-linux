@@ -92,7 +92,8 @@ int main(void)
     if (!scenario) return 2;
     int alpha = strstr(scenario, "alpha17") != NULL, mapped = mapping != NULL;
     int xpad = strstr(scenario, "xpad11") != NULL;
-    if (xpad && (!mapping || !getenv("SDL_GAMECONTROLLERCONFIG") ||
+    int hint = strstr(scenario, "native-hint") != NULL;
+    if (hint && (!mapping || !getenv("SDL_GAMECONTROLLERCONFIG") ||
                  strcmp(mapping, getenv("SDL_GAMECONTROLLERCONFIG")))) return 2;
     int misc2 = mapping && strstr(mapping,",misc2:") != NULL;
     int count_expected = xpad ? 11 : alpha ? 17 : 15, ok = 1;
@@ -105,7 +106,7 @@ int main(void)
     SDL_Joystick *j = SDL_NumJoysticks() == 1 ? SDL_JoystickOpen(0) : NULL;
     char guid[33]; if (!j) return 2;
     SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(j), guid, sizeof(guid));
-    if (mapped && !xpad && SDL_GameControllerAddMapping(mapping) < 0) return 2;
+    if (mapped && !hint && SDL_GameControllerAddMapping(mapping) < 0) return 2;
     PAD *pad = SDL_GameControllerOpen(0);
     SDL_version version; SDL_GetVersion(&version);
     printf("SDL2=%d.%d.%d revision=%s\n", version.major,version.minor,version.patch,SDL_GetRevision());
@@ -115,17 +116,18 @@ int main(void)
     SDL_Joystick *j = count == 1 ? SDL_OpenJoystick(ids[0]) : NULL;
     char guid[33]; if (!j) return 2;
     SDL_GUIDToString(SDL_GetJoystickGUID(j), guid, sizeof(guid));
-    if (mapped && !xpad && SDL_AddGamepadMapping(mapping) < 0) return 2;
+    if (mapped && !hint && SDL_AddGamepadMapping(mapping) < 0) return 2;
     PAD *pad = SDL_OpenGamepad(ids[0]); SDL_free(ids);
     printf("SDL3=%d revision=%s\n", SDL_GetVersion(),SDL_GetRevision());
 #endif
     if (!pad) { fprintf(stderr,"Open failed: %s\n",SDL_GetError()); return 2; }
     printf("guid=%s raw_buttons=%d scenario=%s\n",guid,JCOUNT(j),scenario);
+    int dd2 = getenv("GS_VARIANT") && !strcmp(getenv("GS_VARIANT"), "106b");
     int zzz = getenv("GS_VARIANT") && !strcmp(getenv("GS_VARIANT"), "105e");
     printf("synthetic_identity=%04x:%04x version=%04x hardware_guid_observed=0\n",
            JVENDOR(j), JPRODUCT(j), JVERSION(j));
-    ok &= JVENDOR(j) == 0x3537 && JPRODUCT(j) == (zzz ? 0x105e : 0x109c) &&
-          JVERSION(j) == (zzz ? 0x0607 : 1);
+    ok &= JVENDOR(j) == 0x3537 && JPRODUCT(j) == (zzz ? 0x105e : dd2 ? 0x106b : 0x109c) &&
+          JVERSION(j) == (zzz ? 0x0607 : dd2 ? 0x0153 : 1);
     ok &= JCOUNT(j) == count_expected;
     if (xpad) {
         /* Same USB identity/version, different evdev name CRC and capabilities.
@@ -137,8 +139,8 @@ int main(void)
 #endif
         int applied = !selected || strstr(selected, "GameSir G7 Pro") || strstr(selected, "paddle");
         printf("selected_mapping=%s\n", selected ? selected : "(none)");
-        ok &= !applied && strcmp(guid, "03004535373500005e10000007060000");
-        printf("mapping_scope_negative=xpad105e native_hint_applied=%d steam_ui_verified=0 result=%s\n",applied,ok?"PASS":"FAIL");
+        ok &= !applied && mapping && strncmp(guid, mapping, 32);
+        printf("mapping_scope_negative=xpad%04x native_hint_applied=%d steam_ui_verified=0 result=%s\n",JPRODUCT(j),applied,ok?"PASS":"FAIL");
         SDL_free(selected);
         void (*stats)(void) = dlsym(RTLD_DEFAULT,"gs_fixture_stats"); if (stats) stats(); else ok=0;
 #ifdef TEST_SDL2

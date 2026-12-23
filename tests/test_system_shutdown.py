@@ -17,15 +17,25 @@ JOBS = (b' 17 gamesir-native.service stop running\n'
 
 
 class SystemTransaction(unittest.TestCase):
-    def detect(self, state=b'stopping\n', jobs=JOBS):
+    def detect(self, state=b'stopping\n', jobs=JOBS, *, service_only=False):
         answers = [v if isinstance(v, Exception) else Mock(stdout=v) for v in (state, jobs)]
         with patch.object(s.subprocess, 'run', side_effect=answers) as run:
-            result = s.system_shutdown_target()
+            result = s.system_shutdown_target(service_only=service_only)
         for call in run.call_args_list:
             self.assertEqual(call.args[0][:2], ['/usr/bin/systemctl', '--system'])
             self.assertTrue(call.kwargs['check'])
             self.assertEqual(call.kwargs['timeout'], 1)
         return result
+
+    def test_explicit_service_job_is_not_a_system_shutdown(self):
+        for action in ('stop', 'restart'):
+            job = f'17 gamesir-native.service {action} running\n'.encode()
+            self.assertEqual(self.detect(b'running\n', job, service_only=True), action)
+            self.assertEqual(self.detect(b'degraded\n', job, service_only=True), action)
+            self.assertIsNone(self.detect(b'running\n', job))
+            self.assertIsNone(self.detect(b'stopping\n', job, service_only=True))
+        for bad in (b'', JOBS, job + job, job.replace(b'running', b'waiting'), job.replace(b'restart', b'start')):
+            self.assertIsNone(self.detect(b'running\n', bad, service_only=True))
 
     def test_only_hardware_shutdown_and_reboot(self):
         for target in ('poweroff', 'reboot'):
@@ -53,15 +63,15 @@ class Shutdown(unittest.TestCase):
         self.query = target.start()
         self.addCleanup(target.stop)
 
-    def boot(self, via_stock=False, standby=False, count=1):
-        self.h = fixture.Fake([device(port=f'2-{i+1}', pid='100a' if via_stock else '109c')
+    def boot(self, via_stock=False, standby=False, count=1, pid='109c'):
+        self.h = fixture.Fake([device(port=f'2-{i+1}', pid='100a' if via_stock else pid)
                                for i in range(count)])
         self.m = s.Manager(self.h, lambda: self.h.now)
         self.m.tick()
         if via_stock:
             self.m.tick()
         for port, old in self.h.devices.items():
-            current = device(port, '109c', 2, 'gs_native') if via_stock else old
+            current = device(port, pid, 2, 'gs_native') if via_stock else old
             self.h.devices[port] = current
             proof = waiting(current) if standby else fixture.proof(current)
             self.h.attest[port] = (0, proof)
@@ -74,7 +84,7 @@ class Shutdown(unittest.TestCase):
 
     def receipt(self, port='2-1'):
         pt, it = self.m.entries[port].kernel_tokens
-        return f'shutdown-quiesced pid=109c port_token={pt} instance_token={it}\n'
+        return f'shutdown-quiesced pid={self.m.entries[port].device.pid} port_token={pt} instance_token={it}\n'
 
     def stop(self, sig=signal.SIGTERM):
         self.m.begin_stop(sig)
@@ -249,6 +259,122 @@ class Shutdown(unittest.TestCase):
         self.h.complete('shutdown-end', output=self.receipt())
         self.assertIsNone(self.result(.1))
         self.assertEqual(self.result(1.1), 0)
+
+    def service_stop(self, action='stop', receipt=None):
+        self.query.side_effect = lambda *, service_only=False: action if service_only else None
+        self.stop()
+        self.h.complete('shutdown-end', output=self.receipt() if receipt is None else receipt)
+        self.assertIsNone(self.result(.1))
+
+    def test_106b_system_shutdown_direct_and_stock_transition(self):
+        for target in ('poweroff.target', 'reboot.target'):
+            self.query.return_value = target
+            for via_stock in (True, False):
+                for standby in (True, False):
+                    self.boot(via_stock, standby, pid='106b')
+                    self.complete()
+                    self.assertEqual(self.result(1.1), 0)
+                    self.assertFalse(self.m.returned())
+                    self.assertEqual(self.h.calls, [('shutdown-end', '2-1')])
+                    self.assertIn('2-1', self.h.saved['leases'])
+                    self.h.boot_id = 'next-boot'
+                    self.h.devices['2-1'] = device('2-1', '106b', 4, None)
+                    manager = s.Manager(self.h, lambda: self.h.now)
+                    manager.tick()
+                    self.assertEqual(self.h.calls[-1], ('bootstrap', '2-1'))
+
+    def test_106b_manual_stop_then_restart_reclaims_only_verified_free_receiver(self):
+        for action in ('stop', 'restart'):
+            for standby in (True, False):
+                for via_stock in (True, False):
+                    self.boot(via_stock, standby, pid='106b')
+                    self.service_stop(action)
+                    self.assertEqual(self.result(1.1), 0)
+                    self.assertFalse(self.m.returned())
+                    self.assertFalse(self.m.upgrade_ready())
+                    self.assertEqual(self.h.calls, [('shutdown-end', '2-1'), ('release_upgrade_106b', '2-1')])
+                    self.assertEqual(self.h.saved['leases']['2-1']['phase'], 'restart_detached')
+                    self.assertIsNone(self.h.devices['2-1'].driver)
+                    manager = s.Manager(self.h, lambda: self.h.now)
+                    manager.tick()
+                    self.assertEqual(len(self.h.calls), 2)
+                    manager.tick()
+                    self.assertEqual(self.h.calls[-2:], [('claim', '2-1'), ('bootstrap', '2-1')])
+                    self.h.attest['2-1'] = (0, fixture.proof(self.h.devices['2-1']))
+                    self.h.complete('bootstrap', output=self.h.attest['2-1'][1])
+                    manager.tick()
+                    manager.tick()
+                    self.assertEqual(manager.entries['2-1'].phase, 'active')
+                    self.assertEqual(len(manager.budgets['2-1']), 2)
+
+    def test_106b_detach_does_not_authorize_replacement_or_foreign_binding(self):
+        for change in (dict(driver='gs_native'), dict(driver='xpad'), dict(token='other'),
+                       dict(pid='109c'), dict(parent='new-hub')):
+            self.boot(pid='106b')
+            self.service_stop()
+            self.assertEqual(self.result(1.1), 0)
+            self.h.devices['2-1'] = replace(self.h.devices['2-1'], **change)
+            manager = s.Manager(self.h, lambda: self.h.now)
+            manager.tick()
+            manager.tick()
+            self.assertEqual(manager.entries['2-1'].phase, 'blocked')
+            self.assertEqual(len(self.h.calls), 2)
+            with self.assertRaises(s.Unsafe):
+                manager.command('resume')
+
+    def test_106b_stop_never_retries_uncertain_detach(self):
+        for mode in ('receipt', 'owner', 'job', 'write', 'race'):
+            self.boot(pid='106b')
+            self.service_stop(receipt=self.receipt().replace('106b', '109c') if mode == 'receipt' else None)
+            old = self.h.detach_quiesced
+            def race(d, tokens):
+                old(d, tokens)
+                self.h.devices[d.port] = replace(d, driver=None, token='other')
+            detach = self.h.detach_quiesced = Mock(side_effect={'write': OSError('lost'), 'race': race}.get(mode, old))
+            if mode == 'owner':
+                self.h.block.add('2-1')
+            if mode == 'job':
+                self.query.side_effect = None
+                self.query.return_value = None
+            self.assertIsNone(self.result(1.1))
+            self.assertEqual(self.result(76), 1)
+            self.assertEqual(detach.call_count, int(mode in ('write', 'race')))
+            self.assertIn('2-1', self.h.saved['leases'])
+            self.assertEqual(self.entry.phase, 'blocked')
+
+    def test_106b_service_stop_prefers_observed_stock_return(self):
+        self.boot(pid='106b')
+        self.service_stop()
+        self.h.devices['2-1'] = device('2-1', '100a', 3)
+        self.assertIsNone(self.result(.5))
+        self.assertEqual(self.result(1.1), 0)
+        self.assertTrue(self.m.returned())
+        self.assertEqual(self.h.calls, [('shutdown-end', '2-1')])
+
+    def test_106b_pause_remove_and_unverified_sigterm_require_real_stock(self):
+        for pause in (True, False):
+            self.boot(pid='106b')
+            self.query.return_value = None
+            if pause:
+                self.m.command('release')
+            self.stop()
+            self.h.complete('end')
+            self.assertIsNone(self.result(.1))
+            self.assertEqual(self.result(76), 1)
+            self.assertIn('still 106b', self.entry.error)
+            self.assertFalse(self.m.returned())
+            self.assertEqual(self.h.calls, [('end', '2-1')])
+
+    def test_106b_host_pins_product_for_shutdown(self):
+        host = s.Host('/offline/client', '/unused')
+        d = device(pid='106b', driver='gs_native')
+        with (patch.object(host, 'guard'), patch.object(subprocess, 'Popen') as popen,
+              patch.object(s.os, 'set_blocking')):
+            host.start('shutdown-end', d, [12, 34])
+            self.assertEqual(popen.call_args.args[0][-6:], [
+                '--expect-port', '12', '--expect-instance', '34', '--expect-pid', '106b'])
+            with self.assertRaises(s.Unsafe):
+                host.haptics(d, [(0, 40, 100, False)])
 
     def test_host_passes_both_exact_tokens_without_shell(self):
         host = s.Host('/offline/client', '/unused')

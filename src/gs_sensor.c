@@ -6,7 +6,8 @@
 
 int gs_gyro_profile_enabled(gs_u16 pid, int enabled, int experimental_105e)
 {
-	return enabled && (pid == 0x109c || (pid == 0x105e && experimental_105e));
+	return enabled && (pid == 0x109c || pid == 0x106b ||
+			   (pid == 0x105e && experimental_105e));
 }
 
 int gs_gyro_convert_observed(gs_u16 pid, int enabled, int experimental_105e,

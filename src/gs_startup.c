@@ -82,8 +82,7 @@ static int boot_current(struct gs_startup *s, const struct gs_boot_device *d)
 
 int gs_boot_supported(const struct gs_boot_device *d)
 {
-	return boot_descriptor(d, 0x100a) || boot_descriptor(d, 0x109c) ||
-		boot_descriptor(d, 0x105e);
+	return d && (d->pid == 0x100a || gs_pid_native(d->pid)) && boot_descriptor(d, d->pid);
 }
 
 int gs_boot_begin(struct gs_startup *s, const struct gs_boot_device *d,
@@ -260,7 +259,8 @@ int gs_boot_arrived(struct gs_startup *s, const struct gs_boot_device *d, gs_u64
 		return boot_fail(s, -EINVAL);
 	if (d->port != s->device.port)
 		return 0;
-	if (s->state != GS_BOOT_WAIT_ADD || !boot_descriptor(d, 0x109c) ||
+	if (s->state != GS_BOOT_WAIT_ADD || !gs_pid_transition_target(d->pid) ||
+	    !boot_descriptor(d, d->pid) ||
 	    d->instance == s->old_instance || d->enumerated_us > now ||
 	    d->enumerated_us < s->removed_us)
 		return boot_fail(s, -ENODEV);
