@@ -17,7 +17,7 @@ import subprocess
 import time
 
 from artifacts import BackendError
-from desktop_plan import HISTORY
+from desktop_plan import HISTORY, LOCAL_27
 from desktop_tmr import INTEGRATIONS
 from package_host import ENV, MODINFO, checked_executable, command, protected, read
 
@@ -108,7 +108,7 @@ def _loaded():
 
 def _matches(loaded, base, source, version):
     # Older packages use the same DKMS version but predate acquire_106b.
-    required = LEGACY_PIDS if version in HISTORY else PIDS
+    required = LEGACY_PIDS if version in HISTORY and version != LOCAL_27 else PIDS
     return (bool(source) and loaded == (base, source) and
             all((DRIVER / ('acquire_' + pid)).is_file() for pid in required))
 

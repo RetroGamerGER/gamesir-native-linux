@@ -27,7 +27,7 @@ class DesktopHelper(unittest.TestCase):
         self.helper.chmod(0o755)
         self.vendor.write_text(tmr.OPTION + '\n')
         self.current = {tmr.TMR: tmr.VERSIONS[tmr.TMR]}
-        self.previous = {tmr.TMR: '0.1.0.alpha1-2'}
+        self.previous = {tmr.TMR: '0.1.0.alpha1-4'}
 
     def fixture(self):
         def trusted(path):
@@ -38,6 +38,12 @@ class DesktopHelper(unittest.TestCase):
             return path
         return patch.multiple(tmr, protected=trusted, CONFIG=self.vendor, OVERRIDES=(self.etc,),
                               HELPER_FILES={str(self.helper): hashlib.sha256(b'local').hexdigest()})
+
+    def test_older_helpers_need_replacement_before_family_calibration(self):
+        self.etc.write_text(tmr.OPTION + '\n')
+        with self.fixture():
+            for old in ('0.1.0.alpha1-2', '0.1.0.alpha1-3'):
+                self.assertFalse(tmr.helper_installed({tmr.TMR: old}))
 
     def test_pins_match_exact_calibration_protocol(self):
         self.assertEqual(set(tmr.HELPER_FILES), set(FILES))

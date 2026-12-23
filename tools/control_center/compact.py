@@ -5,7 +5,7 @@ import threading
 from PySide6.QtCore import QObject, Property, QRunnable, QThreadPool, QTimer, Signal, Slot
 
 from desktop_ui import token
-from desktop_inputs import OUTPUT_PIDS
+from desktop_inputs import NATIVE_PIDS
 from desktop_plan import TARGET
 from compact_catalog import APP_VERSION
 from desktop_steam import open_library
@@ -136,7 +136,7 @@ class CompactModel(QObject):
         # A mixed group still allows selecting an eligible controller. The
         # maintenance helper independently enforces the exact target and PID.
         eligible = (sample.get('selection_available') is True if sample['error'] == 'multiple'
-                    else sample.get('pid') in OUTPUT_PIDS
+                    else sample.get('pid') in NATIVE_PIDS
                     and (sample['connected'] or sample['error'] == 'permission'))
         return bool(self.panel() and not self.setup.job and not self.live.inUse
                     and self.dialog in ('', 'calibrate') and not self.task
@@ -189,9 +189,7 @@ class CompactModel(QObject):
         elif sample['error'] == 'unavailable':
             hint = tr('Eingaben nicht lesbar. Empfänger erneut anschließen.', 'Cannot read inputs. Reconnect receiver.')
         if dd2:
-            notice = tr('Dragon’s Dogma 2 Edition · Kalibrierung und Vibrationstest sind noch deaktiviert.',
-                        'Dragon’s Dogma 2 Edition · Calibration and vibration tests are disabled for now.')
-            hint = (hint + ' ' + notice).strip()
+            hint = (hint + ' ' + self.texts['dd2_notice']).strip()
         steam = bool(data.get('steam'))
         gamescope = bool(data.get('gamescope'))
         actions = data.get('actions', ())
@@ -199,7 +197,7 @@ class CompactModel(QObject):
                     distro={'garuda': 'Garuda', 'cachyos': 'CachyOS'}.get(data.get('distribution'), ''),
                     busy=bool(self.setup.job or self.live.session_active or self.task), blocked=self.live.blocked,
                     status=status, hint=hint, canCalibrate=self.allow_calibration(),
-                    canVibrate=bool(connected and sample.get('pid') in OUTPUT_PIDS
+                    canVibrate=bool(connected and sample.get('pid') in NATIVE_PIDS
                                     and self.vibrate and state not in ('repair', 'newer', 'paused')),
                     canSteam=('steam_off' if steam else 'steam_on') in actions and not self.live.blocked,
                     canGamescope=('gamescope_off' if gamescope else 'gamescope_on') in actions and not self.live.blocked,

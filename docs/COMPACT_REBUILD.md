@@ -1,4 +1,4 @@
-# Rebuilding Control Center alpha20 (local test build)
+# Rebuilding Control Center alpha21 (local test build)
 
 Use a disposable, unprivileged x86-64 build environment with an Arch toolchain.
 The commands below assume Bash and new output directories. Do not start the app
@@ -17,9 +17,9 @@ cd "$W/src"
 sha256sum --strict --quiet -c SHA256SUMS
 ```
 
-`project/driver-27` contains the 203 exact source inputs in a source archive
+`project/driver-28` contains the 204 exact source inputs in a source archive
 and its base recipe. They come from commit
-`dcdfc4ccb016a8d2f08bc87e227df2c93bf57213` and include that revision's
+`a22c7a23c18c7d282cdb370d2dbb57826f76882e` and include that revision's
 documentation. Preserve these files when rebuilding the accepted package.
 The driver builder checks their digests, selects the
 generic startup objects and applies the same compiler options as the original.
@@ -29,18 +29,18 @@ digest. The separate `project/companions/README.md` describes all three
 companion builds and the unchanged PRE-ALPHA.3 Gamescope package.
 
 ```sh
-python3 -B scripts/desktop_driver.py --sources "$KIT/project/driver-27" --glibc "$GLIBC" --dest "$W/packages"
+python3 -B scripts/desktop_driver.py --sources "$KIT/project/driver-28" --glibc "$GLIBC" --dest "$W/packages"
 python3 -B scripts/desktop_companion.py --dest "$W/helper"
 cp "$W/helper/tmr.pkg.tar.gz" "$W/packages/"
 python3 -I -B "$KIT/project/companions/rebuild-steam.py" --project "$W/src" --dest "$W/packages"
 cp "$RELEASE3/gamesir-native-steam-gamescope-0.1.0.alpha1-1-any.pkg.tar.zst" "$W/packages/gamescope.pkg.tar.zst"
-python3 -B scripts/package_control_center.py stage --desktop-driver "$W/packages/gamesir-native-dkms-0.1.0.alpha3-27-x86_64.pkg.tar.gz" --dest "$W/overlay"
+python3 -B scripts/package_control_center.py stage --desktop-driver "$W/packages/gamesir-native-dkms-0.1.0.alpha3-28-x86_64.pkg.tar.gz" --dest "$W/overlay"
 ```
 
 Use the unchanged Gamescope binary for this build. Rebuilt Gamescope
 package metadata may differ even if every installed file matches. A changed
-digest requires a separate review. The calibration helper uses epoch
-1797752400 independently of the driver and Steam epoch 1798018200.
+digest requires a separate review. The driver and calibration helper use epoch
+1798019800. The Steam package retains epoch 1798018200.
 
 ## Runtime and image
 
@@ -55,7 +55,7 @@ builds and license information.
 ```sh
 (cd "$W" && "$IMAGE2" --appimage-extract >/dev/null)
 python3 -B scripts/prepare_control_center_distribution.py --previous "$W/squashfs-root" --sources "$KIT2" --lock "$KIT2/DISTRIBUTION_LOCK.json" --current "$W/overlay/GameSir-Control-Center.AppDir" --desktop-sources "$KIT/project" --dest "$W/release"
-python3 -B scripts/package_control_center.py image --appdir "$W/release/GameSir-Control-Center.AppDir" --runtime-container "$IMAGE2" --container-sha256 dba3419349b4a7efb6ed3969f062a8d7ba97c13ec47a78bfe06f17ea4f0a9214 --mksquashfs "$SQUASH" --epoch 1798018800 --dest "$W/image"
+python3 -B scripts/package_control_center.py image --appdir "$W/release/GameSir-Control-Center.AppDir" --runtime-container "$IMAGE2" --container-sha256 dba3419349b4a7efb6ed3969f062a8d7ba97c13ec47a78bfe06f17ea4f0a9214 --mksquashfs "$SQUASH" --epoch 1798020400 --dest "$W/image"
 "$W/image/"*.AppImage --appimage-extract-and-run --bundle-desktop-self-test
 ```
 

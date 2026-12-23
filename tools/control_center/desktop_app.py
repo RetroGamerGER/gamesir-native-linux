@@ -51,7 +51,7 @@ def smoke(base):
     from PySide6.QtCore import QCoreApplication, QEvent, QObject
     from PySide6.QtGui import QGuiApplication
     from compact import CompactModel, EMPTY
-    from desktop_plan import TARGET, PREDECESSORS, PUBLIC_26, CORE, PLATFORMS, plan, require_action
+    from desktop_plan import TARGET, PREDECESSORS, CORE, PLATFORMS, plan, require_action
     from desktop_tmr import TMR, VERSIONS, HELPER_FILES
     from desktop_ui import create_desktop
     from stick_calibration import Calibration
@@ -70,9 +70,10 @@ def smoke(base):
         raise RuntimeError('Invalid packaged calibration pins')
 
     class Synthetic:
-        def __init__(self, distro, previous=None):
+        def __init__(self, distro, previous, pid):
             self.calls = []
-            self.pid = '109c'
+            self.pulses = []
+            self.pid = pid
             initial = {CORE: previous, TMR: VERSIONS[TMR]} if previous else {}
             self.host = dict(distribution=distro, kernel='7.3.9-2-' + distro, inventory=initial, restricted=False)
 
@@ -94,6 +95,10 @@ def smoke(base):
         def sample(self):
             return dict(EMPTY, connected=True, pid=self.pid, lx=-.25, ly=.37, battery=82, error='', buttons=['L4'])
 
+        def vibrate(self, sample, channel):
+            self.pulses.append((sample['pid'], channel))
+            return 'ok'
+
         def close(self):
             pass
 
@@ -104,8 +109,10 @@ def smoke(base):
         def call(self, operation, **fields):
             calls.append(operation)
             if operation == 'list':
-                return {'targets': [{'pid': 0x109c, 'port': '1-1'}]}
+                return {'targets': [{'pid': int(controller.pid, 16), 'port': '1-1'}]}
             if operation == 'select':
+                if fields['target']['pid'] != int(controller.pid, 16):
+                    raise RuntimeError('Unexpected calibration target')
                 self.sample.update(phase='ready', running=True, canStart=True)
             elif operation == 'prepare':
                 self.sample.update(phase='measuring', canStart=False)
@@ -130,13 +137,17 @@ def smoke(base):
         raise RuntimeError('Desktop self-test timed out at ' + phase)
 
     with tempfile.TemporaryDirectory() as temp:
-        for distro, previous in ((d, p) for d in PLATFORMS for p in (None, *PREDECESSORS)):
-            controller = Synthetic(distro, previous)
+        # All three native editions share the same explicit calibration and motor actions.
+        cases = [(None, pid) for pid in desktop_inputs.NATIVE_PIDS]
+        cases.extend((previous, '109c') for previous in PREDECESSORS)
+        cases.append((PREDECESSORS[-1], '106b'))
+        for distro, (previous, pid) in ((d, case) for d in PLATFORMS for case in cases):
+            controller = Synthetic(distro, previous, pid)
             calls = []
             first = 'repair' if previous else 'install'
             engine = create_desktop(controller, Path(temp) / (distro + '.ini'), auto_install=True,
                                     compact_factory=lambda model: CompactModel(model, controller, Session,
-                                                                                vibrate=lambda *_: 'error'))
+                                                                                vibrate=controller.vibrate))
             model = engine.desktop_model
             panel = model.compact
             bridge = panel.calibration
@@ -165,12 +176,16 @@ def smoke(base):
                     raise RuntimeError('Calibration interface: ' + str(engine.qml_errors[:6]))
                 popup.close()
                 wait(lambda: not panel.reserved(), 'cleanup')
-                if previous == PUBLIC_26:
-                    controller.pid = '106b'
-                    wait(lambda: panel.view['pid'] == '106b', 'DD2 input')
-                    if (panel.view['lx'] != -.25 or panel.view['canCalibrate'] or panel.view['canVibrate']
-                            or 'Dragon’s Dogma 2' not in panel.view['hint']):
-                        raise RuntimeError('Unexpected DD2 capabilities')
+                wait(lambda: panel.view['canVibrate'], 'vibration available')
+                if pid == '106b' and 'Dragon’s Dogma 2' not in panel.view['hint']:
+                    raise RuntimeError('Missing DD2 hardware test notice')
+                panel.action('vibration')
+                panel.motor(0)
+                wait(lambda: not panel.task and panel.result == 'ok', 'simulated motor pulse')
+                if controller.pulses != [(pid, 0)]:
+                    raise RuntimeError('Unexpected motor request')
+                engine.window.findChild(QObject, 'compactDialog').close()
+                wait(lambda: not panel.reserved(), 'vibration cleanup')
                 for action in ('repair', 'remove'):
                     model.request(action)
                     if model.review != action:
@@ -185,6 +200,6 @@ def smoke(base):
                 engine.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     print(f'PASS: CachyOS and Garuda auto-install, upgrades from {PREDECESSORS} to {TARGET}, '
-          'live sticks, calibration, DD2 input restrictions, repair and removal '
+          'live sticks, calibration and vibration on 109c/105e/106b, repair and removal '
           '(synthetic), isolated payload probe, 0 system changes')
     return 0

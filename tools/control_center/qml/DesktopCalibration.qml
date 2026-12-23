@@ -138,8 +138,14 @@ Popup {
                 Layout.alignment: Qt.AlignHCenter
                 visible: wizard.choosing && count > 0
                 enabled: !wizard.v.busy
-                model: wizard.v.targets.map(row => (row.pid === 4190 ? "GameSir G7 Pro ZZZ" : "GameSir G7 Pro") + " · USB " + row.port)
+                model: wizard.v.targets.map(row => "GameSir G7 Pro"
+                    + (row.pid === 0x105e ? " ZZZ" : row.pid === 0x106b ? " DD2" : "") + " · USB " + row.port)
                 onCountChanged: if (count > 0) currentIndex = 0
+            }
+            Line {
+                objectName: "calibrationDD2Notice"
+                visible: wizard.choosing && wizard.v.targets[choices.currentIndex]?.pid === 0x106b
+                text: wizard.texts.dd2_notice
             }
             Rectangle {
                 objectName: "calibrationPlots"

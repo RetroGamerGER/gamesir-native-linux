@@ -15,7 +15,8 @@ from types import SimpleNamespace
 
 from artifacts import BackendError, CORE_GUARDS, HEX, MAX_PACKAGE
 from backend import digest
-from desktop_plan import ACTIVATION_FILES, LEGACY, PREDECESSORS, PREVIOUS, PUBLIC_25, PUBLIC_26, TARGET
+from desktop_plan import (ACTIVATION_FILES, LEGACY, LOCAL_27, PREDECESSORS, PREVIOUS,
+                          PUBLIC_25, PUBLIC_26, TARGET)
 from desktop_tmr import (GAMESCOPE, INTEGRATIONS, STEAM, TMR, VERSIONS,
                          archive_bytes, helper_installed, override_enabled)
 from package_alpm import Alpm, C, version_compare
@@ -29,12 +30,13 @@ LEGACY_MTREE = '8391aa7fdb77c711f4786fad1645ee3b88b0bd46c742d7f4ccda9f5b54a2a346
 PREVIOUS_MTREE = '0d074cbb0da2c13807b1d716d97314351ab3973b54cee8d9fec5c01253c1dd4e'
 PUBLIC_25_MTREE = '4e548505b96baa32a897f05032fb27ad771dc03f08113711b22c0616dd5b678c'
 PUBLIC_26_MTREE = 'e34a29e40c650583f78d562b0f4fc964707a76dc6c612f71d02f5e6cc9adf8fb'
-TARGET_MTREE = 'dee3b8f61ab28a0dedcbc1cea8784a43a6c10fa5355c0b3a3cc19aec4e6c584a'
+TARGET_MTREE = 'b1da8918708ce5106bdb24c179141560629295c6e3991f5bb07b9d887403df4b'
+LOCAL_27_MTREE = 'dee3b8f61ab28a0dedcbc1cea8784a43a6c10fa5355c0b3a3cc19aec4e6c584a'
 DEPENDENCIES = (*DRIVER_DEPENDENCIES, 'polkit')
 OPTIONAL = {
     GAMESCOPE: (VERSIONS[GAMESCOPE],),
-    'gamesir-native-trigger-bridge': ('0.1.0.alpha1-2',),
-    TMR: (VERSIONS[TMR], '0.1.0.alpha1-2'),
+    'gamesir-native-trigger-bridge': ('0.1.0.alpha1-2', '0.1.0.alpha2-1'),
+    TMR: (VERSIONS[TMR], '0.1.0.alpha1-2', '0.1.0.alpha1-3', '0.1.0.alpha1-4'),
     STEAM: (VERSIONS[STEAM], '0.1.0.alpha2-1', '0.1.0.alpha1-1'),
 }
 DATABASE = Path('/var/lib/pacman')
@@ -120,7 +122,7 @@ def _matches_mtree(current, expected):
 
 def _verified_previous(current=PREVIOUS):
     pins = {LEGACY: LEGACY_MTREE, PREVIOUS: PREVIOUS_MTREE,
-            PUBLIC_25: PUBLIC_25_MTREE, PUBLIC_26: PUBLIC_26_MTREE}
+            PUBLIC_25: PUBLIC_25_MTREE, PUBLIC_26: PUBLIC_26_MTREE, LOCAL_27: LOCAL_27_MTREE}
     return current in pins and _matches_mtree(current, pins[current]) and _intact(current)
 
 
@@ -514,8 +516,8 @@ def apply_packages(action, kernel, version, inventory, guards, plan, package_byt
             raise BackendError('verification_failed')
     if primary:
         after = {**inventory, **additions}
-        # Both published predecessors require an attested replacement.
-        if (reinstall and inventory.get(CORE) in (PUBLIC_25, PUBLIC_26)
+        # Every handover from a previous build requires an attested replacement.
+        if (reinstall and inventory.get(CORE) in (PUBLIC_25, PUBLIC_26, LOCAL_27)
                 and not _matches_mtree(version, TARGET_MTREE)):
             raise BackendError('verification_failed')
         if not _intact(version) or _header(kernel, after)[0] is not None or not helper_installed(after):

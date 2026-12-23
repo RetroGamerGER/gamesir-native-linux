@@ -50,8 +50,14 @@ Dialog {
                 visible: root.v.phase === "selecting"
                 enabled: !root.v.busy
                 model: (root.v.targets || []).map(function(row) {
-                    return (row.pid === 4190 ? "GameSir G7 Pro ZZZ" : "GameSir G7 Pro") + " · USB " + row.port
+                    return "GameSir G7 Pro" + (row.pid === 0x105e ? " ZZZ" : row.pid === 0x106b ? " DD2" : "")
+                        + " · USB " + row.port
                 })
+            }
+            Copy {
+                Layout.fillWidth: true
+                visible: targetChoice.visible && root.v.targets?.[targetChoice.currentIndex]?.pid === 0x106b
+                text: root.texts.dd2_notice
             }
             ActionButton {
                 objectName: "calibrationSelect"

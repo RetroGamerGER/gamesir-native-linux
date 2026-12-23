@@ -17,8 +17,8 @@ TMR = 'gamesir-native-tmr-helper'
 STEAM = 'gamesir-native-steam'
 GAMESCOPE = 'gamesir-native-steam-gamescope'
 ARCHIVES = {
-    'tmr.pkg.tar.gz': (TMR, '0.1.0.alpha1-3', 21191,
-                       '561d33c7126b5e4f660f0d4cf6cc93ed8c5eb4fcd71c67c211d817d0309a47c7'),
+    'tmr.pkg.tar.gz': (TMR, '0.1.0.alpha1-5', 21276,
+                       '79a453afa08333f8441b4a038494c8321cd859eb26d383fd01e214e8d7191c38'),
     'steam.pkg.tar.zst': (STEAM, '0.1.0.alpha3-1', 22553,
                           'eb4a71424a9dd07b233337def6af6846e7f6b83c9bf26223f0614c047ec44d64'),
     'gamescope.pkg.tar.zst': (GAMESCOPE, '0.1.0.alpha1-1', 41295,
@@ -32,7 +32,7 @@ OPTION = 'options gs_native experimental_tmr=1'
 OVERRIDES = tuple(Path(base, 'modprobe.d', CONFIG.name) for base in ('/etc', '/run', '/usr/local/lib'))
 HELPER_FILES = {
     '/usr/lib/gamesir-control-center/tmr-maintenance/calibration_controller.py':
-        'af374390fae67d7345ffee8cab0e15aae4a36882852d6846a2a39ea71ca4f732',
+        '597beb7a4b24354a33953fe4017d2b2612ba08821ae03dc7f63b32f7aaa31fec',
     '/usr/lib/gamesir-control-center/tmr-maintenance/calibration_protocol.py':
         '0f44ffa3ab10ec421977b4ced29478e6dc697888776f8cdcab3931d3bc47ca14',
     '/usr/lib/gamesir-control-center/tmr-maintenance/execute':
@@ -44,7 +44,7 @@ HELPER_FILES = {
     '/usr/lib/gamesir-control-center/tmr-maintenance/tmr_helper.py':
         'e7aa0310a75f09e8880241af78fd905c250ba82823556b209196445b55d93a77',
     '/usr/lib/gamesir-control-center/tmr-maintenance/tmr_wire.py':
-        '7c8b92658ad5e2a005475bc29ff424ee0d90db09f4045bad3e3dba57290d098f',
+        '86d14ce0542da6e92681c960d00942ec485c6d371f9d8e97ff56e5fc87f54eb1',
     '/usr/share/polkit-1/actions/io.github.RetroGamerGER.gamesir_native.control_center.tmr.policy':
         '9b9684c68e56214398147f88b6658bb3b137e8e1440d05a0668aa813e8029341',
 }
@@ -86,13 +86,12 @@ def override_enabled():
 def helper_installed(inventory):
     """Report opt-in files only. The live option is private to the manager."""
     version = inventory.get(TMR)
-    if version not in ('0.1.0.alpha1-2', VERSIONS[TMR]):
+    if version not in ('0.1.0.alpha1-4', VERSIONS[TMR]):
         return False
     try:
         override = override_enabled()
         if version == VERSIONS[TMR]:
-            # The -23 helper and compact helper differ only by this license
-            # comment. Preserve either verified installation byte-for-byte.
+            # Allow the same option with or without the license comment.
             if (read(protected(CONFIG), 1024) not in
                     (OPTION, '# SPDX-License-Identifier: GPL-2.0-only\n' + OPTION) or override is False):
                 return False

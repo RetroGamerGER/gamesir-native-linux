@@ -191,13 +191,14 @@ class InputTests(unittest.TestCase):
         self.nodes['event4'].pid = '109c'
         self.inactive('unavailable')
 
-    def test_dd2_never_enables_selection_by_itself_or_merges_multiple_streams(self):
+    def test_dd2_multiple_receivers_allow_selection_without_merging_streams(self):
         self.bind(pid='106b')
         self.bind(port='2-3', pid='106b', n=7)
         for _ in range(2):
             sample = self.reader.sample()
             self.assertEqual(sample['error'], 'multiple')
-            self.assertFalse(sample['selection_available'])
+            self.assertTrue(sample['selection_available'])
+            self.assertFalse(sample['connected'] or sample['instance'])
         self.bind(port='2-4', pid='105e', n=10)
         self.now += 1
         self.assertTrue(self.reader.sample()['selection_available'])
@@ -352,7 +353,17 @@ class InputTests(unittest.TestCase):
         return interface
 
     def test_explicit_single_channel_broker_pulses_stop_and_close(self):
-        self.broker()
+        self.assert_motor_channels('109c')
+
+    def test_zzz_motor_requests(self):
+        self.assert_motor_channels('105e')
+
+    def test_dd2_motor_requests(self):
+        self.assert_motor_channels('106b')
+
+    def assert_motor_channels(self, pid):
+        self.broker(pid)
+        self.assertEqual(self.sample['pid'], pid)
         for channel in range(4):
             self.assertEqual(vibration.pulse(self.sample, channel), 'ok')
             self.client.set_motor.assert_called_once_with(self.target['instance'], channel, 40, 350)
@@ -363,14 +374,22 @@ class InputTests(unittest.TestCase):
             self.timer.reset_mock()
             self.factory.reset_mock()
 
-    def test_dd2_and_unidentified_receivers_cannot_start_a_motor_or_ask_for_access(self):
+    def test_stock_or_unknown_receivers_cannot_start_a_motor_or_ask_for_access(self):
         self.broker('106b')
         self.assertTrue(self.sample['connected'])
-        for pid in ('106b', '100a', '', None):
+        for pid in ('100a', '1022', '0575', '106c', '106B', 0x106b, '', None):
             for motor in range(4):
                 self.assertEqual(vibration.pulse(dict(self.sample, pid=pid), motor), 'unavailable')
         self.factory.assert_not_called()
         self.process.run.assert_not_called()
+
+    def test_dd2_motor_request_cannot_follow_a_replacement_or_foreign_product(self):
+        interface = self.broker('106b')
+        self.assertEqual(vibration.pulse(dict(self.sample, pid='109c'), 0), 'changed')
+        (interface.parent / 'devnum').write_text('12')
+        self.assertEqual(vibration.pulse(self.sample, 1), 'changed')
+        self.client.set_motor.assert_not_called()
+        self.client.stop.assert_not_called()
 
     def test_pulse_requires_unprivileged_access_and_known_instance(self):
         self.broker()

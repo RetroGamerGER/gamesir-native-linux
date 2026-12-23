@@ -13,6 +13,8 @@ MODULES = ('tmr_wire.py', 'tmr_channel.py', 'tmr_helper.py', 'calibration_contro
 FILES = (HELPER, POLICY, *(BASE + '/' + name for name in MODULES))
 LIMIT = 16384
 PORT = re.compile(r'[0-9]{1,3}-[0-9]{1,3}(?:\.[0-9]{1,3}){0,6}\Z')
+# Native G7 Pro identities only. The stock XInput PID is never a TMR target.
+NATIVE_PRODUCTS = (0x109c, 0x105e, 0x106b)
 
 
 class TmrFailure(ValueError):
@@ -53,7 +55,7 @@ def uint(value):
 def target(value):
     if (type(value) is not dict or value.keys() != {'port', 'pid', 'port_token', 'instance_token'}
             or type(value['port']) is not str or not PORT.fullmatch(value['port'])
-            or type(value['pid']) is not int or value['pid'] not in (0x109c, 0x105e)
+            or type(value['pid']) is not int or value['pid'] not in NATIVE_PRODUCTS
             or not uint(value['port_token']) or not uint(value['instance_token'])):
         raise TmrFailure('invalid_target')
     return dict(value)

@@ -192,6 +192,10 @@ Item {
                     text: screen.t("Wähle einen Motor für einen kurzen Impuls mit 40 % Stärke.",
                                    "Choose a motor for a short pulse at 40% strength.")
                 }
+                LabelLine {
+                    visible: tools.tool === "vibration" && screen.v.connected && screen.v.pid === "106b"
+                    text: screen.panel.texts.dd2_notice
+                }
                 GridLayout {
                     Layout.fillWidth: true
                     visible: tools.tool === "vibration"

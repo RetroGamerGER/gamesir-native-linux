@@ -21,7 +21,7 @@ from desktop_client import DesktopController
 from desktop_ui import ERRORS, create_desktop
 
 
-VERSION = '0.1.0.alpha3-27'
+VERSION = '0.1.0.alpha3-28'
 CORE = 'gamesir-native-dkms'
 REMOVALS = ['gamesir-native-trigger-bridge', 'gamesir-native-steam-gamescope',
             'gamesir-native-steam', 'gamesir-native-tmr-helper', CORE]
@@ -285,7 +285,7 @@ class Desktop(unittest.TestCase):
         self.assertFalse(self.controller.writes)
 
     def test_newer_install_is_untouched_even_when_offered_an_action(self):
-        self.open(fixture('newer', installed='0.1.0.alpha3-28', error='unsupported_version'))
+        self.open(fixture('newer', installed='0.1.0.alpha3-29', error='unsupported_version'))
         self.assertIn('bleibt erhalten', self.model.view['body'])
         for action in ('install', 'repair', 'remove', 'resume', 'unexpected'):
             self.model.request(action)

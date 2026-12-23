@@ -123,7 +123,7 @@ class CompactMetadata(unittest.TestCase):
 
     def test_reject_mixed_releases_or_unreviewed_urls(self):
         for row, key, value in (('driver', 'sha256', '3' * 64), ('driver', 'version', '0.1.0.alpha3-24'),
-                                ('app', 'version', '0.1.0.alpha21'), ('app', 'filename', '../app'),
+                                ('app', 'version', '0.1.0.alpha22'), ('app', 'filename', '../app'),
                                 ('sources', 'filename', 'https://example.invalid/sources'),
                                 ('driver', 'size', 1), ('sources', 'size', True),
                                 ('app', 'sha256', '0' * 63), ('app', 'url', 'https://example.invalid')):
@@ -153,7 +153,7 @@ class CompactMetadata(unittest.TestCase):
     def test_future_app_only_update_and_invalid_downgrade(self):
         item = copy.deepcopy(self.item)
         item.update(revision=8, tag='v0.1.0-pre-alpha.9')
-        item['app']['version'] = '0.1.0.alpha21'
+        item['app']['version'] = '0.1.0.alpha22'
         names = feed.filenames(item['app']['version'], REVIEW.version)
         for name in ('app', 'sources'):
             item[name].update(filename=names[name], sha256='5' * 64)
@@ -162,7 +162,7 @@ class CompactMetadata(unittest.TestCase):
             feed.validate(encode(dict(self.item, revision=9)), now=NOW, previous=item)
 
     def test_new_client_accepts_its_old_cache_only_as_history(self):
-        with patch.object(feed, 'APP_VERSION', '0.1.0.alpha21'), patch.object(feed, 'TAG', 'v0.1.0-pre-alpha.9'):
+        with patch.object(feed, 'APP_VERSION', '0.1.0.alpha22'), patch.object(feed, 'TAG', 'v0.1.0-pre-alpha.9'):
             self.assertEqual(feed.validate(self.payload, now=NOW + 4000, historical=True), self.item)
             with self.assertRaisesRegex(BackendError, 'rollback'):
                 feed.validate(self.payload, now=NOW)

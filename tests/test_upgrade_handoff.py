@@ -237,7 +237,7 @@ class Handoff(unittest.TestCase):
         old = self.host.scan()[PORT]
         self.assertEqual(old.pid, self.native)
         inode = self.interface.stat().st_ino
-        previous_version = desktop.VERSION if self.native == '106b' else VERSION
+        previous_version = '0.1.0.alpha3-27' if self.native == '106b' else VERSION
         previous = rt.pre_change('repair', previous_version)
         witness = rt.handover_snapshot(previous)
         self.assertEqual(witness, (71, {PORT: old.token}))

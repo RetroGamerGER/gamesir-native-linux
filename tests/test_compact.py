@@ -35,7 +35,7 @@ class Compact(unittest.TestCase):
                                               error='', gyro=[1, 0, -.5], buttons=['L4'], lt=.5)
         self.vibrate = Mock(return_value='ok')
         self.calibrate = Mock()
-        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha20'},
+        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha21'},
                                           'driver': {'version': TARGET}}, b'fixture'))
 
     def open(self, initial=None, auto=True):
@@ -89,7 +89,7 @@ class Compact(unittest.TestCase):
     def test_unverified_or_wrong_version_never_prompts(self):
         self.open(fixture('repair', installed=PREVIOUS, auto_update=False))
         self.assertFalse(self.controller.writes)
-        for changes in (dict(installed=TARGET), dict(installed='0.1.0.alpha3-28'),
+        for changes in (dict(installed=TARGET), dict(installed='0.1.0.alpha3-29'),
                         dict(installed='0.1.0.alpha3-20.2'), dict(distribution='arch'),
                         dict(error='host_changed'), dict(actions=[]), dict(fingerprint='')):
             self.model.auto_install = True
@@ -146,7 +146,7 @@ class Compact(unittest.TestCase):
         self.assertFalse(self.model.view['canInstall'])
 
     def test_newer_is_read_only_even_with_bogus_actions(self):
-        self.open(fixture('newer', installed='0.1.0.alpha3-28', tmr=True, actions=['remove', 'repair', 'pause']))
+        self.open(fixture('newer', installed='0.1.0.alpha3-29', tmr=True, actions=['remove', 'repair', 'pause']))
         self.wait(lambda: self.panel.view['connected'])
         for action in ('calibrate', 'vibration', 'pause', 'resume', 'steam', 'gamescope'):
             self.panel.action(action)
@@ -264,17 +264,29 @@ class Compact(unittest.TestCase):
         self.wait(lambda: control.property('down'))
         self.assertFalse(self.controller.writes)
 
-    def test_dd2_no_privileged_calibration_or_test_pulse_after_receiver_change(self):
+    def test_dd2_requires_explicit_pulse_and_finishes_on_connection_loss(self):
+        dd2 = dict(self.reader.sample.return_value, pid='106b')
+        self.reader.sample.return_value = dd2
         self.open()
         self.wait(lambda: self.panel.view['canVibrate'])
         self.panel.action('vibration')
-        dd2 = dict(self.reader.sample.return_value, pid='106b')
-        self.reader.sample.return_value = dd2
-        self.wait(lambda: self.panel.view['pid'] == '106b')
+        self.vibrate.assert_not_called()
+        for channel in range(4):
+            self.panel.motor(channel)
+            self.wait(lambda: not self.panel.task)
+            self.vibrate.assert_called_with(dd2, channel)
+        self.reader.sample.return_value = dict(EMPTY, pid='106b', error='offline')
+        self.wait(lambda: not self.panel.view['canVibrate'])
         self.panel.motor(2)
+        self.assertEqual(self.vibrate.call_count, 4)
+        self.assertFalse(self.calibrate.called or self.controller.writes)
         self.window.findChild(QObject, 'compactDialog').close()
         self.wait(lambda: not self.panel.reserved())
-        for sample in (dd2, dict(dd2, connected=False, error='permission'),
+
+    def test_stock_or_unidentified_receivers_have_no_privileged_actions(self):
+        self.open()
+        for sample in (dict(self.reader.sample.return_value, pid='100a'),
+                       dict(EMPTY, error='permission'), dict(EMPTY, pid='106b', error='offline'),
                        dict(EMPTY, error='multiple', selection_available=False)):
             self.reader.sample.return_value = sample
             self.wait(lambda: self.panel.sample == sample)
@@ -288,13 +300,25 @@ class Compact(unittest.TestCase):
         self.assertFalse(self.panel.view['canVibrate'])
 
     def test_calibration_excludes_package_ops_and_no_replay(self):
+        self.check_calibration('109c', 'GameSir G7 Pro')
+
+    def test_dd2_calibration_uses_explicit_target_and_no_automatic_submission(self):
+        self.check_calibration('106b', 'GameSir G7 Pro DD2')
+
+    def test_zzz_calibration_uses_explicit_target_and_no_automatic_submission(self):
+        self.check_calibration('105e', 'GameSir G7 Pro ZZZ')
+
+    def check_calibration(self, pid, label):
+        self.reader.sample.return_value = dict(self.reader.sample.return_value, pid=pid)
+        target = {'pid': int(pid, 16), 'port': '1-1', 'port_token': 11, 'instance_token': 22}
         view = Calibration().snapshot()
         calls = []
         def call(op, **fields):
             calls.append(op)
             if op == 'list':
-                return {'targets': [{'pid': 0x109c, 'port': '1-1'}]}
+                return {'targets': [target]}
             if op == 'select':
+                self.assertEqual(fields, {'target': target})
                 view.update(phase='ready', running=True, canStart=True)
             elif op == 'prepare':
                 view.update(phase='measuring', canStart=False)
@@ -314,6 +338,10 @@ class Compact(unittest.TestCase):
         self.panel.action('calibrate')
         self.wait(lambda: bridge.view['phase'] == 'selecting')
         self.assertEqual(calls, ['list'])
+        choices = self.window.findChild(QObject, 'calibrationTarget')
+        self.assertEqual(choices.property('currentText'), label + ' · USB 1-1')
+        notice = self.window.findChild(QObject, 'calibrationDD2Notice')
+        self.assertEqual(notice.isVisible(), pid == '106b')
         self.model.request('remove')
         self.assertFalse(self.model.review)
         bridge.select(0)
@@ -369,7 +397,7 @@ class Compact(unittest.TestCase):
         def slow(cancelled, *, previous):
             started.set()
             unblock.wait(3)
-            return {'app': {'version': '0.1.0.alpha21'}, 'driver': {'version': TARGET}}, b'late'
+            return {'app': {'version': '0.1.0.alpha22'}, 'driver': {'version': TARGET}}, b'late'
         self.update.side_effect = slow
         self.open()
         self.addCleanup(unblock.set)
@@ -387,13 +415,13 @@ class Compact(unittest.TestCase):
 
     def test_signed_app_update_with_unchanged_driver_and_failed_recheck(self):
         self.open()
-        self.update.return_value = ({'app': {'version': '0.1.0.alpha21'},
+        self.update.return_value = ({'app': {'version': '0.1.0.alpha22'},
                                      'driver': {'version': TARGET}}, b'fixture')
         self.panel.action('updates')
         self.wait(lambda: not self.panel.task)
         self.assertEqual(self.panel.view['updateStatus'], 'published')
-        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha21')
-        self.assertIn('0.1.0.alpha21', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
+        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha22')
+        self.assertIn('0.1.0.alpha22', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
         self.window.findChild(QObject, 'compactDialog').close()
         self.wait(lambda: not self.panel.reserved())
         self.update.side_effect = ValueError('untrusted')

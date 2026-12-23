@@ -203,14 +203,14 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.channel.messages,[calibration_message('Start'),calibration_message('Finish')])
         self.assertEqual(len(self.channel.releases),1)
 
-    def test_same_adapter_supports_both_explicit_native_ids(self):
+    def test_same_adapter_supports_only_the_three_explicit_native_ids(self):
         self.adapter.close()
-        for pid in (0x109c,0x105e):
+        for pid in (0x109c,0x105e,0x106b):
             target=replace(self.target,product=pid)
             self.assertTrue(self.adapter.open(target))
             self.assertEqual(self.adapter.target.product,pid)
             self.adapter.close()
-        for pid in (0x100a,0x1022,0x0575,0x02ea):
+        for pid in (0x100a,0x1022,0x0575,0x02ea,0x106c,'106b'):
             with self.assertRaises(ValueError):replace(self.target,product=pid)
 
     def test_target_requires_vid_and_positive_kernel_tokens(self):

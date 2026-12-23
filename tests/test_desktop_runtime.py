@@ -18,7 +18,7 @@ import desktop_runtime as rt
 from artifacts import BackendError
 
 KERNEL = '7.3.8-1-cachyos'
-VERSION = '0.1.0.alpha3-27'
+VERSION = '0.1.0.alpha3-28'
 PUBLIC_26 = '0.1.0.alpha3-26'
 BASE = '0.1.0.alpha3'
 SOURCE = '8AF4202815708402A51EAB3'
@@ -241,7 +241,11 @@ class RuntimeTests(unittest.TestCase):
     def test_upgrade_26_requires_existing_features_then_the_new_106b_interface(self):
         self.running()
         self.receiver()
+        self.assertEqual(rt.upgrade_source(KERNEL, rt.LOCAL_27), SOURCE)
         (rt.DRIVER / 'acquire_106b').unlink()
+        self.assertEqual(rt.inspect_runtime(KERNEL, rt.LOCAL_27)['state'], 'restart')
+        with self.assertRaisesRegex(BackendError, 'host_changed'):
+            rt.upgrade_source(KERNEL, rt.LOCAL_27)
         self.assertEqual(rt.inspect_runtime(KERNEL, PUBLIC_26)['state'], 'ready')
         self.assertEqual(rt.upgrade_source(KERNEL, PUBLIC_26), SOURCE)
         self.assertEqual(self.inspect()['state'], 'restart')

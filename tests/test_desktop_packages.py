@@ -91,7 +91,7 @@ class Inspection(unittest.TestCase):
         self.db.assert_not_called()
 
     def test_unrecognized_downgrade_and_changed_guards_block_every_action(self):
-        self.inv[pkg.CORE] = '0.1.0.alpha3-28'
+        self.inv[pkg.CORE] = '0.1.0.alpha3-29'
         self.assertEqual(self.inspect()['install_error'], 'unsupported_version')
         self.assertEqual(self.inspect()['remove_error'], 'unsupported_version')
         self._check_guards.assert_not_called()
@@ -181,7 +181,7 @@ class Inspection(unittest.TestCase):
     def test_helper_fresh_upgrade_repair_and_guards(self):
         self.assertTrue(self.inspect()['add_helper'])
         self.inv[pkg.CORE] = TARGET
-        for version in ('0.1.0.alpha1-2', pkg.VERSIONS[pkg.TMR]):
+        for version in ('0.1.0.alpha1-2', '0.1.0.alpha1-3', '0.1.0.alpha1-4', pkg.VERSIONS[pkg.TMR]):
             self.inv[pkg.TMR] = version
             plan = self.inspect()
             self.assertTrue(plan['add_helper'])
@@ -194,7 +194,7 @@ class Inspection(unittest.TestCase):
         self.assertEqual(self.inspect()['install_error'], 'runtime_conflict')
         self.assertFalse(self.inspect()['remove_error'])
         self.override_enabled.return_value = None
-        self.inv[pkg.TMR] = '0.1.0.alpha1-4'
+        self.inv[pkg.TMR] = '0.1.0.alpha1-6'
         plan = self.inspect()
         self.assertEqual((plan['install_error'], plan['remove_error']), ('unsupported_version',) * 2)
 
@@ -408,14 +408,14 @@ class Evidence(unittest.TestCase):
                 intact.assert_not_called()
 
     def test_local_activation_hook_and_helper_require_extra_ownership_and_hash_checks(self):
-        for version in (pkg.LEGACY, PREVIOUS, pkg.PUBLIC_25, pkg.PUBLIC_26, TARGET):
+        for version in (pkg.LEGACY, PREVIOUS, pkg.PUBLIC_25, pkg.PUBLIC_26, pkg.LOCAL_27, TARGET):
             with (patch.object(pkg.SystemPackages, 'attest_core_guard') as attest,
                   patch.object(pkg.os.path, 'lexists', return_value=False)):
                 pkg._check_guards(CONFIG, GUARDS, version)
                 checked = dict(attest.call_args.args[1].guards)
                 self.assertTrue(ACTIVATION_FILES.items() <= checked.items())
                 self.assertEqual(checked, GUARDS[version])
-                self.assertEqual(checked == GUARDS[pkg.PUBLIC_25], version in (pkg.PUBLIC_25, pkg.PUBLIC_26, TARGET))
+                self.assertEqual(checked == GUARDS[pkg.PUBLIC_25], version in (pkg.PUBLIC_25, pkg.PUBLIC_26, pkg.LOCAL_27, TARGET))
                 self.assertEqual(len(checked), 5)
                 for name in ACTIVATION_FILES:
                     forged = dict(GUARDS[version])
@@ -456,6 +456,20 @@ class Evidence(unittest.TestCase):
             intact.reset_mock()
             matches.return_value = False
             self.assertFalse(pkg._verified_previous(pkg.PUBLIC_26))
+            intact.assert_not_called()
+
+    def test_27_keeps_the_local_mtree_for_attested_upgrade(self):
+        with (patch.object(pkg, '_matches_mtree', return_value=True) as matches,
+              patch.object(pkg, '_intact', return_value=True) as intact):
+            self.assertTrue(pkg._verified_previous(pkg.LOCAL_27))
+            matches.assert_called_once_with(pkg.LOCAL_27,
+                'dee3b8f61ab28a0dedcbc1cea8784a43a6c10fa5355c0b3a3cc19aec4e6c584a')
+            self.assertNotEqual(pkg.LOCAL_27_MTREE, pkg.TARGET_MTREE)
+            intact.return_value = False
+            self.assertFalse(pkg._verified_previous(pkg.LOCAL_27))
+            intact.reset_mock()
+            matches.return_value = False
+            self.assertFalse(pkg._verified_previous(pkg.LOCAL_27))
             intact.assert_not_called()
 
     def test_package_integrity_requires_complete_check_and_trusted_metadata(self):

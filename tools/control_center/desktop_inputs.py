@@ -23,10 +23,9 @@ BOOT_ID = Path('/proc/sys/kernel/random/boot_id')
 INTERFACE = re.compile(r'([1-9][0-9]*-[1-9][0-9]*(?:\.[1-9][0-9]*)*):1\.0')
 PAD = 'GameSir G7 Pro'
 MOTION = PAD + ' Motion Sensors'
-# The DD2 receiver is accepted for passive telemetry only. Calibration and
-# motor tests require independent approval for this hardware.
-OUTPUT_PIDS = ('109c', '105e')
-LIVE_PIDS = (*OUTPUT_PIDS, '106b')
+# Only the native G7 Pro interfaces expose controls. Keep the small vibration
+# worker independent of the separately authorized calibration helper.
+NATIVE_PIDS = ('109c', '105e', '106b')
 ERRORS = (OSError, ValueError, RuntimeError, struct.error)
 KEYS = {
     304: 'A', 305: 'B', 307: 'X', 308: 'Y', 310: 'LB', 311: 'RB',
@@ -111,7 +110,7 @@ def _discover(port):
                 or _text(usb / 'idVendor').lower() != '3537'):
             continue
         pid = _text(usb / 'idProduct').lower()
-        if pid in LIVE_PIDS:
+        if pid in NATIVE_PIDS:
             devices.append(_Receiver(interface, match[1], pid, _identity(interface), _instance(usb, pid)))
     return devices
 
@@ -260,7 +259,7 @@ class LiveReader:
                 if len(devices) != 1:
                     self.close()
                     self._error = 'multiple' if devices else 'absent'
-                    self._selection_available = any(d.pid in OUTPUT_PIDS for d in devices)
+                    self._selection_available = any(d.pid in NATIVE_PIDS for d in devices)
                     self._scan_at = now + .4
                     return self._inactive()
                 if self._receiver != devices[0]:

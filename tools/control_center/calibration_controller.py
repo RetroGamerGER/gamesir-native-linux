@@ -14,6 +14,7 @@ from typing import Protocol
 from calibration_protocol import PositionPolicy, calibration_message, decode_telemetry
 from stick_calibration import (Calibration, CalibrationFailure, Instance, Intent,
                                RunKey, Sample, ACTIVE_PHASES, MAX_SAMPLE_AGE)
+from tmr_wire import NATIVE_PRODUCTS
 
 CAPABILITIES = frozenset(('tmr-provider-v1', 'e0-stream-v1', 'exclusive-maintenance-v1'))
 CONTINUITY_CAPABILITIES = frozenset(('tmr-provider-v1', 'e0-snapshot-v1',
@@ -31,7 +32,7 @@ class Target:
     def __post_init__(self):
         if (not isinstance(self.instance, Instance) or type(self.vendor) is not int
                 or self.vendor != 0x3537 or type(self.product) is not int
-                or self.product not in (0x109c, 0x105e)
+                or self.product not in NATIVE_PRODUCTS
                 or any(type(v) is not int or not 0 < v < 2**64
                        for v in (self.port_token, self.instance_token))):
             raise ValueError('Unsupported or incomplete native controller identity')

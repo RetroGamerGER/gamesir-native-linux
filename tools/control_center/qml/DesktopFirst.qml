@@ -152,8 +152,8 @@ Item {
                 : welcome.theme.setup.note + "\n" + (welcome.updating ? (welcome.de
                 ? "Ein Neustart kann nötig sein. Die App startet ihn nicht selbst und kalibriert keine Sticks."
                 : "You may need to restart. The app will not reboot your computer or calibrate the sticks.")
-                : welcome.de ? "Die App aktiviert den experimentellen Treiber. TMR-Kalibrierung und Vibrationstest sind für die Dragon’s Dogma 2 Edition deaktiviert."
-                : "Setup enables the experimental driver. TMR calibration and vibration tests are disabled for the Dragon’s Dogma 2 Edition.")
+                : welcome.de ? "Die App aktiviert den experimentellen Treiber. TMR-Kalibrierung und Vibrationstest startest du selbst."
+                : "Setup enables the experimental driver. You can start TMR calibration and vibration tests when ready.")
         }
     }
 }

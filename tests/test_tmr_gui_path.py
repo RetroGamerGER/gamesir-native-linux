@@ -112,6 +112,37 @@ class PathTests(unittest.TestCase):
         self.assertEqual([c for c in self.backend.calls if c!='renew'],['acquire','Start','Finish','release'])
         self.assertFalse(self.host.calls)
 
+    def use_dd2(self):
+        dev = native_tests.device(pid='106b', driver='gs_native')
+        self.host.devices[dev.port] = self.manager.observed[dev.port] = dev
+        self.manager.entries[dev.port] = native_tests.service.Entry(dev, 'active', kernel_tokens=[11, 22])
+        self.backend.status.update(pid=0x106b)
+
+    def test_dd2_helper_finishes_once_only_after_both_ready_flags(self):
+        self.use_dd2()
+        self.start()
+        self.assertEqual(self.session.adapter.target.product, 0x106b)
+        self.packet(3, 1, advance=.1)
+        self.assertFalse(self.send('finish')['view']['canFinish'])
+        self.assertNotIn('Finish', self.backend.calls)
+        self.packet(3, 3, advance=.1)
+        self.assertTrue(self.send('poll')['view']['canFinish'])
+        result = self.send('finish')['view']
+        self.assertEqual(result['phase'], 'completed')
+        self.assertFalse(result['leaseHeld'])
+        self.assertEqual([c for c in self.backend.calls if c != 'renew'], ['acquire', 'Start', 'Finish', 'release'])
+        self.assertFalse(self.host.calls)
+
+    def test_dd2_does_not_follow_a_different_supported_product(self):
+        self.use_dd2()
+        self.start()
+        self.backend.status.update(pid=0x109c)
+        self.packet(3, 3, advance=.1)
+        self.assertFalse(self.send('poll')['view']['running'])
+        self.assertNotIn('Finish', self.backend.calls)
+        self.assertNotIn('Exit', self.backend.calls)
+        self.assertFalse(self.host.calls)
+
     def test_readiness_without_a_full_ui_ring_is_sufficient(self):
         self.start();self.packet(3,3,advance=.1)
         view=self.send('poll')['view']
@@ -275,9 +306,22 @@ class WireAndPermission(unittest.TestCase):
 
     def test_target_scope_rejects_paths_other_vid_pids_or_tokens(self):
         base={'port':'1-2.3','pid':0x109c,'port_token':1,'instance_token':2}
-        for change in ({'port':'../../dev/input'},{'pid':0x100a},{'pid':True},
+        for change in ({'port':'../../dev/input'},{'pid':0x100a},{'pid':True},{'pid':0x106c},{'pid':'106b'},
                        {'port_token':True},{'instance_token':0},{'vendor':0x054c}):
             with self.assertRaises(TmrFailure):target(dict(base,**change))
+
+    def test_desktop_manager_and_independent_helper_agree_on_exact_family(self):
+        from desktop_inputs import NATIVE_PIDS
+        import g7_family
+        import tmr_wire
+
+        self.assertEqual(set(NATIVE_PIDS), {'109c', '105e', '106b'})
+        self.assertEqual(set(NATIVE_PIDS), g7_family.NATIVE_PIDS)
+        self.assertEqual(set(tmr_wire.NATIVE_PRODUCTS), g7_family.NATIVE_PRODUCTS)
+        for pid in NATIVE_PIDS:
+            row = dict(port='2-3.1', pid=int(pid, 16), port_token=42, instance_token=2**63 + 1)
+            data = encode(dict(schema=1, id=1, action='select', target=row))
+            self.assertEqual(request(data)['target'], row)
 
     def test_policy_is_separate_active_session_admin_without_cache(self):
         path=ROOT/'packaging/control-center/tmr'/Path(POLICY).name

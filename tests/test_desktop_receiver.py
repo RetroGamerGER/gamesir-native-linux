@@ -177,7 +177,7 @@ class Migration(unittest.TestCase):
         self.apply.assert_not_called()
 
     def test_handover_revisions_never_enter_boot_path(self):
-        for revision in (plan.PUBLIC_25, plan.PUBLIC_26, plan.TARGET):
+        for revision in (plan.PUBLIC_25, plan.PUBLIC_26, plan.LOCAL_27, plan.TARGET):
             self.host['inventory'][r.CORE] = revision
             with self.assertRaisesRegex(BackendError, r.FAILED):
                 r.schedule(self.host, self.plan, False, 'old', self.progress)
