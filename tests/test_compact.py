@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 
 from test_desktop_ui import Controller, fixture, ROOT
 from compact import CompactModel, EMPTY
+from gyro_pose import GyroPose
 from desktop_client import DesktopController
 from desktop_plan import PREVIOUS, TARGET
 from desktop_ui import create_desktop
@@ -17,6 +18,55 @@ from stick_calibration import Calibration
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
+
+
+class GyroRotation(unittest.TestCase):
+    def test_right_handed_body_rotations(self):
+        # The columns of the matrix point right, up and towards the player.
+        for axis, column, expected in ((0, 2, [0, -1, 0]), (1, 2, [1, 0, 0]),
+                                       (2, 0, [0, 1, 0])):
+            pose = GyroPose()
+            sample = dict(connected=True, gyro=[0., 0., 0.])
+            sample['gyro'][axis] = 90.
+            for tick in range(31):
+                result = pose.feed(sample, tick / 30)
+            for actual, want in zip(result[3 * column:3 * column + 3], expected):
+                self.assertAlmostEqual(actual, want, places=5)
+
+    def test_compose_turns_around_local_axes(self):
+        pose = GyroPose()
+        for i, velocity in enumerate(([100, 0, 0], [0, 100, 0])):
+            # Start and finish at rest. The two ramps add one interval.
+            for tick in range(11):
+                sample = dict(connected=True, gyro=velocity if 0 < tick < 10 else [0]*3)
+                result = pose.feed(sample, i + tick / 10)
+        for actual, want in zip(result, [0,1,0, 0,0,1, 1,0,0]):
+            self.assertAlmostEqual(actual, want, places=5)
+
+    def test_center_does_not_carry_over_the_previous_motion(self):
+        pose = GyroPose()
+        spin = dict(connected=True, gyro=[450., 0., 0.])
+        initial = pose.feed(spin, 1.)
+        self.assertNotEqual(pose.feed(spin, 1.1), initial)
+        self.assertEqual(pose.feed(spin, None), initial)
+        self.assertEqual(pose.feed(dict(spin, gyro=[0., 0., 0.]), 1.15), initial)
+
+    def test_ignore_noise_stalls_and_changed_receivers(self):
+        pose = GyroPose()
+        sample = dict(connected=True, instance='A', pid='109c', port='1-1', gyro=[.21, -.49, .07])
+        initial = pose.feed(sample, 0)
+        self.assertEqual(pose.feed(sample, .1), initial)
+        self.assertEqual(sample['gyro'], [.21, -.49, .07])
+        sample['gyro'] = [0, 90, 0]
+        moved = pose.feed(sample, .2)
+        self.assertNotEqual(moved, initial)
+        self.assertEqual(pose.feed(sample, 2), moved)
+        self.assertEqual(pose.feed(sample, 2), moved)
+        self.assertEqual(pose.feed(dict(sample, instance='B'), 2.1), initial)
+        for change in (dict(connected=False), dict(gyro=[]), dict(gyro=[1, 2]),
+                       dict(gyro=[1, 2, float('nan')]), dict(gyro=None)):
+            self.assertEqual(pose.feed(dict(sample, **change), 3), [])
+            self.assertEqual(pose.feed(sample, 3.1), initial)
 
 
 class Compact(unittest.TestCase):
@@ -35,7 +85,7 @@ class Compact(unittest.TestCase):
                                               error='', gyro=[1, 0, -.5], buttons=['L4'], lt=.5)
         self.vibrate = Mock(return_value='ok')
         self.calibrate = Mock()
-        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha21'},
+        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha22'},
                                           'driver': {'version': TARGET}}, b'fixture'))
 
     def open(self, initial=None, auto=True):
@@ -207,6 +257,38 @@ class Compact(unittest.TestCase):
         self.panel.openSteam()
         self.assertEqual(self.panel.view['result'], '')
         launch.assert_called_once()
+
+    def test_gyro_live_motion_center_and_signal_loss(self):
+        sample = dict(self.reader.sample.return_value, gyro=[0., 90., 0.], instance='A')
+        self.reader.sample.return_value = sample
+        self.open()
+        self.wait(lambda: self.panel.view['connected'])
+        self.assertEqual(self.panel.gyroAxes, [])
+        self.panel.action('gyro')
+        # Equal samples must keep turning the cube, including in software Qt.
+        self.wait(lambda: self.panel.gyroAxes and self.panel.gyroAxes[6] > .10)
+        self.assertTrue(self.window.findChild(QObject, 'gyroCube').isVisible())
+        center = self.window.findChild(QObject, 'compactGyroCenter')
+        self.assertTrue(center.isEnabled())
+        self.assertEqual(center.property('text'), 'Zentrieren')
+        self.reader.sample.return_value = dict(sample, gyro=[0, 0, 0])
+        self.wait(lambda: self.panel.sample['gyro'] == [0, 0, 0])
+        center.click()
+        self.assertEqual(self.panel.gyroAxes, [1,0,0, 0,1,0, 0,0,1])
+        self.reader.sample.return_value = dict(sample, gyro=[])
+        self.wait(lambda: not self.panel.gyroAxes and not center.isEnabled())
+        self.assertEqual(self.window.findChild(QObject, 'gyroLive').property('text'), 'Kein Signal')
+        self.reader.sample.return_value = EMPTY
+        self.wait(lambda: not self.panel.sample['connected'])
+        self.reader.sample.return_value = dict(sample, pid='105e', instance='B', gyro=[0,0,0])
+        self.wait(lambda: center.isEnabled())
+        self.assertEqual(self.panel.gyroAxes, [1,0,0, 0,1,0, 0,0,1])
+        self.model.setLanguage('en')
+        self.assertEqual(center.property('text'), 'Recenter')
+        self.window.findChild(QObject, 'compactDialog').close()
+        self.wait(lambda: not self.panel.reserved())
+        self.assertEqual(self.panel.gyroAxes, [])
+        self.assertFalse(self.controller.writes or self.calibrate.called or self.vibrate.called)
 
     def test_four_live_panels_and_disconnection(self):
         self.open()
@@ -397,7 +479,7 @@ class Compact(unittest.TestCase):
         def slow(cancelled, *, previous):
             started.set()
             unblock.wait(3)
-            return {'app': {'version': '0.1.0.alpha22'}, 'driver': {'version': TARGET}}, b'late'
+            return {'app': {'version': '0.1.0.alpha23'}, 'driver': {'version': TARGET}}, b'late'
         self.update.side_effect = slow
         self.open()
         self.addCleanup(unblock.set)
@@ -415,13 +497,13 @@ class Compact(unittest.TestCase):
 
     def test_signed_app_update_with_unchanged_driver_and_failed_recheck(self):
         self.open()
-        self.update.return_value = ({'app': {'version': '0.1.0.alpha22'},
+        self.update.return_value = ({'app': {'version': '0.1.0.alpha23'},
                                      'driver': {'version': TARGET}}, b'fixture')
         self.panel.action('updates')
         self.wait(lambda: not self.panel.task)
         self.assertEqual(self.panel.view['updateStatus'], 'published')
-        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha22')
-        self.assertIn('0.1.0.alpha22', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
+        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha23')
+        self.assertIn('0.1.0.alpha23', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
         self.window.findChild(QObject, 'compactDialog').close()
         self.wait(lambda: not self.panel.reserved())
         self.update.side_effect = ValueError('untrusted')

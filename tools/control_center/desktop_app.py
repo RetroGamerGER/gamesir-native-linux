@@ -93,7 +93,8 @@ def smoke(base):
             return self.inspect()
 
         def sample(self):
-            return dict(EMPTY, connected=True, pid=self.pid, lx=-.25, ly=.37, battery=82, error='', buttons=['L4'])
+            return dict(EMPTY, connected=True, pid=self.pid, lx=-.25, ly=.37, battery=82, error='',
+                        buttons=['L4'], gyro=[0., 90., 0.])
 
         def vibrate(self, sample, channel):
             self.pulses.append((sample['pid'], channel))
@@ -158,6 +159,17 @@ def smoke(base):
                     raise RuntimeError('Unexpected initial state')
                 if not engine.window.findChild(QObject, 'compactCalibrate') or engine.window.grabWindow().isNull():
                     raise RuntimeError('Dashboard missing')
+                if not previous:
+                    panel.action('gyro')
+                    wait(lambda: len(panel.gyroAxes) == 9 and panel.gyroAxes[6] > .01, 'gyro rotation')
+                    cube = engine.window.findChild(QObject, 'gyroCube')
+                    if not cube or not cube.isVisible() or engine.window.grabWindow().isNull():
+                        raise RuntimeError('Gyro cube missing')
+                    panel.centerGyro()
+                    if panel.gyroAxes[6] != 0:
+                        raise RuntimeError('Gyro center failed')
+                    engine.window.findChild(QObject, 'compactDialog').close()
+                    wait(lambda: not panel.reserved() and not panel.gyroAxes, 'gyro cleanup')
                 panel.action('calibrate')
                 wait(lambda: bridge.view['phase'] == 'selecting', 'calibration selection')
                 model.request('remove')

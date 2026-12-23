@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Compact control center. Sensor reads, calibration and setup have distinct lifetimes."""
 import threading
+import time
 
 from PySide6.QtCore import QObject, Property, QRunnable, QThreadPool, QTimer, Signal, Slot
 
 from desktop_ui import token
 from desktop_inputs import NATIVE_PIDS
+from gyro_pose import GyroPose
 from desktop_plan import TARGET
 from compact_catalog import APP_VERSION
 from desktop_steam import open_library
@@ -39,6 +41,7 @@ PANELS = ('active', 'ready', 'waiting', 'missing', 'repair', 'paused', 'newer')
 
 class CompactModel(QObject):
     changed = Signal()
+    gyroChanged = Signal()
     showDialog = Signal(str)
     languageChanged = Signal()
 
@@ -50,6 +53,9 @@ class CompactModel(QObject):
         self.task = self.read = None
         self.cancelled = threading.Event()
         self.sample = EMPTY
+        self.pose = GyroPose()
+        self.gyro_since = 0.
+        self.axes = []
         self.live = CalibrationLive(calibration, parent=self, allow_open=self.allow_calibration)
         self.live.changed.connect(self.sync)
         self.timer = QTimer(self)
@@ -101,20 +107,46 @@ class CompactModel(QObject):
     @Slot()
     def sample_once(self):
         if self.read is None and self.timer.isActive():
-            self.read = Task(self.reader.sample, self.accept_sample)
+            self.read = Task(self.timed_sample, self.accept_sample)
             self.readers.start(self.read)
 
+    def timed_sample(self):
+        sample = self.reader.sample()
+        return time.monotonic(), sample
+
     @Slot(object)
-    def accept_sample(self, value):
+    def accept_sample(self, result):
         # Ignore a queued snapshot from before a package or calibration operation.
         if self.read is None or self.sender() is not self.read.signals:
             return
         self.read = None
+        stamp, value = result if result is not None else (time.monotonic(), None)
         if not isinstance(value, dict):
             value = dict(EMPTY, error='unavailable')
+        # A constant angular velocity still changes the orientation every tick.
+        if self.dialog == 'gyro':
+            if stamp < self.gyro_since:
+                return  # The worker finished this read before the user centered.
+            self.update_pose(value, stamp)
         if value != self.sample:
             self.sample = value
             self.changed.emit()
+
+    @Property('QVariantList', notify=gyroChanged)
+    def gyroAxes(self):
+        return self.axes
+
+    def update_pose(self, value, stamp):
+        axes = self.pose.feed(value, stamp)
+        if self.axes != axes:
+            self.axes = axes
+            self.gyroChanged.emit()
+
+    @Slot()
+    def centerGyro(self):
+        if self.dialog == 'gyro':
+            self.gyro_since = time.monotonic()
+            self.update_pose(self.sample, None)
 
     def stop_reader(self):
         self.timer.stop()
@@ -122,6 +154,7 @@ class CompactModel(QObject):
         self.read = None
         self.reader.close()
         self.sample = EMPTY
+        self.update_pose(EMPTY, 0)
 
     def shutdown(self):
         self.cancelled.set()
@@ -221,6 +254,8 @@ class CompactModel(QObject):
             return
         self.setup.timer.stop()
         self.dialog, self.result = name, ''
+        if name == 'gyro':
+            self.centerGyro()
         if name == 'calibrate' and not self.live.open():
             self.dismiss()
             return
@@ -254,6 +289,8 @@ class CompactModel(QObject):
 
     @Slot()
     def dismiss(self):
+        if self.dialog == 'gyro':
+            self.update_pose(EMPTY, 0)
         if self.dialog == 'calibrate':
             self.live.close()
         self.cancelled.set()

@@ -171,21 +171,21 @@ Item {
                         : screen.t("Steam konnte nicht geöffnet werden. Prüfe, ob Steam installiert ist und sich über das Anwendungsmenü starten lässt.",
                                    "Could not open Steam. Check that Steam is installed and opens from your application menu.")
                 }
-                LabelLine {
+                GyroCube {
+                    id: gyro
+                    Layout.fillWidth: true
                     visible: tools.tool === "gyro"
-                    text: screen.v.gyro.length
-                        ? screen.t("Drehe den Controller. Die Werte zeigen die drei Sensorachsen mit experimenteller Skalierung.",
-                                   "Turn the controller. These readings use an experimental scale for the three sensor axes.")
-                        : screen.t("Keine Sensordaten verfügbar. Der Treiber muss die Bewegungssensoren bereitstellen.",
-                                   "No sensor data available. The driver needs to expose the motion sensors.")
+                    axes: screen.panel.gyroAxes
+                    rates: screen.v.gyro
+                    german: screen.german
                 }
-                Repeater {
-                    model: tools.tool === "gyro" ? screen.v.gyro.length : 0
-                    LabelLine {
-                        required property int index
-                        font.pixelSize: 20; color: "#7ce1c3"
-                        text: "XYZ"[index] + "    " + Number(screen.v.gyro[index]).toLocaleString(Qt.locale(screen.german ? "de" : "en"), "f", 2) + " °/s"
-                    }
+                LabelLine {
+                    visible: tools.tool === "gyro" && screen.v.connected
+                    text: gyro.live
+                        ? screen.t("Drehe den Controller. „Zentrieren“ setzt nur die Ansicht zurück.\nDie Skalierung ist experimentell.",
+                                   "Turn the controller. Recenter resets the view only.\nThe scale is experimental.")
+                        : screen.t("Keine Gyrodaten. Prüfe, ob der Treiber die Bewegungssensoren bereitstellt.",
+                                   "No gyro data. Check that the driver exposes the motion sensors.")
                 }
                 LabelLine {
                     visible: tools.tool === "vibration"
@@ -254,6 +254,16 @@ Item {
             }
         }
         footer: RowLayout {
+            ActionButton {
+                objectName: "compactGyroCenter"
+                visible: tools.tool === "gyro"
+                enabled: gyro.live
+                Layout.leftMargin: 20; Layout.bottomMargin: 18
+                primary: true
+                iconKind: tools.width < 345 ? "" : "update"
+                text: screen.t("Zentrieren", "Recenter")
+                onClicked: screen.panel.centerGyro()
+            }
             Item { Layout.fillWidth: true }
             ActionButton {
                 objectName: "compactDismiss"
