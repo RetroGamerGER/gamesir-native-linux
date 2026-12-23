@@ -27,28 +27,30 @@ No stability, compatibility or safety guarantees are provided.
 
 </details>
 
-**English** · [Deutsch](README.de.md)　|　[Downloads](#downloads) · [Setup](#setup) · [Report a problem](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new/choose)
+**English** · [Deutsch](README.de.md) · [Downloads](#downloads) · [Setup](#setup) · [Compatibility](#compatibility) · [AI and maintenance](#development-and-maintenance) · [Report a problem](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new/choose)
 
-Use the **GameSir G7 Pro** on Linux with its **2.4 GHz USB receiver**.
-The native driver exposes the four extra buttons separately, reports battery
-level and gives games access to motion data and vibration.
+Use the **GameSir G7 Pro** on Linux over its **2.4 GHz USB receiver**. Map L4, R4, L5 and R5 separately in Steam Input, check the battery and use motion data in supported games and emulators.
 
-The **GameSir Control Center** brings setup and testing into one window
-on CachyOS and Garuda Linux. Watch both sticks move, test a trigger or start
-guided calibration without leaving the dashboard.
+**PRE-ALPHA.9** · Control Center alpha23 · Driver `0.1.0.alpha3-30` · CachyOS and Garuda Linux on x86-64
 
-![English preview of the G7 Pro dashboard with live stick positions, battery, input tests and driver controls](docs/images/gamesir-alpha17-en.png)
+## Why I built this driver
 
-*The screenshot shows the alpha17 dashboard with simulated input.*
+When I moved from Windows to Linux, I wanted to give each extra button its own job in Steam Input and use the gyro directly in Eden. That’s why I started working on a native driver for my G7 Pro.
+
+The Control Center lets me check what Linux sees when I press a button, move a stick or tilt the controller, all before I start a game.
 
 ## Downloads
 
 **[Download the alpha23 AppImage](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.9/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha23-x86_64.AppImage)** · [Checksums](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.9/SHA256SUMS) · [All files and release notes](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.9)
 
-For **CachyOS and Garuda Linux on x86-64**. The AppImage includes driver `-30`.
-[Check its SHA-256 digest](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md)
-before opening it. This release adds a live gyro cube and fixes a bug
-that could leave the receiver unresponsive after a service restart.
+This release adds a live gyro cube and improves receiver recovery after a driver service restart.
+
+**Start with the AppImage.** It includes the driver and calibration helper. You can skip the separate DKMS package. [Verify the download](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md) before opening it. The guide uses `sha256sum`. Compare the full value against a trusted copy and stop if it differs.
+
+**Upgrading?** Finish any pending update first. Leave your driver installed and the receiver plugged in. **Check for updates** shows available versions. Download and verify alpha23, then point your menu shortcut at the new file. If you use alpha2, this download also switches you to the current [update key](docs/COMPACT_UPDATES.md).
+
+<details>
+<summary>Release history and older installation guides</summary>
 
 | Version | Setup and older downloads |
 | --- | --- |
@@ -59,84 +61,88 @@ that could leave the receiver unresponsive after a service restart.
 | Earlier driver `-20.1` | [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5) · [Manual installation and verification](docs/INSTALLATION.md) |
 | Older Garuda app `alpha2` | [PRE-ALPHA.4 archive](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4) · Its signed package list has expired. |
 
-**Using alpha18, alpha19 or alpha21?** Keep the driver installed.
-**Check for updates** shows available versions. Download alpha23 and point your
-desktop shortcut to the new AppImage. **Uninstall** removes the driver.
-
-**Already using alpha2?** Download the AppImage above once to switch to
-the new update key. Keep your working installation in place.
-[How the transition works](docs/COMPACT_UPDATES.md)
+</details>
 
 <a id="installation-verification-and-complete-removal"></a>
 <a id="optional-control-center--pre-alpha"></a>
 
 ## Setup
 
-1. Close games and controller tools. Open the executable AppImage as your
-   normal user in a local desktop session.
-2. On a supported system with no driver, the app requests permission to set
-   it up. Enter your password only in the system prompt. It also installs
-   the calibration helper and grants apps on your account access to all four motors.
-3. Plug in the receiver and switch on the controller. Check the battery and
-   move both sticks. The driver keeps running after you close the app.
+Use a test system you can recover and keep a keyboard available. Run setup from a **local Wayland or X11 desktop**. Exit Gaming Mode first. Setup requires a graphical authorization prompt and matching kernel headers. See [system requirements](docs/DESKTOP_SETUP.md#build-and-policy) for the required Python, glibc and Pacman versions.
 
-| Already installed? | What happens when you open alpha23 |
+1. Close games and other controller tools. In the file manager, open the verified AppImage’s **Properties**, allow execution and launch it as your normal desktop user.
+2. Review the system prompt. It may show Python as the program. Enter your password only in that prompt. Setup installs the calibration helper and grants programs on your account access to all four vibration motors.
+3. For a first installation, plug in one receiver and turn on the G7 Pro. Restart the PC yourself if prompted.
+4. Move both sticks and check the battery reading. The driver keeps running after you close the Control Center. Calibration requires a separate confirmation.
+
+<details>
+<summary>What happens to my installed driver?</summary>
+
+| Installed driver | What alpha23 offers |
 | --- | --- |
-| Public `-20.1` | If the checks pass, choose **Repair** and review the change. |
-| Verified local `-23` or `-24` | The app offers `-30` automatically. It can schedule the update for the next boot if needed. |
-| Verified `-25` through `-29` | The app offers `-30` automatically. The connection may drop briefly. |
-| Current `-30` | Check inputs, pause the driver, **Repair** or **Uninstall**. |
+| Public `-20.1` | If the checks pass, choose **Repair** and review the plan. This route still needs a complete hardware test. |
+| Verified local `-23` or `-24` | Upgrade to `-30`. The app may prepare the change for the next boot. |
+| Verified `-25` through `-29` | Upgrade to `-30`. The connection may drop briefly. |
+| Current `-30` | Test inputs, pause the driver, **Repair** or **Uninstall**. |
 
-**Leave the receiver plugged in.** Restart the PC yourself if prompted.
-If the Steam mapping changes, sign out and back in once.
-[Update and recovery steps](docs/DESKTOP_SETUP.md)
+If Steam mappings change, sign out and back in once. [Setup and recovery](docs/DESKTOP_SETUP.md)
+
+</details>
+
+**Removing the driver?** Choose **Uninstall** in the Control Center. Deleting the AppImage leaves the driver installed. See [complete removal](docs/INSTALLATION.md#7-complete-removal) for additional cleanup.
 
 <a id="confirmed-hardware-results"></a>
 
 ## What you can test
 
-- **Buttons and sticks** · Check the D-pad, both triggers and both sticks.
-  Guided calibration requires separate confirmation. Viewing the live values
-  leaves calibration untouched.
-- **Extra buttons** · Check L4, R4, L5 and R5 individually. Open the Steam
-  library from the app to assign them for each game in Steam Input.
-- **Vibration** · Test the two grips and two triggers individually.
-  [Trigger effects in games](docs/TRIGGER_BRIDGE.md) depend on game support.
-- **Test gyro** · Turn the controller to rotate the cube. **Recenter** resets
-  only the view. The scale is experimental. [Steam Input or Eden](docs/SDL_EDEN_GYRO.md)
-  can use gyro data even if Steam displays zero.
+![GameSir Control Center with stick positions, battery, input tests and driver controls](docs/images/gamesir-alpha17-en.png)
+
+*The alpha17 dashboard with simulated input. The current download is alpha23.*
+
+| Try this | What to look for |
+| --- | --- |
+| Press L4, R4, L5 and R5 | Each button should register independently. Open your Steam library from the app to assign them per game in Steam Input. |
+| Move the sticks and squeeze the triggers | Watch the live values. Opening this view leaves calibration unchanged. Start guided stick calibration separately if needed. |
+| Select **Test gyro** | Turn the controller to rotate the cube. **Recenter** resets the view only. Rotation is relative, the scale is experimental and the display can drift. |
+| Test each motor | Try both grips and both triggers separately. [Trigger effects in games](docs/TRIGGER_BRIDGE.md) depend on game support. |
+
+[Steam Input and Eden](docs/SDL_EDEN_GYRO.md) can receive motion data even if Steam’s display reads zero. [Gamescope integration](docs/STEAM_GAMESCOPE.md) is optional.
 
 <a id="project-status-and-supported-scope"></a>
 
 ## Compatibility
 
-| Device or system | Tested scope |
+**The test results below cover 2.4 GHz receivers.** Wired and Bluetooth operation remain unverified. Long wireless idle periods or reconnects can still lead to missing inputs. Alpha23 has no firmware updater.
+
+| G7 Pro edition | Evidence and limits |
 | --- | --- |
-| Standard G7 Pro with 2.4 GHz receiver (`109c`) | Main test device. Wired and Bluetooth operation remain unverified. |
-| G7 Pro Zenless Zone Zero Edition (`105e`) | Experimental support with limited hardware coverage. |
-| G7 Pro Dragon’s Dogma 2 Edition (`106b`) | Experimental 2.4 GHz support. M1 and Share are separate. Tests of service restart, calibration and all four motors used simulated devices. Hardware validation is pending. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) remains open. |
-| CachyOS desktop, x86-64 | Updated `-29` to `-30` without rebooting, with the standard receiver plugged in and the controller on. The direct update from `-28` was simulated. |
-| Garuda Linux desktop, x86-64 | Coverage is limited to isolated checks. A clean hardware installation is still pending. |
-| Gamescope / Gaming Mode | Run setup from the desktop. [Gamescope integration](docs/STEAM_GAMESCOPE.md) is optional. |
+| Standard (`109c`) | Main test device. On CachyOS, the local `-29` to `-30` upgrade completed with the receiver plugged in and the controller on. The direct upgrade from public `-28` was simulated. |
+| Zenless Zone Zero (`105e`) | Experimental support with limited hardware coverage. |
+| Dragon’s Dogma 2 (`106b`) | M1 and Share are separate. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) is closed. We tested service restart, calibration and all four motors with simulated devices. Verification on a physical controller remains open. |
 
-**Standard receiver (`109c`) on CachyOS** · During a separate service restart,
-the service stopped in 1.32 s. The gap between valid gyro readings was
-2.564 s. During a later PC reboot, the service stopped in 1.28 s and
-started automatically on boot. [Test details](docs/RELEASE_AUDIT.md)
+**CachyOS 7.4.0-1, standard receiver.** When I restarted the driver service, it stopped in 1.32 s. The gap between valid gyro readings was 2.564 s. On a separate PC reboot the service stopped in 1.28 s. After startup and controller power-on, all 100 input checks passed.
 
-Inputs may still drop out after long wireless idle periods or reconnects.
-Alpha23 does not support firmware updates.
+**Garuda Linux.** Testing so far covers isolated environments. A clean installation on physical hardware is still pending. [Full test results and limitations](docs/RELEASE_AUDIT.md)
 
 ## Help and development
 
-[Recovery](docs/INSTALLATION.md#6-release-ownership-and-recover-safely) ·
-[Complete removal](docs/INSTALLATION.md#7-complete-removal) ·
-[Build and tests](docs/TESTING.md) · [Test results](docs/RELEASE_AUDIT.md) ·
-[Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md)
+[Report a setup or controller problem](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new/choose) in English or German. Include the edition, receiver ID, distribution, kernel, app and driver versions. Tell me what happened immediately before the failure and what restored input. Remove names, private paths and serial numbers from logs or screenshots.
 
-[Report a problem](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new/choose)
-in English or German. Include the controller model, distribution and version
-shown in the app. Remove personal information from screenshots and logs.
+[Recovery](docs/INSTALLATION.md#6-release-ownership-and-recover-safely) · [Build and tests](docs/TESTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md)
+
+## Development and maintenance
+
+I’m [RetroGamerGER](https://github.com/RetroGamerGER). I developed this driver with extensive help from ChatGPT and Codex. Dot helps me follow issues and pull requests. Astra and Codex help investigate bugs, prepare patches and run tests. As the maintainer, I review the changes, test on real hardware and take responsibility for what I merge, sign and release.
+
+I use the G7 Pro myself and intend to maintain this project for the long term. Before moving beyond pre-alpha, I want to see repeatable installation, recovery and everyday input tests on the hardware I recommend.
+
+| Project health | Current scope |
+| --- | --- |
+| Active development · Experimental | [Maintenance plan and security reporting](MAINTENANCE.md) |
+| Hardware check · 23 Dec 2026 | [Standard receiver on CachyOS](docs/RELEASE_AUDIT.md) · Upgrade, service restart and reboot with driver `-30`. |
+| Release verification | [Public download checks](docs/PUBLIC_RELEASE_CHECK.md) · [Signed update catalog](docs/COMPACT_UPDATES.md) |
+
+For a complete rebuild, use **Corresponding Sources** from the [release assets](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.9) and the [alpha23 build guide](docs/COMPACT_REBUILD.md). The guide inside that archive still describes alpha21.
 
 ## Acknowledgements / Special Thanks
 
