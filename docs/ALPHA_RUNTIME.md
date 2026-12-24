@@ -1,5 +1,24 @@
 # Alpha-Laufzeit und Besitzregeln
 
+## Lokale Revision -36 · Herunterfahren nach dem Standby
+
+Beim Aufwachen kann sich der Empfänger am selben Anschluss von `109c`
+auf `0575/usbhid` ummelden. Eine zuvor gesunde Sitzung kann dann beim
+Ausschalten oder Neustarten geordnet enden, wenn die alte USB-Instanz
+verschwunden ist. Der Dienst prüft den Auftrag von systemd, den Anschluss,
+die neue Instanz und deren Bindung über mindestens eine Sekunde.
+Er sendet keine USB-Befehle an das Ersatzgerät.
+
+Der Eintrag `shutdown_hid_replaced` bestätigt diesen Sonderfall. Die
+gespeicherte Zuordnung bleibt erhalten. Die Rückkehr zu `100a/xpad` ist
+damit weiterhin offen. Für manuelles Pausieren, den Dienstneustart,
+Updates und die Deinstallation gelten die bisherigen Bedingungen.
+Bei unklaren Befunden bleibt die Sperre bestehen. Der Dienst protokolliert
+eine abgelaufene Stoppfrist als `stop_timeout`.
+
+Der [Vergleich nach dem Standby](MANAGER_RECONNECT_FIX.md) trennt den
+beobachteten Fehler mit Revision -35 von der simulierten Prüfung des Fixes.
+
 ## Lokale Revision -35 · Pause mit direkter Übergabe an xpad
 
 Die App ab alpha31 sendet für den neuen Treiber `pause`. Der Dienst prüft
