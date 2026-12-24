@@ -1472,9 +1472,12 @@ class Manager:
                     and entry.end_succeeded and current == entry.device and valid_kernel_tokens(entry.kernel_tokens)):
                 entry.paused_timeout = (current, tuple(entry.kernel_tokens), entry.deadline)
             end = 'confirmed' if entry.end_succeeded else 'unconfirmed'
-            advice = ('Keep management paused. If stuck, unplug only this receiver until absence is confirmed.'
-                      if current == entry.device else
-                      'Receiver instance or owner changed. Verify the device before taking any action.')
+            if current != entry.device:
+                advice = 'Receiver instance or owner changed. Verify the device before taking any action.'
+            elif self.paused:
+                advice = 'Keep management paused. If stuck, unplug only this receiver until absence is confirmed.'
+            else:
+                advice = 'Management is not paused. Verify the device and service status before taking action.'
             message = (f"Return deadline: still {current.pid}, IF0={current.driver or 'unbound'}, "
                        f"origin={entry.origin_pid}, from={entry.return_phase or 'unknown'}, END={end}. "
                        f"100a/xpad unconfirmed. Check USB ID and interface 0. {advice}")
@@ -2508,13 +2511,27 @@ def desktop_status(manager):
             if not entry.end_attempted or port not in manager.leases:
                 return view('unknown')
             current = observed.get(port)
-            if current and (current.parent != entry.device.parent or len(observed) != 1):
+            if current and (current.parent != entry.device.parent or current.pid != entry.device.pid
+                            or len(observed) != 1 or len(entries) != 1
+                            or current.driver == 'gs_native' and current.token != entry.device.token):
                 return view('unknown')
             return view('blocked', current)
     if manager.paused:
         if manager.returned():
             if any(d.driver not in START_OWNERS for d in observed.values()):
                 return view('unknown')
+            # The privileged resume check also requires every retained
+            # released entry to be present. Wait out transient USB gaps.
+            for port, entry in entries.items():
+                current = observed.get(port)
+                if (entry.phase != 'released' or entry.status_conflict
+                        or entry.device.pid not in FALLBACK_PIDS):
+                    return view('unknown')
+                if current is None:
+                    return view('returning')
+                if (current.pid != entry.device.pid or current.token != entry.device.token
+                        or current.parent != entry.device.parent or current.driver != 'xpad'):
+                    return view('unknown')
             return view('paused')
         for port, entry in entries.items():
             if entry.phase in ('ending', 'returning'):

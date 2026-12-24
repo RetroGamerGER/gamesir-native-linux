@@ -63,6 +63,33 @@ class ServiceDesktop(unittest.TestCase):
         self.wait.tick()
         self.phase('paused')
 
+    def test_replacement_is_never_named_as_a_receiver_to_unplug(self):
+        for pid, driver in (('109c', 'xpad'), ('105e', 'gs_native'), ('106b', 'gs_native')):
+            with self.subTest(pid=pid, driver=driver):
+                self.setUp()
+                self.expire()
+                d = self.device
+                self.host.devices[d.port] = fixture.device(d.port, pid, 88, driver)
+                self.wait.tick()
+                self.assertEqual(self.phase('unknown')['pid'], '')
+
+    def test_returned_device_removed_briefly_is_not_ready_for_resume(self):
+        self.expire()
+        d = self.device
+        self.host.devices[d.port] = fixture.device(d.port, '100a', 9, 'xpad')
+        self.wait.tick()
+        self.host.now += 1.1
+        self.wait.tick()
+        self.phase('paused')
+        self.host.devices.clear()
+        self.wait.tick()
+        self.assertIn(d.port, self.manager.entries)
+        self.phase('returning')
+        self.host.now += 10.1
+        self.wait.tick()
+        self.assertFalse(self.manager.entries)
+        self.phase('paused')
+
     def test_pause_survives_reboot_and_history_does_not_authorize_resume(self):
         self.expire()
         self.host.boot_id = 'next-boot'
