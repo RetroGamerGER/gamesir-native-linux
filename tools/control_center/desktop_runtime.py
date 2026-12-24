@@ -17,7 +17,7 @@ import subprocess
 import time
 
 from artifacts import BackendError
-from desktop_plan import HISTORY, LOCAL_27, LOCAL_29, PUBLIC_28, PUBLIC_30, PUBLIC_31, TARGET
+from desktop_plan import HISTORY, LOCAL_27, LOCAL_29, PUBLIC_28, PUBLIC_30, PUBLIC_31, PUBLIC_32, TARGET
 from desktop_tmr import INTEGRATIONS
 from package_host import ENV, MODINFO, checked_executable, command, protected, read
 
@@ -110,7 +110,7 @@ def _loaded():
 def _matches(loaded, base, source, version):
     # The DKMS version alone cannot distinguish the sets of exact claim endpoints.
     required = PIDS
-    if version in HISTORY:
+    if version in HISTORY and version != PUBLIC_32:
         required = DD2_PIDS if version in (LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31) else LEGACY_PIDS
     return (bool(source) and loaded == (base, source) and
             all((DRIVER / ('acquire_' + pid)).is_file() for pid in required))
@@ -554,7 +554,8 @@ def finish_change(action, kernel, version, progress, *, prior_paused, replaced,
                                         ('0.1.0.alpha3-29', '0.1.0.alpha3-30'),
                                         ('0.1.0.alpha3-28', '0.1.0.alpha3-31'),
                                         ('0.1.0.alpha3-29', '0.1.0.alpha3-31'),
-                                        ('0.1.0.alpha3-30', '0.1.0.alpha3-31')):
+                                        ('0.1.0.alpha3-30', '0.1.0.alpha3-31'),
+                                        ('0.1.0.alpha3-32', '0.1.0.alpha3-33')):
             return action == 'repair' and replaced and bool(source) and source == previous_source
         return bool(source) and source != previous_source
 

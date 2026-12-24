@@ -41,11 +41,15 @@ class DesktopStatus(unittest.TestCase):
         with patch.object(client.os, 'fstat', return_value=self.info):
             return client.read_manager_status(state)
 
-    def show(self, phase):
+    def show(self, phase, result=None):
         self.writer.publish(self.manager)
         data = self.app.inspect()
         self.assertEqual(data['manager']['phase'], phase)
-        self.assertEqual(set(data['manager']), {'phase', 'paused', 'pid', 'driver', 'remaining'})
+        keys = {'phase', 'paused', 'pid', 'driver', 'remaining'}
+        if result is not None:
+            keys.add('return_state')
+            self.assertEqual(data['manager']['return_state'], result)
+        self.assertEqual(set(data['manager']), keys)
         self.assertEqual(data['fingerprint'], self.public[0]['fingerprint'])
         return data
 
@@ -72,9 +76,10 @@ class DesktopStatus(unittest.TestCase):
         self.assertEqual(state['manager']['remaining'], 30)
         self.host.now += 30.1
         self.wait.tick()
+        self.assertFalse(self.show('blocked', 'native')['actions'])
         self.host.devices[self.device.port] = standby.device(self.device.port, '106b', 8, 'xpad')
         self.wait.tick()
-        state = self.show('blocked')
+        state = self.show('blocked', 'failed')
         self.assertFalse(state['actions'])
         self.assertEqual(state['manager']['driver'], 'xpad')
         self.assertNotEqual(state['state'], 'paused')
@@ -83,13 +88,17 @@ class DesktopStatus(unittest.TestCase):
         self.assertFalse(self.show('blocked')['actions'])
         self.host.now += 10.1
         self.wait.tick(2)  # Removal, then first clean observation.
-        self.assertFalse(self.show('unknown')['actions'])
+        self.assertFalse(self.show('returning')['actions'])
         self.host.now += 1.1
         self.wait.tick()
-        state = self.show('paused')
+        state = self.show('paused', 'absent')
         self.assertEqual(state['state'], 'paused')
         self.assertIn('resume', state['actions'])
         self.assertNotIn('pause', state['actions'])
+        for pid, result in (('106b', 'native'), ('100a', 'stock')):
+            self.host.devices[self.device.port] = standby.device(self.device.port, pid, 9, 'xpad')
+            self.wait.tick()
+            self.assertIn('resume', self.show('paused', result)['actions'])
         self.assertTrue(self.manager.paused)
         self.payload.invoke.assert_not_called()
 
@@ -103,7 +112,51 @@ class DesktopStatus(unittest.TestCase):
         self.manager.tick()
         self.assertFalse(self.manager.entries)
         self.assertIsNone(self.app.pause_token)
+        # A new boot without a receiver is not a verified removal.
         self.assertEqual(self.show('paused')['state'], 'paused')
+        self.payload.invoke.assert_not_called()
+
+    def test_return_status_requires_exact_identity_owner_phase_and_pause(self):
+        row = dict(self.row, schema=2, paused=True, remaining=0)
+        for phase, result, pid, driver in (
+                ('paused', 'stock', '100a', 'xpad'), ('paused', 'absent', '', ''),
+                ('paused', 'native', '109c', 'xpad'), ('paused', 'native', '106b', 'free'),
+                ('blocked', 'native', '106b', 'gs_native'), ('blocked', 'native', '109c', 'gs_native'),
+                ('blocked', 'failed', '0924', 'gs_native'), ('blocked', 'failed', '105e', 'xpad')):
+            with self.subTest(phase=phase, result=result, pid=pid, driver=driver):
+                self.path.write_text(json.dumps(dict(row, phase=phase, return_state=result, pid=pid, driver=driver)))
+                data = self.show(phase, result)
+                self.assertEqual('resume' in data['actions'], phase == 'paused')
+                self.assertNotIn('pause', data['actions'])
+                if phase == 'blocked':
+                    self.assertFalse(data['actions'] or data['auto_update'])
+        self.payload.invoke.assert_not_called()
+
+    def test_malformed_return_status_cannot_open_an_action_or_expose_private_fields(self):
+        row = dict(self.row, schema=2, phase='paused', paused=True, return_state='stock', pid='100a', driver='xpad')
+        for delta in (dict(schema=1), dict(schema=3), dict(paused=False), dict(paused=1), dict(phase='active'),
+                      dict(return_state='absent'), dict(return_state=['stock']), dict(return_state='failed'),
+                      dict(return_state='native'), dict(return_state='private value'), dict(origin_pid='106b'),
+                      dict(stamp=self.now - 3_000_000_001), dict(remaining=False), dict(remaining=1),
+                      dict(pid='106b'), dict(driver='free'), dict(driver='gs_native'), dict(pid=[]),
+                      dict(return_state='native', pid='105e'), dict(return_state='native', driver='gs_native', pid='106b'),
+                      dict(phase='blocked'), dict(phase='blocked', return_state='failed'),
+                      dict(phase='blocked', return_state='failed', pid='106b', driver='other'),
+                      dict(phase='blocked', return_state='native', pid='106b'),
+                      dict(phase='blocked', return_state='native', pid='0924', driver='gs_native')):
+            with self.subTest(delta=delta):
+                self.path.write_text(json.dumps(dict(row, **delta)))
+                self.assertFalse(self.show('unknown')['actions'])
+        self.payload.invoke.assert_not_called()
+
+    def test_new_native_block_between_preview_and_resume_stops_authorization(self):
+        row = dict(self.row, schema=2, paused=True, return_state='native', pid='106b')
+        self.path.write_text(json.dumps(dict(row, phase='paused', driver='free')))
+        state = self.show('paused', 'native')
+        self.path.write_text(json.dumps(dict(row, phase='blocked', driver='gs_native')))
+        after = self.app.execute('resume', state['fingerprint'], Mock())
+        self.assertEqual(after['manager']['return_state'], 'native')
+        self.assertFalse(after['actions'])
         self.payload.invoke.assert_not_called()
 
     def test_denies_invalid_schema_types_ages_driver_and_private_fields(self):

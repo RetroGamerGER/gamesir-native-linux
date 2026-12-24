@@ -262,7 +262,7 @@ def stage_desktop(driver, app):
     from compact_catalog import validate as validate_compact, verified_envelope
     receipts = app / 'launcher-receipts'
     receipts.mkdir()
-    for revision in (9, 10, 11):
+    for revision in (9, 10, 11, 12):
         name = f'compact-rev{revision}.json'
         data = bounded_file(ROOT / 'tests/fixtures' / name, 16384)
         record = validate_compact(verified_envelope(data, policy), now=0, historical=True)

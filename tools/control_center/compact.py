@@ -5,6 +5,7 @@ import time
 
 from PySide6.QtCore import QObject, Property, QRunnable, QThreadPool, QTimer, Signal, Slot
 
+from desktop_client import valid_return_status
 from desktop_ui import token
 from desktop_inputs import NATIVE_PIDS
 from gyro_pose import GyroPose
@@ -98,6 +99,8 @@ class CompactModel(QObject):
         manager = data['manager']
         phase = manager.get('phase') if isinstance(manager, dict) else None
         if phase not in (*CHECK_ONLY, 'active', 'paused', 'receiver_wait', 'idle'):
+            return 'unknown'
+        if 'return_state' in manager and not valid_return_status(manager):
             return 'unknown'
         if phase == 'active' and (manager.get('pid') or manager.get('driver')) and (
                 manager.get('driver') != 'gs_native' or manager.get('pid') not in NATIVE_PIDS):
@@ -221,7 +224,16 @@ class CompactModel(QObject):
             elif driver == 'other':
                 detail += tr(' · anderer Treiber', ' · other driver')
         remaining = manager.get('remaining', 0)
-        if phase == 'blocked':
+        result = manager.get('return_state')
+        if phase == 'blocked' and result == 'native':
+            status = tr('Weiter im nativen Modus', 'Still in native mode')
+            hint = tr('Sitzung beendet. Ziehe nur diesen Empfänger ab und warte auf „Empfänger entfernt“.',
+                      'Session ended. Unplug only this receiver and wait for “Receiver removed”.')
+        elif phase == 'blocked' and result == 'failed':
+            status = tr('Rückgabe fehlgeschlagen', 'Receiver return failed')
+            hint = tr('Prüfe die USB-Kennung. Ziehe nur diesen Empfänger ab. Warte auf „Empfänger entfernt“.',
+                      'Check the USB ID. Unplug only this receiver. Wait for “Receiver removed”.')
+        elif phase == 'blocked':
             status = tr('Rückgabe fehlgeschlagen', 'Receiver return failed')
             if manager.get('paused') is not True:
                 hint = tr('Verwaltung nicht pausiert. Prüfe den Status und das Dienstprotokoll.',
@@ -234,8 +246,12 @@ class CompactModel(QObject):
                           'Wait for the lock to clear, then check the status.')
         elif phase == 'returning':
             status = tr('Rückgabe läuft', 'Returning receiver')
-            hint = tr('Lass den Empfänger eingesteckt. Der Dienst prüft die Rückgabe.',
-                      'Keep the receiver plugged in. The service is checking the return.')
+            if pid:
+                hint = tr('Lass den Empfänger eingesteckt. Der Dienst prüft die Rückgabe.',
+                          'Keep the receiver plugged in. The service is checking the return.')
+            else:
+                hint = tr('Bitte warte, bis der Dienst die Prüfung abgeschlossen hat.',
+                          'Please wait until the service finishes checking the receiver.')
         elif phase == 'cooldown':
             status = tr('Startpause', 'Startup delay')
             hint = tr('Zu viele Starts in kurzer Zeit. Der Dienst wartet vor dem nächsten Versuch.',
@@ -248,6 +264,19 @@ class CompactModel(QObject):
             status = tr('Warte auf Controller', 'Waiting for controller')
             hint = tr('Empfänger erkannt. Schalte den Controller ein.',
                       'Receiver detected. Turn on the controller.')
+        elif phase == 'paused' and result == 'absent':
+            status = tr('Empfänger entfernt', 'Receiver removed')
+            hint = tr('GameSir bleibt pausiert. Stecke den Empfänger wieder ein, um den Modus zu prüfen.',
+                      'GameSir stays paused. Plug the receiver back in to check its mode.')
+        elif phase == 'paused' and result in ('stock', 'native'):
+            if result == 'stock':
+                status = tr('Xbox-Modus bestätigt', 'Xbox mode confirmed')
+                hint = tr('Der Xbox-Treiber ist aktiv.', 'The Xbox driver is active.')
+            else:
+                status = tr('Empfänger im nativen Modus', 'Receiver in native mode')
+                hint = tr('Der Xbox-Modus ist unbestätigt.', 'Xbox mode is unconfirmed.')
+            if 'resume' in self.setup.snapshot.get('actions', ()):
+                hint += tr(' Mit „Fortsetzen“ wechselst du zu GameSir.', ' Choose Resume to switch to GameSir.')
         else:
             status = tr('Pausiert', 'Paused')
             hint = tr('Die Pause bleibt nach einem Neustart erhalten.',
@@ -317,6 +346,7 @@ class CompactModel(QObject):
                     distro={'garuda': 'Garuda', 'cachyos': 'CachyOS'}.get(data.get('distribution'), ''),
                     busy=bool(self.setup.job or self.live.session_active or self.task), blocked=self.live.blocked,
                     status=status, hint=hint, managerPhase=phase, receiverDetail=detail,
+                    returnState=manager.get('return_state', '') if phase in ('paused', 'blocked') else '',
                     checkOnly=check_only, canTest=phase in ('', 'active') and not paused,
                     canCalibrate=self.allow_calibration(),
                     canVibrate=bool(connected and sample.get('pid') in NATIVE_PIDS

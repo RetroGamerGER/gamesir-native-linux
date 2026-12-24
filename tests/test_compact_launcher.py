@@ -232,17 +232,17 @@ class Launcher(unittest.TestCase):
 
     def test_broken_ack_never_switches_menu(self):
         self.setup_menu()
-        self.store.activate(self.raw[27])
+        self.download(29)
         def broken(path, record, commit, cancelled):
             commit()
             raise BrokenPipeError()
         self.app.start = broken
         with self.assertRaises(BrokenPipeError):
-            self.app._open(self.versions[28], self.raw[28], True, lambda: False, lambda *args: None)
-        self.assertEqual(self.store.installed(), self.raw[27])
+            self.app._open(self.versions[29], self.raw[29], True, lambda: False, lambda *args: None)
+        self.assertEqual(self.store.installed(), self.raw[28])
         self.assertEqual(self.start.read_bytes(), self.data[26])
         self.assertFalse(self.stable.exists())
-        self.assertIsNone(self.store.pending_menu(self.versions[28]))
+        self.assertIsNone(self.store.pending_menu(self.versions[29]))
 
     def retry_stable(self):
         os.environ['APPIMAGE'] = str(self.stable)

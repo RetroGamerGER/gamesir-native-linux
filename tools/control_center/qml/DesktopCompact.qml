@@ -31,7 +31,9 @@ Rectangle {
     readonly property color alert: light ? "#b43638" : "#ff9f9b"
     readonly property color onAccent: light ? "#ffffff" : "#102e29"
     readonly property string phase: info.managerPhase
-    readonly property color statusInk: phase === "blocked" ? alert
+    readonly property color statusInk: info.returnState === "stock" ? ok
+        : info.returnState === "native" ? (light ? "#775000" : "#ffda85")
+        : phase === "blocked" ? alert
         : info.paused ? (light ? "#2158ad" : "#94caff")
         : phase === "returning" ? (light ? "#91420b" : "#ffb279")
         : phase === "receiver_wait" || phase === "cooldown" ? (light ? "#775000" : "#ffda85")
@@ -247,7 +249,7 @@ Rectangle {
                 font.letterSpacing: -titleSize * 0.043
             }
             Grid {
-                visible: !screen.info.receiverDetail && !screen.info.checkOnly
+                visible: !screen.info.receiverDetail && !screen.info.checkOnly && screen.info.returnState !== "absent"
                 columns: screen.phone ? 1 : 2
                 columnSpacing: screen.small ? 7 : 16
                 rowSpacing: 6
@@ -491,7 +493,7 @@ Rectangle {
         x: screen.inset
         width: screen.width - 2 * x
         y: features.y + features.height + 10
-        color: screen.phase === "blocked" ? screen.alert : screen.muted
+        color: screen.phase === "blocked" ? screen.statusInk : screen.muted
         wrapMode: Text.Wrap
     }
 

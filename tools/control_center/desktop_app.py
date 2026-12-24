@@ -166,6 +166,22 @@ def smoke(base):
                     raise RuntimeError('Unexpected initial state')
                 if not engine.window.findChild(QObject, 'compactCalibrate') or engine.window.grabWindow().isNull():
                     raise RuntimeError('Dashboard missing')
+                if previous == PREDECESSORS[-1] and pid == '106b':
+                    for phase, result, observed, owner in (
+                            ('blocked', 'native', pid, 'gs_native'), ('blocked', 'failed', pid, 'xpad'),
+                            ('paused', 'absent', '', ''), ('paused', 'native', pid, 'free'),
+                            ('paused', 'stock', '100a', 'xpad')):
+                        data = dict(schema=2, daemon=123, stamp=1000, pid=observed, driver=owner, phase=phase,
+                                    paused=True, remaining=0, return_state=result)
+                        manager = _validate_status(data, {'MainPID': '123'}, 2000)
+                        model.receive(with_manager(controller.inspect(), manager))
+                        app.processEvents()
+                        view = panel.view
+                        if (view['returnState'] != result or view['managerPhase'] != phase
+                                or view['checkOnly'] != (phase == 'blocked') or not view['hint']
+                                or view['canPause'] != (phase == 'paused') or view['connected']
+                                or controller.calls != [first] or engine.qml_errors):
+                            raise RuntimeError('Unexpected packaged return status ' + result)
                 if previous == PREDECESSORS[-1] and pid in ('106b', '0924'):
                     for phase, paused, owner in (('receiver_wait', False, 'gs_native'),
                                                  ('returning', True, 'gs_native'),
@@ -241,6 +257,7 @@ def smoke(base):
                 engine.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     print(f'PASS: CachyOS and Garuda auto-install, upgrades from {PREDECESSORS} to {TARGET}, '
-          'receiver status and pause, live sticks, calibration and vibration on 109c/105e/106b/0924, repair and removal '
+          'receiver status and pause, native/failed/absent/stock return, '
+          'live sticks, calibration and vibration on 109c/105e/106b/0924, repair and removal '
           '(synthetic), isolated payload probe, 0 system changes')
     return 0

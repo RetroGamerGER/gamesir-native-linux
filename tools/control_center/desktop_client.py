@@ -134,15 +134,40 @@ MANAGED = ('ready', 'waiting', 'active', 'missing', 'paused')
 MUTABLE = ('active', 'receiver_wait', 'paused', 'idle')
 
 
+def valid_return_status(data):
+    """Keep a verified pause distinct from a native receiver still held after END."""
+    if data.get('paused') is not True or type(data.get('remaining')) is not int or data['remaining']:
+        return False
+    phase, result = data.get('phase'), data.get('return_state')
+    pid, driver = data.get('pid'), data.get('driver')
+    if phase == 'paused':
+        if result == 'stock':
+            return pid == '100a' and driver == 'xpad'
+        if result == 'absent':
+            return pid == driver == ''
+        return result == 'native' and pid in ('106b', '109c') and driver in ('free', 'xpad')
+    if phase == 'blocked':
+        if result == 'native':
+            return pid in ('106b', '109c') and driver == 'gs_native'
+        return result == 'failed' and pid in NATIVE_PIDS and driver in ('gs_native', 'xpad')
+    return False
+
+
 def _validate_status(data, unit, now):
-    if (type(data) is not dict or data.keys() != STATUS_KEYS
+    if (type(data) is not dict or data.get('schema') not in (1, 2)
+            or data.keys() != (STATUS_KEYS if data['schema'] == 1 else STATUS_KEYS | {'return_state'})
             or any(type(data[k]) is not int for k in ('schema', 'daemon', 'stamp', 'remaining'))
-            or type(data['paused']) is not bool or data['schema'] != 1
+            or type(data['paused']) is not bool
             or data['daemon'] <= 0 or str(data['daemon']) != unit['MainPID']
             or data['stamp'] < 0 or not 0 <= now - data['stamp'] <= 3_000_000_000):
         raise ValueError('Invalid or expired status')
     phase, paused = data['phase'], data['paused']
     pid, driver, remaining = data['pid'], data['driver'], data['remaining']
+    if data['schema'] == 2:
+        if not valid_return_status(data):
+            raise ValueError('Inconsistent return status')
+        return dict(phase=phase, paused=paused, pid=pid, driver=driver, remaining=remaining,
+                    return_state=data['return_state'])
     if (phase not in (*MUTABLE, 'returning', 'blocked', 'unknown', 'cooldown')
             or pid not in ('', '100a', *NATIVE_PIDS) or driver not in ('', 'gs_native', 'xpad', 'free', 'other')
             or bool(pid) != bool(driver) or not 0 <= remaining <= 600

@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from artifacts import BackendError, CORE_GUARDS, HEX, MAX_PACKAGE
 from backend import digest
 from desktop_plan import (ACTIVATION_FILES, HANDOVER_PREDECESSORS, LEGACY, LOCAL_27, LOCAL_29,
-                          PREDECESSORS, PREVIOUS, PUBLIC_25, PUBLIC_26, PUBLIC_28, PUBLIC_30, PUBLIC_31, TARGET)
+                          PREDECESSORS, PREVIOUS, PUBLIC_25, PUBLIC_26, PUBLIC_28, PUBLIC_30, PUBLIC_31, PUBLIC_32, TARGET)
 from desktop_tmr import (GAMESCOPE, INTEGRATIONS, STEAM, TMR, VERSIONS,
                          archive_bytes, helper_installed, override_enabled)
 from package_alpm import Alpm, C, version_compare
@@ -35,7 +35,8 @@ PUBLIC_30_MTREE = '2a19e2bf8455bf7964802883d1feb9fc9fe63ff0915875806331708a62521
 LOCAL_27_MTREE = 'dee3b8f61ab28a0dedcbc1cea8784a43a6c10fa5355c0b3a3cc19aec4e6c584a'
 LOCAL_29_MTREE = 'dc902fbdf7278ea83e9ee655ca1fe5fa7cc81d3c913bfc4e21e54d2d35551624'
 PUBLIC_31_MTREE = '479d45c512104224932295519095049ecdba54ac550977d0aa6eb443b89a5416'
-TARGET_MTREE = 'c2b57ad2dd36655bc36dc7783abeea4e0f5699de85e861e80c9ea2bfa319b504'
+PUBLIC_32_MTREE = 'c2b57ad2dd36655bc36dc7783abeea4e0f5699de85e861e80c9ea2bfa319b504'
+TARGET_MTREE = '408e96e1a7598297f72aca5f62540cb8737429f1e46ce80c6851bf0f7362e849'
 DEPENDENCIES = (*DRIVER_DEPENDENCIES, 'polkit')
 OPTIONAL = {
     GAMESCOPE: (VERSIONS[GAMESCOPE],),
@@ -128,7 +129,7 @@ def _verified_previous(current=PREVIOUS):
     pins = {LEGACY: LEGACY_MTREE, PREVIOUS: PREVIOUS_MTREE,
             PUBLIC_25: PUBLIC_25_MTREE, PUBLIC_26: PUBLIC_26_MTREE, LOCAL_27: LOCAL_27_MTREE,
             PUBLIC_28: PUBLIC_28_MTREE, LOCAL_29: LOCAL_29_MTREE, PUBLIC_30: PUBLIC_30_MTREE,
-            PUBLIC_31: PUBLIC_31_MTREE}
+            PUBLIC_31: PUBLIC_31_MTREE, PUBLIC_32: PUBLIC_32_MTREE}
     return current in pins and _matches_mtree(current, pins[current]) and _intact(current)
 
 
