@@ -1,5 +1,40 @@
 # Alpha-Laufzeit und Besitzregeln
 
+## Lokale Revision -33 · Rückgabe und Wiederherstellung
+
+Der Dienst protokolliert für jede neue Übernahme `claim_start` und nach
+geprüfter Bindung `claim_verified`. Unter `devices` zeigt der private Status
+die anfängliche USB-Kennung (`origin_pid`), die Bindung der Schnittstelle 0
+vor der Übernahme (`claim_driver`) und den Anlass (`claim_reason`). Der
+Anlass beschreibt den Scan bei Dienststart, neuem Systemstart, kontrollierter
+Wiederübernahme, manuellem Fortsetzen, Gerätewechsel oder regulärer Erkennung.
+Fehlende Angaben älterer Sitzungen erscheinen als `unknown`.
+
+Die aktuelle Übernahme kann direkt bei `106b` oder `109c` beginnen, auch
+nach einer früheren Sitzung aus `100a`. `handover=1` bezeichnet einen
+ausdrücklichen Bindungsversuch beim Start. `pad=1` bezeichnet ein dabei
+empfangenes Gamepad-Paket. Beide bleiben historische Angaben.
+
+Für eine einzelne, sicher zuzuordnende Rückgabe zeigt die lokale Statusdatei
+in Schema 2 zusätzlich `return_state`. Sonst bleibt Schema 1 erhalten. Im
+privaten Status steht das Feld auf oberster Ebene und ist ohne eindeutigen
+Befund leer.
+
+| Phase | `return_state` | Bedeutung |
+| --- | --- | --- |
+| `blocked` | `native` | Direkt übernommen, END bestätigt, dieselbe native Instanz nach 30 Sekunden weiterhin an `gs_native`. Die Sperre bleibt bestehen. |
+| `blocked` | `failed` | Rückgabe ungeklärt, z. B. nach Start über `100a` oder fehlgeschlagenem END. |
+| `paused` | `absent` | Der Empfänger war mindestens zehn Sekunden nachweislich abwesend. |
+| `paused` | `native` | Ein nativer Empfänger ist sichtbar, etwa nach erneutem Einstecken. |
+| `paused` | `stock` | Aktuell ist `100a` mit `xpad` an Schnittstelle 0 bestätigt. |
+
+`end_confirmed` beschreibt nur das Ende der Sitzung. Auch nach bestätigter
+Abwesenheit kann `returned=true` gelten. Eine spätere Beobachtung von
+`100a/xpad` lässt den früheren Eintrag `physically_absent` unverändert.
+Die Anzeige erteilt keine Freigabe. Die Pause gilt bis zum ausdrücklichen
+Fortsetzen, eine gesperrte Sitzung bleibt geschützt. Der
+[Vergleichstest für 106b](106B_RETURN_COMPARISON.md) trennt beide Startwege.
+
 ## Lokale Revision -32 · G7 Pro Sunset BLVD
 
 Für den Empfänger mit der Kennung `3537:0924` gelten die Regeln des

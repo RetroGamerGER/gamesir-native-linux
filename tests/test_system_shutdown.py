@@ -64,7 +64,7 @@ class Shutdown(unittest.TestCase):
         self.query = target.start()
         self.addCleanup(target.stop)
 
-    def boot(self, via_stock=False, standby=False, count=1, pid='109c', host=None):
+    def boot(self, via_stock=False, standby=False, count=1, pid='109c', host=None, *, pad=1, handover=1):
         self.h = host or fixture.Fake([device(port=f'2-{i+1}', pid='100a' if via_stock else pid)
                                        for i in range(count)])
         self.m = s.Manager(self.h, lambda: self.h.now)
@@ -75,6 +75,7 @@ class Shutdown(unittest.TestCase):
             current = device(port, pid, 2, 'gs_native') if via_stock else old
             self.h.devices[port] = current
             proof = waiting(current) if standby else fixture.proof(current)
+            proof = proof.replace('pad=1', f'pad={pad}').replace('handover=1', f'handover={handover}')
             self.h.attest[port] = (0, proof)
             self.h.complete('bootstrap', port, output=proof)
         self.m.tick()
@@ -146,6 +147,8 @@ class Shutdown(unittest.TestCase):
             self.m.tick()
             self.assertEqual(self.m.paused, pause)
             self.assertEqual(self.h.calls, [] if pause else [('claim', '2-1'), ('info', '2-1')])
+            if not pause:
+                self.assertEqual(self.m.entries['2-1'].claim_reason, 'new_boot')
             self.assertFalse(self.m.shutdown_proofs)
             self.assertNotIn(self.entry.device.token, self.m.attempted)
 
@@ -423,6 +426,8 @@ class Shutdown(unittest.TestCase):
                 manager.tick()
                 manager.tick()
                 self.assertEqual(manager.entries['2-1'].phase, 'active')
+                self.assertEqual(manager.entries['2-1'].claim_reason, 'service_restart')
+                self.assertEqual(manager.entries['2-1'].claim_driver, 'free')
                 self.assertEqual(len(manager.budgets['2-1']), 2)
 
     def detached_host(self, pid='109c'):
@@ -720,6 +725,36 @@ class Shutdown(unittest.TestCase):
                 self.assertEqual(self.entry.phase, 'blocked')
                 self.assertFalse(self.m.shutdown_proofs)
 
+    def test_106b_return_depends_on_actual_binding_not_historical_flags(self):
+        for stock, pad, handover, outcome in product((False, True), (0, 1), (0, 1),
+                                                     ('deadline', 'failed_end', 'returned')):
+            with self.subTest(stock=stock, pad=pad, handover=handover, outcome=outcome):
+                self.boot(stock, pid='106b', pad=pad, handover=handover)
+                self.m.command('release')
+                self.m.tick()
+                self.h.complete('end', rc=int(outcome == 'failed_end'))
+                self.m.tick()
+                if outcome == 'returned':
+                    self.h.devices['2-1'] = device('2-1', '100a', 8, 'xpad')
+                    self.m.tick()
+                    self.h.now += 1.1
+                else:
+                    self.h.now += s.RETURN_SECONDS + .1
+                self.m.tick()
+                row = self.m.command('status')
+                claim = row['devices']['2-1']
+                self.assertEqual(claim['origin_pid'], '100a' if stock else '106b')
+                self.assertEqual(claim['end_confirmed'], outcome != 'failed_end')
+                self.assertEqual(row['returned'], outcome == 'returned')
+                self.assertEqual(row['return_state'], 'stock' if outcome == 'returned' else
+                                 'native' if not stock and outcome == 'deadline' else 'failed')
+                self.assertTrue(row['paused'])
+                if outcome != 'returned':
+                    with self.assertRaises(s.Unsafe):
+                        self.m.command('resume')
+                    self.assertIn('2-1', self.h.saved['leases'])
+                self.assertEqual(self.h.calls, [('end', '2-1')])
+
     def test_paused_deadline_reports_current_interface_and_end_separately_from_bootstrap(self):
         for standby, rc in product((True, False), (0, 1)):
             with self.subTest(standby=standby, rc=rc):
@@ -727,6 +762,8 @@ class Shutdown(unittest.TestCase):
                 phase = 'receiver_wait' if standby else 'active'
                 logs = {args[0]: data for args, data in self.h.logs}
                 self.assertEqual(logs['bootstrap_result']['origin_pid'], '100a')
+                self.assertEqual(self.m.status()['return_state'], 'failed')
+                self.assertEqual(self.m.status()['devices']['2-1']['end_confirmed'], not rc)
                 self.assertEqual(logs['return_end'], dict(port='2-1', origin_pid='100a',
                                  observed_driver='gs_native', observed_pid='106b', operation='end',
                                  end_succeeded=not rc, return_phase=phase))

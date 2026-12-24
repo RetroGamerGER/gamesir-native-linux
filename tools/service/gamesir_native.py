@@ -75,6 +75,8 @@ def input_status(output, tokens):
 # Discovery never adopts a foreign or unexplained existing native binding.
 # xpad is an optional previous owner, not a source of initialization or input.
 START_OWNERS = (None, "xpad")
+CLAIM_REASONS = ('service_start', 'new_boot', 'service_restart', 'resume',
+                 'replacement', 'discovery', 'unknown')
 STATUS_BUSY_EXIT = 4  # C client: only a getter's open(EBUSY), never an ioctl failure.
 DIAGNOSTIC_BYTES = 4096
 RECENT_FAILURES = 8
@@ -278,6 +280,10 @@ class Entry:
     acquisition_failure: str = ''
     healthy_since: float | None = None
     healthy_last: float | None = None
+    # Diagnostics only. An older lease may not describe the initial owner.
+    claim_reason: str = 'unknown'
+    claim_driver: str = 'unknown'
+    direct_timeout: bool = False
     # Local observations only. Never infer a new stop proof from a saved
     # error string, a bootstrap diagnostic or a previous daemon's timeout.
     return_phase: str = ''
@@ -321,6 +327,10 @@ class Manager:
         self.upgrade_targets = None
         self.upgrade_since = None
         self.discovery_deferred = set()
+        # One-scan context for logging only. Never used to permit a claim.
+        self.discovery_reason = 'service_start'
+        self.restart_devices = {}
+        self.absence_confirmed = False
         self.restart_xpad = saved.get('restart_xpad')
         for port, record in self.leases.items():
             # Historical records contain only Device metadata. They have no
@@ -342,6 +352,11 @@ class Manager:
             entry.publication_attempted = record.get('publication_attempted', False)
             entry.publication_failure = record.get('publication_failure', '')
             entry.acquisition_failure = record.get('acquisition_failure', '')
+            if record.get('claim_reason') in CLAIM_REASONS:
+                entry.claim_reason = record['claim_reason']
+            if record.get('claim_driver') in ('free', 'xpad'):
+                entry.claim_driver = record['claim_driver']
+            entry.direct_timeout = record.get('direct_timeout') is True
             if (type(entry.publication_deadline) not in (int, float) or
                     not 0 <= entry.publication_deadline < 1e12 or
                     type(entry.publication_attempted) is not bool or
@@ -534,6 +549,9 @@ class Manager:
             "end_attempted": entry.end_attempted,
             "cleanup_attempted": entry.cleanup_attempted,
             "origin_pid": entry.origin_pid,
+            "claim_reason": entry.claim_reason,
+            "claim_driver": entry.claim_driver,
+            "direct_timeout": entry.direct_timeout,
             "bootstrap_started": entry.bootstrap_started,
             "end_succeeded": entry.end_succeeded,
             "bootstrap_diagnostic": entry.bootstrap_diagnostic,
@@ -693,6 +711,8 @@ class Manager:
                    for port in self.leases):
                 raise Unsafe("Unresolved ownership/recovery; verify return before resuming")
             self.paused = False
+            self.discovery_reason = 'resume'
+            self.absence_confirmed = False
             self.attempted.clear()
             self.budgets.clear()
             self.entries = {p: e for p, e in self.entries.items() if e.phase in ("active", "receiver_wait")}
@@ -709,9 +729,16 @@ class Manager:
                 "recent_failures": self.recent_failures,
                 "port_errors": self.port_errors,
                 "returned": self.returned(),
+                # The management barrier also clears after stable absence.
+                # Only a current 100a/xpad observation can report 'stock'.
+                "return_state": desktop_status(self).get('return_state', ''),
                 "upgrade_ready": self.upgrade_ready(),
                 "return_scope": "managed ports only; uninstaller separately verifies all native bindings",
                 "devices": {p: {"pid": e.device.pid, "phase": e.phase,
+                                "origin_pid": e.origin_pid,
+                                "claim_reason": e.claim_reason,
+                                "claim_driver": e.claim_driver,
+                                "end_confirmed": e.end_attempted is True and e.end_succeeded is True,
                                 "error": e.error, "busy": bool(e.job),
                                 "present": None if self.scan_error or p in self.port_errors else p in self.observed,
                                 "observed_pid": self.observed[p].pid if p in self.observed else None,
@@ -1518,9 +1545,13 @@ class Manager:
                     and entry.phase == 'returning' and entry.return_phase in ('active', 'receiver_wait')
                     and entry.end_succeeded and current == entry.device and valid_kernel_tokens(entry.kernel_tokens)):
                 entry.paused_timeout = (current, tuple(entry.kernel_tokens), entry.deadline)
+                entry.direct_timeout = entry.origin_pid == current.pid and current.pid in RECEIVER_PIDS
             end = 'confirmed' if entry.end_succeeded else 'unconfirmed'
             if current != entry.device:
                 advice = 'Receiver instance or owner changed. Verify the device before taking any action.'
+            elif entry.direct_timeout:
+                advice = ('Already native at claim. END stopped the session. Keep management paused. '
+                          'Unplug only this receiver until absence is confirmed, then check its mode.')
             elif self.paused:
                 advice = 'Keep management paused. If stuck, unplug only this receiver until absence is confirmed.'
             else:
@@ -1633,6 +1664,11 @@ class Manager:
             self.tmr.tick()
             return
         self.observed = devices
+        reason, self.discovery_reason = self.discovery_reason, 'discovery'
+        restarts, self.restart_devices = self.restart_devices, {}
+        replacements = set()
+        if devices:
+            self.absence_confirmed = False
         if self.direct_stop:
             expected = self.direct_stop[0]
             if (devices.errors or devices != {expected.port: expected} or live_boot != self.budget_boot
@@ -1644,6 +1680,8 @@ class Manager:
             restart = None
             self.budgets.clear()
             if self.budget_boot is not None and live_boot is not None:
+                reason, restarts = 'new_boot', {}
+                self.absence_confirmed = False
                 # A proven host reboot destroys old kernel objects. This is
                 # different from restarting this daemon within the same boot.
                 # Keep explicit pause, discard only obsolete epoch ownership.
@@ -1713,6 +1751,8 @@ class Manager:
                         self.leases.pop(port, None)
                         self.entries.pop(port)
                         self.save()
+                        if self.paused and not devices and not self.entries and not self.leases:
+                            self.absence_confirmed = True
                     continue
                 entry.absent_since = None
                 same = current.token == entry.device.token and current.parent == entry.device.parent
@@ -1725,6 +1765,7 @@ class Manager:
                         # Retire only this verified free instance. Recheck
                         # observation, owner, claim and rate limit on a fresh tick.
                         self.attempted.discard(current.token)
+                        self.restart_devices[port] = current
                         self.leases.pop(port)
                         self.entries.pop(port)
                         self.discovery_deferred.add(port)
@@ -1753,6 +1794,7 @@ class Manager:
                         continue
                     # Re-enumeration after a running session is a fresh device.
                     # No handover follows a port or hub replacement implicitly.
+                    replacements.add(port)
                     self.leases.pop(port, None)
                     self.entries.pop(port)
                     self.save()
@@ -1834,9 +1876,14 @@ class Manager:
             if not self.budget_available(port):
                 self.entries[port] = Entry(device, "cooldown", origin_pid=device.pid)
                 continue  # Budget checked before acquisition, including free IF0.
-            entry = self.entries[port] = Entry(device, "checking_start", origin_pid=device.pid)
+            why = ('service_restart' if restarts.get(port) == device else
+                   'replacement' if port in replacements else reason)
+            entry = self.entries[port] = Entry(device, "checking_start", origin_pid=device.pid,
+                                               claim_reason=why, claim_driver=device.driver or 'free')
             try:
                 self.remember(entry)  # Claim intent survives a partial bind/crash.
+                self.host.log('claim_start', port=port, origin_pid=device.pid,
+                              claim_reason=why, claim_driver=entry.claim_driver)
                 self.host.claim(device)
                 try:
                     fresh = self.host.scan()
@@ -1849,6 +1896,8 @@ class Manager:
                     raise Unsafe("Instance changed while acquiring native driver")
                 entry.device = current
                 self.remember(entry)
+                self.host.log('claim_verified', port=port, origin_pid=device.pid,
+                              claim_reason=why, claim_driver=entry.claim_driver)
                 if device.pid in NATIVE_PIDS:
                     self.begin_bootstrap(entry)
                 else:
@@ -2568,12 +2617,15 @@ def system_shutdown_target(*, service_only=False):
 
 def desktop_status(manager):
     """Advisory, redacted view. Never publish paths, tokens, errors or commands."""
-    def view(phase, device=None, remaining=0):
+    def view(phase, device=None, remaining=0, *, result=''):
         driver = device.driver if device else ''
         if device and driver not in ('gs_native', 'xpad'):
             driver = 'free' if driver is None else 'other'
-        return dict(phase=phase, paused=manager.paused, pid=device.pid if device else '',
-                    driver=driver, remaining=math.ceil(max(0, min(600, remaining))))
+        row = dict(phase=phase, paused=manager.paused, pid=device.pid if device else '',
+                   driver=driver, remaining=math.ceil(max(0, min(600, remaining))))
+        if result:
+            row['return_state'] = result
+        return row
 
     observed, entries = manager.observed, manager.entries
     if (manager.stopping or manager.scan_error or manager.port_errors or manager.tmr.runs
@@ -2590,6 +2642,15 @@ def desktop_status(manager):
                             or len(observed) != 1 or len(entries) != 1
                             or current.driver == 'gs_native' and current.token != entry.device.token):
                 return view('unknown')
+            if (manager.paused and current and current.pid in NATIVE_PIDS
+                    and current.driver in ('gs_native', 'xpad')):
+                # This display hint survives a daemon restart, unlike the
+                # live stop proof. Both outcomes keep the lease and block resume.
+                direct = (entry.direct_timeout and entry.origin_pid == current.pid
+                          and current.pid in RECEIVER_PIDS and current == entry.device
+                          and current.driver == 'gs_native' and entry.end_succeeded is True
+                          and entry.end_attempted is True and valid_kernel_tokens(entry.kernel_tokens))
+                return view('blocked', current, result='native' if direct else 'failed')
             return view('blocked', current)
     if manager.paused:
         if manager.returned():
@@ -2607,12 +2668,22 @@ def desktop_status(manager):
                 if (current.pid != entry.device.pid or current.token != entry.device.token
                         or current.parent != entry.device.parent or current.driver != 'xpad'):
                     return view('unknown')
+            # Describe the *current* binding even after a replug. This
+            # does not change any previous failure record or resume policy.
+            if len(observed) == 1:
+                current = next(iter(observed.values()))
+                if current.pid == '100a' and current.driver == 'xpad':
+                    return view('paused', current, result='stock')
+                if current.pid in RECEIVER_PIDS:
+                    return view('paused', current, result='native')
+            if not observed and manager.absence_confirmed:
+                return view('paused', result='absent')
             return view('paused')
         for port, entry in entries.items():
             if entry.phase in ('ending', 'returning'):
                 remaining = entry.deadline - manager.clock() if entry.phase == 'returning' else 0
                 return view('returning', observed.get(port), remaining)
-        if not manager.leases and entries and manager.normal_since is not None:
+        if not manager.leases and (manager.absence_confirmed or entries and manager.normal_since is not None):
             return view('returning')
         return view('unknown')
     if not entries and not observed and not manager.leases:
@@ -2658,7 +2729,8 @@ class DesktopStatus:
             fd, temporary = tempfile.mkstemp(dir=self.path.parent, prefix='.gamesir-status-')
             try:
                 with os.fdopen(fd, 'wb') as stream:
-                    stream.write(json.dumps(dict(schema=1, daemon=os.getpid(), stamp=now, **data)).encode())
+                    schema = 2 if 'return_state' in data else 1
+                    stream.write(json.dumps(dict(schema=schema, daemon=os.getpid(), stamp=now, **data)).encode())
                     stream.flush()
                     os.fchmod(stream.fileno(), 0o644)
                 os.replace(temporary, self.path)
