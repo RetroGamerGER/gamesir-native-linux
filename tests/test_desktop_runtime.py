@@ -18,7 +18,7 @@ import desktop_runtime as rt
 from artifacts import BackendError
 
 KERNEL = '7.3.8-1-cachyos'
-VERSION = '0.1.0.alpha3-33'
+VERSION = '0.1.0.alpha3-34'
 PUBLIC_26 = '0.1.0.alpha3-26'
 BASE = '0.1.0.alpha3'
 SOURCE = '8AF4202815708402A51EAB3'
@@ -154,6 +154,144 @@ class RuntimeTests(unittest.TestCase):
     def inspect(self):
         return rt.inspect_runtime(self.release, VERSION)
 
+    def recovery(self, pid='109c', live=True):
+        self.uid = 0
+        self.running()
+        port = self.receiver(pid, live).parent
+        self.write(port / 'busnum', '1')
+        self.write(port / 'devnum', '10')
+        self.write(rt.DRIVER / ('release_upgrade_' + pid), '')
+        st = port.stat()
+        token = f'{BOOT}:{port.resolve()}:{st.st_dev}:{st.st_ino}:1:10:{pid}'
+        d = dict(port=port.name, driver='gs_native', pid=pid, token=token)
+        self.save(True, {port.name: dict(device=d)})
+        row = dict(phase='blocked', observed_driver='gs_native', observed_pid=pid, pid=pid, present=True,
+                   busy=False, status_conflict='', end_confirmed=True, error='return deadline')
+        self.reply.update(paused=True, return_state='recoverable', devices={port.name: row})
+        return port, row, d
+
+    def complete_recovery(self, port, row, device, phase, **extra):
+        self.save(False, {port.name: dict(device=device)})
+        row.update(phase=phase, origin_pid=device['pid'], error='', claim_reason='recover',
+                   claim_driver='free', end_confirmed=False)
+        row.update(extra)
+        self.reply.update(paused=False, return_state='')
+        return self.reply
+
+    def test_manager_and_desktop_worker_reconnect_without_usb_replacement(self):
+        import test_service_manager as f
+        import desktop_client
+        import test_desktop_plan as plan
+        for product in ('109c', '106b'):
+            port, _, dev = self.recovery(product)
+            host = f.Fake([f.service.Device(port.name, dev['token'], 'hub', product, 1, 10, 'xpad')])
+            host.boot_id = BOOT
+            manager = f.service.Manager(host, lambda: host.now)
+            manager.tick()
+            native = host.devices[port.name]
+            proof = f.proof(native).replace('handover=1', 'handover=0').replace('pad=1', 'pad=0')
+            host.attest[port.name] = (0, proof)
+            host.complete('bootstrap', output=proof)
+            manager.tick()
+            manager.tick()
+            self.assertEqual(manager.entries[port.name].phase, 'active')
+            manager.command('release')
+            manager.tick()
+            host.complete('end')
+            manager.tick()
+            host.now += 31
+            manager.tick()
+            public = plan.snapshot(VERSION, state='waiting')[0]
+            available = desktop_client.with_manager(public, f.service.desktop_status(manager))
+            self.assertEqual(available['actions'], ['recover'])
+            def peer(daemon, request='status'):
+                self.assertEqual(daemon, 77)
+                return manager.command(request)
+            def advance(dt):
+                host.now += dt
+                if manager.entries[port.name].phase == 'bootstrapping':
+                    fresh = proof.replace('instance_token=10', 'instance_token=42')
+                    host.attest[port.name] = (0, fresh)
+                    host.complete('bootstrap', output=fresh)
+                manager.tick()
+            with (patch.object(rt, '_manager', peer), patch.object(rt, '_saved', host.load),
+                  patch.object(rt.time, 'monotonic', lambda: host.now), patch.object(rt.time, 'sleep', advance)):
+                prior = rt.pre_change('recover', VERSION)
+                state = rt.manager_change('recover', KERNEL, VERSION, self.steps.append, prior_paused=prior)
+            self.assertEqual(state['state'], 'ready')
+            self.assertEqual(host.devices[port.name], native)
+            self.assertEqual(host.calls.count(('end', port.name)), 1)
+            self.assertEqual(host.calls.count(('release_upgrade_' + product, port.name)), 1)
+            self.assertEqual(host.calls.count(('claim', port.name)), 2)
+            self.assertEqual(f.service.desktop_status(manager)['phase'], 'active')
+            self.assertFalse(manager.returned() or manager.paused or host.saved['paused'])
+
+    def test_explicit_recovery_validates_usb_and_persistent_lease_before_and_after(self):
+        for pid, live, expected in (('109c', True, 'ready'), ('106b', False, 'waiting')):
+            port, row, device = self.recovery(pid, live)
+            self.received.clear()
+            self.steps.clear()
+            def peer(daemon, request='status'):
+                self.assertEqual(daemon, 77)
+                self.received.append(request)
+                if request == 'recover':
+                    return self.complete_recovery(port, row, device, 'bootstrapping')
+                if not self.reply['paused']:
+                    row.update(phase='active' if live else 'receiver_wait')
+                return self.reply
+            with patch.object(rt, '_manager', peer), patch.object(rt.time, 'sleep'):
+                self.assertTrue(rt.pre_change('recover', VERSION))
+                result = rt.manager_change('recover', KERNEL, VERSION, self.steps.append, prior_paused=True)
+            self.assertEqual(result['state'], expected)
+            self.assertEqual(self.received, ['status', 'status', 'recover', 'status'])
+            self.assertEqual(self.steps, ['activating', 'verifying'])
+            self.assertFalse(self.changes)
+
+    def test_recovery_requires_private_permission_before_any_mutation(self):
+        port, row, device = self.recovery()
+        for change in (dict(end_confirmed=False), dict(present=False), dict(observed_driver='xpad'),
+                       dict(busy=True), dict(status_conflict='conflict'), dict(observed_pid='106b')):
+            with self.subTest(change=change):
+                self.reply['devices'][port.name] = dict(row, **change)
+                with self.assertRaises(BackendError):
+                    rt.manager_change('recover', KERNEL, VERSION, self.steps.append, prior_paused=True)
+        self.reply['devices'][port.name] = row
+        for action in ('pause', 'resume', 'remove', 'repair', 'steam_off'):
+            with self.assertRaises(BackendError):
+                rt.pre_change(action, VERSION)
+        self.reply.update(return_state='native')
+        with self.assertRaises(BackendError):
+            rt.pre_change('recover', VERSION)
+        self.reply.update(return_state='recoverable')
+        self.write(port / 'devnum', '11')
+        with self.assertRaises(BackendError):
+            rt.manager_change('recover', KERNEL, VERSION, self.steps.append, prior_paused=True)
+        self.assertEqual(set(self.received), {'status'})
+        self.assertFalse(self.changes or self.steps)
+
+    def test_recovery_rejects_replacement_failed_claim_and_wrong_origin_without_retries(self):
+        port, row, device = self.recovery()
+        before = dict(row)
+        for change in (dict(claim_reason='resume'), dict(observed_driver='xpad'),
+                       dict(origin_pid='100a'), dict(error='failed'), dict(present=False), {}):
+            self.received.clear()
+            self.save(True, {port.name: dict(device=device)})
+            self.reply.update(paused=True, return_state='recoverable')
+            self.reply['devices'][port.name] = row = dict(before)
+            self.write(port / 'devnum', '10')
+            def peer(daemon, request='status'):
+                self.received.append(request)
+                if request == 'recover':
+                    if not change:
+                        self.write(port / 'devnum', '12')
+                    return self.complete_recovery(port, row, device, 'active', **change)
+                return self.reply
+            with self.subTest(change=change), patch.object(rt, '_manager', peer):
+                with self.assertRaises(BackendError):
+                    rt.manager_change('recover', KERNEL, VERSION, self.steps.append, prior_paused=True)
+                self.assertEqual(self.received, ['status', 'recover'])
+        self.assertFalse(self.changes)
+
     def finish(self, action='install', paused=None, replaced=True):
         self.uid = 0
         return rt.finish_change(action, self.release, VERSION, self.steps.append,
@@ -257,6 +395,8 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(rt.upgrade_source(KERNEL, rt.PUBLIC_31), SOURCE)
         with self.assertRaisesRegex(BackendError, 'host_changed'):
             rt.upgrade_source(KERNEL, rt.PUBLIC_32)
+        with self.assertRaisesRegex(BackendError, 'host_changed'):
+            rt.upgrade_source(KERNEL, rt.LOCAL_33)
         self.assertEqual(rt.inspect_runtime(KERNEL, VERSION)['state'], 'restart')
         with self.assertRaisesRegex(BackendError, 'host_changed'):
             rt.upgrade_source(KERNEL, VERSION)
@@ -273,10 +413,10 @@ class RuntimeTests(unittest.TestCase):
     def test_upgrade_26_requires_existing_features_then_the_new_106b_interface(self):
         self.running()
         self.receiver()
-        for revision in (rt.LOCAL_27, rt.PUBLIC_28, rt.LOCAL_29, rt.PUBLIC_30, rt.PUBLIC_31, rt.PUBLIC_32):
+        for revision in (rt.LOCAL_27, rt.PUBLIC_28, rt.LOCAL_29, rt.PUBLIC_30, rt.PUBLIC_31, rt.PUBLIC_32, rt.LOCAL_33):
             self.assertEqual(rt.upgrade_source(KERNEL, revision), SOURCE)
         (rt.DRIVER / 'acquire_106b').unlink()
-        for revision in (rt.LOCAL_27, rt.PUBLIC_28, rt.LOCAL_29, rt.PUBLIC_30, rt.PUBLIC_31, rt.PUBLIC_32):
+        for revision in (rt.LOCAL_27, rt.PUBLIC_28, rt.LOCAL_29, rt.PUBLIC_30, rt.PUBLIC_31, rt.PUBLIC_32, rt.LOCAL_33):
             self.assertEqual(rt.inspect_runtime(KERNEL, revision)['state'], 'restart')
             with self.assertRaisesRegex(BackendError, 'host_changed'):
                 rt.upgrade_source(KERNEL, revision)
@@ -397,6 +537,8 @@ class RuntimeTests(unittest.TestCase):
                 (rt.PUBLIC_31, VERSION, SOURCE),
                 (rt.PUBLIC_32, VERSION, 'unexpected'),
                 (rt.PUBLIC_32, VERSION, None),
+                (rt.LOCAL_33, VERSION, 'unexpected'),
+                (rt.LOCAL_33, VERSION, None),
                 (rt.PUBLIC_30, rt.LOCAL_29, SOURCE),
                 (rt.LOCAL_29, rt.PUBLIC_28, SOURCE),
                 (rt.PUBLIC_28, rt.PUBLIC_31, 'unexpected'),
@@ -446,17 +588,23 @@ class RuntimeTests(unittest.TestCase):
     def test_30_to_31_reacquires_waiting_106b(self):
         self.check_same_source_handover(rt.PUBLIC_30, '106b', waiting=True)
 
-    def test_31_to_33_requires_changed_module_and_reacquires_109c(self):
+    def test_31_to_34_requires_changed_module_and_reacquires_109c(self):
         self.check_same_source_handover(rt.PUBLIC_31, after=VERSION, previous='previous-build')
 
-    def test_31_to_33_reacquires_waiting_106b(self):
+    def test_31_to_34_reacquires_waiting_106b(self):
         self.check_same_source_handover(rt.PUBLIC_31, '106b', waiting=True, after=VERSION, previous='previous-build')
 
-    def test_32_to_33_reacquires_active_106b(self):
+    def test_32_to_34_reacquires_active_106b(self):
         self.check_same_source_handover(rt.PUBLIC_32, '106b', after=VERSION)
 
-    def test_32_to_33_reacquires_waiting_109c(self):
+    def test_32_to_34_reacquires_waiting_109c(self):
         self.check_same_source_handover(rt.PUBLIC_32, '109c', waiting=True, after=VERSION)
+
+    def test_33_to_34_reacquires_active_109c(self):
+        self.check_same_source_handover(rt.LOCAL_33, '109c', after=VERSION)
+
+    def test_33_to_34_reacquires_waiting_106b(self):
+        self.check_same_source_handover(rt.LOCAL_33, '106b', waiting=True, after=VERSION)
 
     def check_same_source_handover(self, before, product='109c', waiting=False, *,
                                    after=rt.PUBLIC_31, previous=SOURCE):
@@ -486,8 +634,11 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.received, ['status', 'resume', 'status'])
         self.assertEqual([a[2] for a in self.changes], ['start', 'enable'])
 
-    def test_driver_33_keeps_explicit_pause_when_upgrading_32(self):
+    def test_driver_34_keeps_explicit_pause_when_upgrading_32(self):
         self.check_paused_update(rt.PUBLIC_32, VERSION, SOURCE)
+
+    def test_driver_34_keeps_explicit_pause_when_upgrading_33(self):
+        self.check_paused_update(rt.LOCAL_33, VERSION, SOURCE)
 
     def test_unchanged_source_does_not_authorize_reusing_a_running_module(self):
         self.running()
@@ -495,7 +646,7 @@ class RuntimeTests(unittest.TestCase):
         for before, after in (('0.1.0.alpha3-25', PUBLIC_26), (rt.PUBLIC_28, rt.LOCAL_29),
                               (rt.PUBLIC_28, rt.PUBLIC_30), (rt.LOCAL_29, rt.PUBLIC_30),
                               (rt.PUBLIC_28, rt.PUBLIC_31), (rt.LOCAL_29, rt.PUBLIC_31), (rt.PUBLIC_30, rt.PUBLIC_31),
-                              (rt.PUBLIC_32, VERSION)):
+                              (rt.PUBLIC_32, VERSION), (rt.LOCAL_33, VERSION)):
             args = dict(prior_paused=False, replaced=True, previous_source=SOURCE, verified_from=before)
             result = rt.finish_change('repair', self.release, after, self.steps.append, **args)
             self.assertEqual(result['state'], 'restart')
@@ -572,7 +723,7 @@ class RuntimeTests(unittest.TestCase):
     def test_30_to_31_preserves_preexisting_pause_with_no_managed_devices(self):
         self.check_paused_update(rt.PUBLIC_30, rt.PUBLIC_31, SOURCE)
 
-    def test_31_to_33_preserves_preexisting_pause_with_no_managed_devices(self):
+    def test_31_to_34_preserves_preexisting_pause_with_no_managed_devices(self):
         self.check_paused_update(rt.PUBLIC_31, VERSION, 'previous-build')
 
     def check_paused_update(self, before, after, previous):

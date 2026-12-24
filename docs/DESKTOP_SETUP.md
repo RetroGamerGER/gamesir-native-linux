@@ -40,6 +40,24 @@ This test requires the native motion sensor and does not change calibration.
 
 ## Empfängerstatus
 
+**Lokaler Teststand alpha30 mit Treiber -34.** Zeigt die App bei
+„Xbox-Modus ausstehend“ die Schaltfläche **GameSir wieder verbinden**,
+kannst du den Empfänger eingesteckt lassen. Schließe Spiele und Steam.
+Wähle die Schaltfläche einmal, wenn du wieder mit GameSir spielen willst.
+Die App prüft die Verbindung und zeigt die Eingabebereitschaft oder
+„Warte auf Controller“ an. Möchtest du zum Xbox-Treiber wechseln, lass
+die Verwaltung pausiert. Erst **Xbox-Modus bestätigt** belegt bei `109c`
+und `106b` eine Rückkehr zu `100a/xpad`. Bleibt der Status unklar,
+erzwinge keinen Wechsel und lösche keine Zustandsdateien.
+
+On local alpha30 with driver -34, **Waiting for Xbox mode** may offer
+**Reconnect GameSir**. Leave the receiver plugged in. Close games and
+Steam, then select this once for native play. For Xbox mode leave
+management paused and check for a confirmed return. See
+[recovery checks](INSTALLATION.md#6-release-ownership-and-recover-safely).
+
+### Weitere Meldungen
+
 * **Warte auf Controller** — Der Empfänger ist bereit. Schalte den
   Controller ein. Die App prüft die Verbindung selbst.
 * **Rückgabe läuft** — Lass den Empfänger eingesteckt. Der Dienst wartet

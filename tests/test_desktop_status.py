@@ -76,7 +76,7 @@ class DesktopStatus(unittest.TestCase):
         self.assertEqual(state['manager']['remaining'], 30)
         self.host.now += 30.1
         self.wait.tick()
-        self.assertFalse(self.show('blocked', 'native')['actions'])
+        self.assertEqual(self.show('blocked', 'recoverable')['actions'], ['recover'])
         self.host.devices[self.device.port] = standby.device(self.device.port, '106b', 8, 'xpad')
         self.wait.tick()
         state = self.show('blocked', 'failed')
@@ -115,6 +115,71 @@ class DesktopStatus(unittest.TestCase):
         # A new boot without a receiver is not a verified removal.
         self.assertEqual(self.show('paused')['state'], 'paused')
         self.payload.invoke.assert_not_called()
+
+    def test_recoverable_is_exclusive_ephemeral_and_distinct_from_resume(self):
+        state = self.show('receiver_wait')
+        self.assertNotIn('recover', state['actions'])
+        row = dict(self.row, schema=2, phase='blocked', paused=True, remaining=0,
+                   return_state='recoverable', pid='106b', driver='gs_native')
+        self.path.write_text(json.dumps(row))
+        # A stale preview must never acquire a newly visible capability.
+        self.app.execute('recover', state['fingerprint'], Mock())
+        self.payload.invoke.assert_not_called()
+        state = self.show('blocked', 'recoverable')
+        self.assertEqual(state['actions'], ['recover'])
+        self.assertFalse(state['auto_update'])
+        self.path.write_text(json.dumps(dict(row, pid='109c')))
+        self.app.execute('recover', state['fingerprint'], Mock())
+        self.payload.invoke.assert_not_called()
+        for change in (dict(phase='paused'), dict(phase='active'), dict(paused=False),
+                       dict(driver='xpad'), dict(pid='0924'), dict(pid='105e'),
+                       dict(pid='100a'), dict(remaining=1), dict(stamp=1)):
+            self.path.write_text(json.dumps(dict(row, **change)))
+            self.assertFalse(self.show('unknown')['actions'])
+
+    def test_recovery_button_after_failed_pause_and_fresh_native_status(self):
+        state = self.show('receiver_wait')
+        row = dict(self.row, schema=2, phase='blocked', paused=True, remaining=0,
+                   return_state='recoverable', pid='106b', driver='gs_native')
+        def invoke(action, *_):
+            if action == 'pause':
+                self.path.write_text(json.dumps(row))
+                return 'uncertain', 'receiver_blocked', 'verifying'
+            self.assertEqual(action, 'recover')
+            self.path.write_text(json.dumps(self.row))
+            return 'waiting', '', 'verifying'
+        self.payload.invoke.side_effect = invoke
+        after = self.app.execute('pause', state['fingerprint'], Mock())
+        self.assertEqual(after['actions'], ['recover'])
+        after = self.app.execute('recover', after['fingerprint'], Mock())
+        self.assertEqual(after['manager']['phase'], 'receiver_wait')
+        self.assertIn('pause', after['actions'])
+        self.assertNotIn('recover', after['actions'])
+        self.assertEqual(self.payload.invoke.call_count, 2)
+
+    def test_expired_pause_still_polls_while_public_block_is_pending(self):
+        state = self.show('receiver_wait')
+        def invoke(*args):
+            self.path.write_text(json.dumps(dict(self.row, phase='returning', paused=True)))
+            return 'uncertain', 'receiver_blocked', 'verifying'
+        self.payload.invoke.side_effect = invoke
+        result = self.app.execute('pause', state['fingerprint'], Mock())
+        self.assertEqual(result['manager']['phase'], 'returning')
+        self.assertFalse(result['actions'])
+        self.assertIsNone(self.app.pending)
+
+    def test_recovery_lost_reply_and_lagging_snapshot_never_enable_second_attempt(self):
+        row = dict(self.row, schema=2, phase='blocked', paused=True, remaining=0,
+                   return_state='recoverable', pid='106b', driver='gs_native')
+        self.path.write_text(json.dumps(row))
+        for reply in [('waiting', '', 'verifying'), ('uncertain', 'activation_failed', 'verifying')]:
+            state = self.show('blocked', 'recoverable')
+            self.payload.invoke.return_value = reply
+            result = self.app.execute('recover', state['fingerprint'], Mock())
+            self.assertFalse(result['actions'])
+            self.assertIsNone(self.app.pending)
+            self.assertIn(result.get('manager', {}).get('phase'), ('unknown', 'blocked'))
+        self.assertEqual(self.payload.invoke.call_count, 2)
 
     def test_return_status_requires_exact_identity_owner_phase_and_pause(self):
         row = dict(self.row, schema=2, paused=True, remaining=0)

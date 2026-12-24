@@ -166,8 +166,9 @@ def smoke(base):
                     raise RuntimeError('Unexpected initial state')
                 if not engine.window.findChild(QObject, 'compactCalibrate') or engine.window.grabWindow().isNull():
                     raise RuntimeError('Dashboard missing')
-                if previous == PREDECESSORS[-1] and pid == '106b':
+                if previous == PREDECESSORS[-1] and pid in ('109c', '106b'):
                     for phase, result, observed, owner in (
+                            ('blocked', 'recoverable', pid, 'gs_native'),
                             ('blocked', 'native', pid, 'gs_native'), ('blocked', 'failed', pid, 'xpad'),
                             ('paused', 'absent', '', ''), ('paused', 'native', pid, 'free'),
                             ('paused', 'stock', '100a', 'xpad')):
@@ -180,9 +181,11 @@ def smoke(base):
                         if (view['returnState'] != result or view['managerPhase'] != phase
                                 or view['checkOnly'] != (phase == 'blocked') or not view['hint']
                                 or view['canPause'] != (phase == 'paused') or view['connected']
+                                or view['canRecover'] != (result == 'recoverable')
+                                or engine.window.findChild(QObject, 'compactRecover').isVisible() != view['canRecover']
                                 or controller.calls != [first] or engine.qml_errors):
                             raise RuntimeError('Unexpected packaged return status ' + result)
-                if previous == PREDECESSORS[-1] and pid in ('106b', '0924'):
+                if previous == PREDECESSORS[-1] and pid in ('109c', '106b', '0924'):
                     for phase, paused, owner in (('receiver_wait', False, 'gs_native'),
                                                  ('returning', True, 'gs_native'),
                                                  ('blocked', True, 'xpad'), ('paused', True, ''),
@@ -257,7 +260,7 @@ def smoke(base):
                 engine.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     print(f'PASS: CachyOS and Garuda auto-install, upgrades from {PREDECESSORS} to {TARGET}, '
-          'receiver status and pause, native/failed/absent/stock return, '
+          'receiver status and pause, native/failed/absent/stock return, explicit recovery button, '
           'live sticks, calibration and vibration on 109c/105e/106b/0924, repair and removal '
           '(synthetic), isolated payload probe, 0 system changes')
     return 0

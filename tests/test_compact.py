@@ -85,7 +85,7 @@ class Compact(unittest.TestCase):
                                               error='', gyro=[1, 0, -.5], buttons=['L4'], lt=.5)
         self.vibrate = Mock(return_value='ok')
         self.calibrate = Mock()
-        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha29'},
+        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha30'},
                                           'driver': {'version': TARGET}}, b'fixture'))
 
     def open(self, initial=None, auto=True, *, updater=None, forwarded=False):
@@ -108,6 +108,28 @@ class Compact(unittest.TestCase):
         self.engine.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.assertFalse(self.engine.qml_errors, self.engine.qml_errors[:2])
+
+    def test_only_explicit_recovery_click_changes_an_eligible_block(self):
+        block = dict(phase='blocked', paused=True, remaining=0, pid='109c', driver='gs_native',
+                     return_state='recoverable')
+        self.open(fixture('waiting', manager=block, actions=['recover'], tmr=True, steam=True))
+        self.assertTrue(self.panel.view['canRecover'])
+        self.assertTrue(self.panel.view['checkOnly'])
+        self.assertFalse(self.panel.view['canPause'] or self.panel.view['canSteam']
+                         or self.panel.view['canVibrate'] or self.panel.view['canCalibrate'])
+        for action in ('resume', 'pause', 'steam', 'gamescope', 'calibrate', 'inputs', 'gyro', 'paddles', 'vibration'):
+            self.panel.action(action)
+        self.assertFalse(self.model.job or self.panel.reserved() or self.controller.writes)
+        self.controller.result = fixture('ready', actions=['pause'], manager=dict(
+            phase='active', paused=False, remaining=0, pid='109c', driver='gs_native'))
+        self.panel.action('recover')
+        self.panel.action('recover')
+        self.wait(lambda: not self.model.job and self.panel.view['connected'])
+        self.assertEqual([row[0] for row in self.controller.writes], ['recover'])
+        self.assertFalse(self.panel.view['canRecover'])
+        self.assertTrue(self.panel.view['canPause'])
+        self.panel.action('recover')
+        self.assertIsNone(self.model.job)
 
     def wait(self, check):
         until = time.monotonic() + 4
@@ -165,8 +187,8 @@ class Compact(unittest.TestCase):
     def test_manual_check_hands_off_verified_bytes_and_closes_dialog_once(self):
         updater = Mock()
         updater.run.side_effect = ['local', 'cancelled']
-        self.update.return_value = ({'app': {'version': '0.1.0.alpha30'},
-                                     'driver': {'version': '0.1.0.alpha3-34'}}, b'future')
+        self.update.return_value = ({'app': {'version': '0.1.0.alpha31'},
+                                     'driver': {'version': '0.1.0.alpha3-35'}}, b'future')
         self.open(updater=updater)
         self.model.setAutomaticUpdates(False)
         self.panel.action('updates')
@@ -200,7 +222,7 @@ class Compact(unittest.TestCase):
     def test_unverified_or_wrong_version_never_prompts(self):
         self.open(fixture('repair', installed=PREVIOUS, auto_update=False))
         self.assertFalse(self.controller.writes)
-        for changes in (dict(installed=TARGET), dict(installed='0.1.0.alpha3-34'),
+        for changes in (dict(installed=TARGET), dict(installed='0.1.0.alpha3-35'),
                         dict(installed='0.1.0.alpha3-20.2'), dict(distribution='arch'),
                         dict(error='host_changed'), dict(actions=[]), dict(fingerprint='')):
             self.model.auto_install = True
@@ -257,7 +279,7 @@ class Compact(unittest.TestCase):
         self.assertFalse(self.model.view['canInstall'])
 
     def test_newer_is_read_only_even_with_bogus_actions(self):
-        self.open(fixture('newer', installed='0.1.0.alpha3-34', tmr=True, actions=['remove', 'repair', 'pause']))
+        self.open(fixture('newer', installed='0.1.0.alpha3-35', tmr=True, actions=['remove', 'repair', 'pause']))
         self.wait(lambda: self.panel.view['connected'])
         for action in ('calibrate', 'vibration', 'pause', 'resume', 'steam', 'gamescope'):
             self.panel.action(action)
@@ -608,7 +630,7 @@ class Compact(unittest.TestCase):
         def slow(cancelled, *, previous):
             started.set()
             unblock.wait(3)
-            return {'app': {'version': '0.1.0.alpha30'}, 'driver': {'version': TARGET}}, b'late'
+            return {'app': {'version': '0.1.0.alpha31'}, 'driver': {'version': TARGET}}, b'late'
         self.update.side_effect = slow
         self.open()
         self.addCleanup(unblock.set)
@@ -626,13 +648,13 @@ class Compact(unittest.TestCase):
 
     def test_signed_app_update_with_unchanged_driver_and_failed_recheck(self):
         self.open()
-        self.update.return_value = ({'app': {'version': '0.1.0.alpha30'},
+        self.update.return_value = ({'app': {'version': '0.1.0.alpha31'},
                                      'driver': {'version': TARGET}}, b'fixture')
         self.panel.action('updates')
         self.wait(lambda: not self.panel.task)
         self.assertEqual(self.panel.view['updateStatus'], 'published')
-        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha30')
-        self.assertIn('0.1.0.alpha30', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
+        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha31')
+        self.assertIn('0.1.0.alpha31', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
         self.window.findChild(QObject, 'compactDialog').close()
         self.wait(lambda: not self.panel.reserved())
         self.update.side_effect = ValueError('untrusted')

@@ -10,7 +10,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 
 from i18n import choose_language
-from desktop_client import MUTABLE
+from desktop_client import MUTABLE, recoverable
 from desktop_plan import PLATFORMS, PREDECESSORS, TARGET
 
 
@@ -159,6 +159,7 @@ ACTIONS = {
     'gamescope_off': ('Gamescope deaktivieren', 'Disable Gamescope'),
     'pause': ('Treiber pausieren', 'Pause driver'),
     'resume': ('Treiber fortsetzen', 'Resume driver'),
+    'recover': ('GameSir wieder verbinden', 'Reconnect GameSir'),
     'install': ('Treiber einrichten', 'Set up driver'),
     'repair': ('Reparieren', 'Repair'),
     'remove': ('Deinstallieren', 'Uninstall'),
@@ -170,6 +171,8 @@ TOKEN = re.compile(r'[A-Za-z0-9._+@:-]{1,160}')
 
 
 def manager_allows(data, action=''):
+    if action == 'recover':
+        return isinstance(data.get('manager'), dict) and recoverable(data, data['manager'])
     if 'manager' not in data:
         return True
     manager = data['manager']
@@ -547,6 +550,10 @@ class DesktopModel(QObject):
             if self.step == 'authorizing':
                 body = tr('Bestätige die Freigabe nur im Systemdialog. Die App führt die weiteren Schritte automatisch aus.',
                           'Approve only in the system dialog. The app will complete the remaining steps automatically.')
+            elif action == 'recover' and self.step in ('activating', 'verifying'):
+                title = tr('GameSir wird verbunden', 'Reconnecting GameSir')
+                body = tr('Lass den Empfänger eingesteckt. Die App prüft die Verbindung zum GameSir-Treiber.',
+                          'Leave the receiver plugged in. The app is checking the GameSir driver connection.')
             elif action == 'pause' and self.step in ('activating', 'verifying'):
                 title = tr('Rückgabe läuft', 'Returning receiver')
                 body = tr('Lass den Empfänger eingesteckt. Nach Sitzungsende prüft der Dienst '

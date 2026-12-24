@@ -17,7 +17,7 @@ import subprocess
 import time
 
 from artifacts import BackendError
-from desktop_plan import HISTORY, LOCAL_27, LOCAL_29, PUBLIC_28, PUBLIC_30, PUBLIC_31, PUBLIC_32, TARGET
+from desktop_plan import HISTORY, LOCAL_27, LOCAL_29, LOCAL_33, PUBLIC_28, PUBLIC_30, PUBLIC_31, PUBLIC_32, TARGET
 from desktop_tmr import INTEGRATIONS
 from package_host import ENV, MODINFO, checked_executable, command, protected, read
 
@@ -110,7 +110,7 @@ def _loaded():
 def _matches(loaded, base, source, version):
     # The DKMS version alone cannot distinguish the sets of exact claim endpoints.
     required = PIDS
-    if version in HISTORY and version != PUBLIC_32:
+    if version in HISTORY and version not in (PUBLIC_32, LOCAL_33):
         required = DD2_PIDS if version in (LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31) else LEGACY_PIDS
     return (bool(source) and loaded == (base, source) and
             all((DRIVER / ('acquire_' + pid)).is_file() for pid in required))
@@ -253,7 +253,7 @@ def _restore_after_release(saved):
 
 def _manager(pid, request='status'):
     """Only trust a private socket owned by the exact process shown by systemd."""
-    _require(pid > 0 and request in ('status', 'release', 'resume'))
+    _require(pid > 0 and request in ('status', 'release', 'resume', 'recover'))
     protected(SOCKET.parent, directory=True)
     info = SOCKET.lstat()
     _require(stat.S_ISSOCK(info.st_mode) and not info.st_uid and not info.st_mode & 0o077)
@@ -291,7 +291,7 @@ def _live():
 def pre_change(action, installed):
     """False proves an active, unpaused manager; None grants no resume permission."""
     try:
-        _require(action in ('install', 'repair', 'remove', 'pause', 'resume', *INTEGRATIONS))
+        _require(action in ('install', 'repair', 'remove', 'pause', 'resume', 'recover', *INTEGRATIONS))
         _live()
         unit, saved = _service(), _saved()
         if not installed:
@@ -300,6 +300,11 @@ def pre_change(action, installed):
             reply = _manager(int(unit['MainPID']))
             _require(not saved or saved['paused'] == reply['paused'])
             _require(type(reply.get('tmr', {})) is dict and not reply.get('tmr', {}).get('busy_ports'))
+            if action == 'recover':
+                _require(installed == TARGET and reply.get('return_state') == 'recoverable'
+                         and _pause_return(reply) == 'blocked', 'receiver_blocked')
+            elif reply.get('return_state') == 'recoverable':
+                raise BackendError('receiver_blocked')
             if action == 'repair':
                 # The installed manager still owns the handover. An older
                 # failed END cannot be recovered by replacing its package.
@@ -357,6 +362,54 @@ def _verify_resume(reply, unit):
              and _service() == unit)
 
 
+def _recover(unit, reply, progress):
+    """Request one native recovery. No fallback release, rebind or resume on failure."""
+    pid = int(unit['MainPID'])
+    _require(_pause_return(reply) == 'blocked' and reply.get('return_state') == 'recoverable'
+             and len(reply['devices']) == 1, 'receiver_blocked')
+    port, entry = next(iter(reply['devices'].items()))
+    product = entry['pid']
+    saved = _saved()
+    _require(entry.get('end_confirmed') is True and entry['observed_driver'] == 'gs_native'
+             and saved and saved['paused'] and saved['leases'].keys() == {port}
+             and saved.get('boot_id') == read(BOOT_ID, 64), 'receiver_blocked')
+    device = saved['leases'][port].get('device', {})
+    token = device.get('token')
+    _require(device.get('port') == port and device.get('pid') == product
+             and device.get('driver') == 'gs_native' and isinstance(token, str)
+             and token.endswith(':' + product), 'receiver_blocked')
+    _check_receivers({port: token}, native=True)
+    _require(_service() == unit, 'host_changed')
+    progress('activating')
+    current = _manager(pid, 'recover')
+    progress('verifying')
+    deadline = time.monotonic() + 65
+    while True:
+        _require(not current['paused'] and current.get('return_state') == ''
+                 and current.get('returned') is False and current.get('scan_error') == ''
+                 and current.get('port_errors') == {} and current['devices'].keys() == {port}
+                 and current.get('tmr', {}).get('busy_ports') == [], 'activation_failed')
+        entry = current['devices'][port]
+        _require(entry.get('origin_pid') == entry.get('pid') == entry.get('observed_pid') == product
+                 and entry.get('present') is True and entry.get('observed_driver') == 'gs_native'
+                 and entry.get('claim_reason') == 'recover' and entry.get('claim_driver') == 'free'
+                 and entry.get('end_confirmed') is False and not entry.get('error')
+                 and entry.get('status_conflict') == '', 'activation_failed')
+        if entry.get('phase') in ('active', 'receiver_wait'):
+            final = _saved()
+            _require(final and not final['paused'] and final.get('boot_id') == saved['boot_id']
+                     and final['leases'].keys() == {port}
+                     and final['leases'][port].get('device') == device
+                     and _service() == unit, 'verification_failed')
+            _check_receivers({port: token}, native=True)
+            return current
+        _require(entry.get('phase') in ('bootstrapping', 'locating', 'attesting', 'input_check',
+                                        'awaiting_sensor', 'publishing_input')
+                 and time.monotonic() < deadline, 'activation_failed')
+        time.sleep(0.25)
+        current = _manager(pid)
+
+
 def manager_change(action, kernel, version, progress, *, prior_paused):
     """Verify an integration or explicitly change ownership via the private manager.
 
@@ -365,7 +418,7 @@ def manager_change(action, kernel, version, progress, *, prior_paused):
     """
     try:
         _require(os.geteuid() == 0 and type(prior_paused) is bool
-                 and action in ('pause', 'resume', *INTEGRATIONS))
+                 and action in ('pause', 'resume', 'recover', *INTEGRATIONS))
         _target(kernel, version)
         unit = _service()
         _require(unit['ActiveState'] == 'active' and unit['UnitFileState'] == 'enabled')
@@ -373,6 +426,12 @@ def manager_change(action, kernel, version, progress, *, prior_paused):
         reply = _manager(pid)
         _require(reply['paused'] is prior_paused and type(reply.get('tmr', {})) is dict
                  and not reply.get('tmr', {}).get('busy_ports'))
+        if action == 'recover':
+            _require(version == TARGET and prior_paused, 'receiver_blocked')
+            reply = _recover(unit, reply, progress)
+            result = _health(kernel, version, reply)
+            _require(result['state'] in ('ready', 'waiting'), 'verification_failed')
+            return result
         desired = action == 'pause' if action in ('pause', 'resume') else prior_paused
         if desired != prior_paused:
             if action == 'resume' and version == TARGET:
@@ -489,8 +548,8 @@ def handover_snapshot(prior_paused):
     return (pid, targets) if targets else None
 
 
-def _check_receivers(targets):
-    """Rebuild the manager's USB lifetime tokens before authorizing resume."""
+def _check_receivers(targets, *, native=False):
+    """Verify USB lifetime and the expected owner for an upgrade or recovery."""
     boot = read(BOOT_ID, 64)
     _require(BOOT_FORMAT.fullmatch(boot), 'activation_failed')
     for port, token in targets.items():
@@ -502,9 +561,10 @@ def _check_receivers(targets):
         stamp = path.stat()
         bus, address = int(read(path / 'busnum', 16)), int(read(path / 'devnum', 16))
         observed = f'{boot}:{path.resolve()}:{stamp.st_dev}:{stamp.st_ino}:{bus}:{address}:{product}'
+        driver = path / (port + ':1.0') / 'driver'
         _require(observed == token and read(path / 'idVendor', 32).lower() == '3537'
                  and read(path / 'idProduct', 32).lower() == product
-                 and not os.path.lexists(path / (port + ':1.0') / 'driver')
+                 and ((driver.is_symlink() and driver.resolve() == DRIVER) if native else not os.path.lexists(driver))
                  and os.path.samestat(stamp, path.stat()), 'activation_failed')
 
 
@@ -555,7 +615,9 @@ def finish_change(action, kernel, version, progress, *, prior_paused, replaced,
                                         ('0.1.0.alpha3-28', '0.1.0.alpha3-31'),
                                         ('0.1.0.alpha3-29', '0.1.0.alpha3-31'),
                                         ('0.1.0.alpha3-30', '0.1.0.alpha3-31'),
-                                        ('0.1.0.alpha3-32', '0.1.0.alpha3-33')):
+                                        ('0.1.0.alpha3-32', '0.1.0.alpha3-33'),
+                                        ('0.1.0.alpha3-32', '0.1.0.alpha3-34'),
+                                        ('0.1.0.alpha3-33', '0.1.0.alpha3-34')):
             return action == 'repair' and replaced and bool(source) and source == previous_source
         return bool(source) and source != previous_source
 

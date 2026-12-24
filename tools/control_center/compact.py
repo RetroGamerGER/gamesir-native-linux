@@ -5,7 +5,7 @@ import time
 
 from PySide6.QtCore import QObject, Property, QRunnable, QThreadPool, QTimer, Signal, Slot
 
-from desktop_client import valid_return_status
+from desktop_client import recoverable, valid_return_status
 from desktop_ui import token
 from desktop_inputs import NATIVE_PIDS
 from gyro_pose import GyroPose
@@ -225,7 +225,15 @@ class CompactModel(QObject):
                 detail += tr(' · anderer Treiber', ' · other driver')
         remaining = manager.get('remaining', 0)
         result = manager.get('return_state')
-        if phase == 'blocked' and result == 'native':
+        if phase == 'blocked' and result == 'recoverable':
+            status = tr('Xbox-Modus ausstehend', 'Waiting for Xbox mode')
+            if recoverable(self.setup.snapshot, manager):
+                hint = tr('Lass den Empfänger eingesteckt. Verbinde GameSir oder warte auf den Xbox-Modus.',
+                          'Keep the receiver plugged in. Reconnect GameSir or wait for Xbox mode.')
+            else:
+                hint = tr('Lass den Empfänger eingesteckt und prüfe den Status erneut.',
+                          'Keep the receiver plugged in and check the status again.')
+        elif phase == 'blocked' and result == 'native':
             status = tr('Weiter im nativen Modus', 'Still in native mode')
             hint = tr('Sitzung beendet. Ziehe nur diesen Empfänger ab und warte auf „Empfänger entfernt“.',
                       'Session ended. Unplug only this receiver and wait for “Receiver removed”.')
@@ -354,6 +362,7 @@ class CompactModel(QObject):
                     canSteam=('steam_off' if steam else 'steam_on') in actions and not self.live.blocked,
                     canGamescope=('gamescope_off' if gamescope else 'gamescope_on') in actions and not self.live.blocked,
                     canPause=('resume' if paused else 'pause') in actions and not self.live.blocked,
+                    canRecover=phase == 'blocked' and not self.live.blocked and recoverable(data, manager),
                     dialog=self.dialog, result=self.result, running=bool(self.task), updateStatus=self.update_status)
 
     @Slot(str)
@@ -361,6 +370,10 @@ class CompactModel(QObject):
         if self.reserved() or not self.panel() or self.setup.job or self.live.blocked:
             return
         info = self.view
+        if name == 'recover':
+            if info['canRecover']:
+                self.setup.auxiliary(name)
+            return
         if info['checkOnly'] and name != 'updates':
             return
         if (name in ('pause', 'resume') and info['managerPhase']

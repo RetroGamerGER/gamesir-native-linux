@@ -91,7 +91,7 @@ class Inspection(unittest.TestCase):
         self.db.assert_not_called()
 
     def test_unrecognized_downgrade_and_changed_guards_block_every_action(self):
-        self.inv[pkg.CORE] = '0.1.0.alpha3-34'
+        self.inv[pkg.CORE] = '0.1.0.alpha3-35'
         self.assertEqual(self.inspect()['install_error'], 'unsupported_version')
         self.assertEqual(self.inspect()['remove_error'], 'unsupported_version')
         self._check_guards.assert_not_called()
@@ -471,7 +471,8 @@ class Evidence(unittest.TestCase):
                 (pkg.LOCAL_29, 'dc902fbdf7278ea83e9ee655ca1fe5fa7cc81d3c913bfc4e21e54d2d35551624'),
                 (pkg.PUBLIC_30, '2a19e2bf8455bf7964802883d1feb9fc9fe63ff0915875806331708a625219a6'),
                 (pkg.PUBLIC_31, '479d45c512104224932295519095049ecdba54ac550977d0aa6eb443b89a5416'),
-                (pkg.PUBLIC_32, 'c2b57ad2dd36655bc36dc7783abeea4e0f5699de85e861e80c9ea2bfa319b504')):
+                (pkg.PUBLIC_32, 'c2b57ad2dd36655bc36dc7783abeea4e0f5699de85e861e80c9ea2bfa319b504'),
+                (pkg.LOCAL_33, '408e96e1a7598297f72aca5f62540cb8737429f1e46ce80c6851bf0f7362e849')):
             with (patch.object(pkg, '_matches_mtree', return_value=True) as matches,
                   patch.object(pkg, '_intact', return_value=True) as intact):
                 self.assertTrue(pkg._verified_previous(version))

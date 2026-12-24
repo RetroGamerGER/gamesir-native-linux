@@ -21,12 +21,13 @@ LOCAL_29 = '0.1.0.alpha3-29'
 PUBLIC_30 = '0.1.0.alpha3-30'
 PUBLIC_31 = '0.1.0.alpha3-31'
 PUBLIC_32 = '0.1.0.alpha3-32'
+LOCAL_33 = '0.1.0.alpha3-33'
 BOOT_PREDECESSORS = (LEGACY, PREVIOUS)
-HANDOVER_PREDECESSORS = (PUBLIC_25, PUBLIC_26, LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31, PUBLIC_32)
+HANDOVER_PREDECESSORS = (PUBLIC_25, PUBLIC_26, LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31, PUBLIC_32, LOCAL_33)
 PREDECESSORS = (*BOOT_PREDECESSORS, *HANDOVER_PREDECESSORS)
-TARGET = '0.1.0.alpha3-33'
+TARGET = '0.1.0.alpha3-34'
 HANDOVER_VERSIONS = (*HANDOVER_PREDECESSORS, TARGET)
-SOURCE = 'd8a7bd15b070078336b41cc569a95861cdd7d572'
+SOURCE = '4869af6fbec6d16402599c57876f7e872c8d8b95'
 # Revision 25 introduced in-place handover for managed receivers.
 OLD_GUARDS = {
     'usr/lib/gamesir-native/prepare_remove.py': 'e0409e421cea644f1db05947cd16afbdd30bf4e51c2d141c6bc2d3d92f02547f',
@@ -45,10 +46,10 @@ for version in BOOT_PREDECESSORS:
     GUARDS[version] = {**OLD_GUARDS, **ACTIVATION_FILES}
 for version in HANDOVER_VERSIONS:
     GUARDS[version] = {**GUARD_FILES, **ACTIVATION_FILES}
-REVIEW = Review('core', TARGET, '7b2e64bc147beca39fc384939a5cf9ec80f9393798248bb401c0a448eb707b9c',
-                2070035, SOURCE, 'vlocal-33', DEPENDENCIES, HISTORY, tuple(GUARD_FILES.items()))
+REVIEW = Review('core', TARGET, '30c2bd757a08cc497bf6211c25ddd002b692820946d8d50ac5c94998a1941fcf',
+                2072849, SOURCE, 'vlocal-34', DEPENDENCIES, HISTORY, tuple(GUARD_FILES.items()))
 CORE_ACTIONS = ('install', 'repair', 'remove')
-MANAGER_ACTIONS = ('pause', 'resume')
+MANAGER_ACTIONS = ('pause', 'resume', 'recover')
 ACTIONS = (*CORE_ACTIONS, *MANAGER_ACTIONS, *INTEGRATIONS)
 STEPS = ('checking', 'receiver_update', 'receiver_handover', 'dependencies', 'installing', 'repairing', 'building', 'activating',
          'verifying', 'removing')

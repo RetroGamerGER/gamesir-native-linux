@@ -164,7 +164,7 @@ class CompactDashboard(unittest.TestCase):
             self.item('desktopConfirm')
             self.click('desktopCancel')
             self.item('compactDashboard')
-        self.model.receive(fixture('newer', installed='0.1.0.alpha3-34'))
+        self.model.receive(fixture('newer', installed='0.1.0.alpha3-35'))
         for name in ('Repair', 'Remove'):
             self.assertFalse(self.item('compact' + name).isEnabled())
         self.assertFalse(self.driver.writes)
@@ -199,7 +199,7 @@ class CompactDashboard(unittest.TestCase):
         self.wait(lambda: self.model.step == 'building')
         self.assertIn('aktualisieren', self.item('compactSetupTitle').property('text'))
         self.assertEqual(self.item('compactStep2').property('text'),
-                         '0.1.0.alpha3-26  →  0.1.0.alpha3-33')
+                         '0.1.0.alpha3-26  →  0.1.0.alpha3-34')
         self.assertFalse(self.model.review)
         self.assertIn('Neustart', self.item('compactInstallationNotice').property('text'))
         self.assertIn('Vibrationsmotoren', self.item('compactInstallationNotice').property('text'))
@@ -225,7 +225,7 @@ class CompactDashboard(unittest.TestCase):
             status = self.item('compactInstallationStatus')
             self.assertIn(keep, status.property('text'))
             self.assertIn(restart, status.property('text'))
-            self.assertEqual(self.item('compactStep2').property('text'), '0.1.0.alpha3-24  →  0.1.0.alpha3-33')
+            self.assertEqual(self.item('compactStep2').property('text'), '0.1.0.alpha3-24  →  0.1.0.alpha3-34')
             self.assertFalse(self.model.review)
         self.driver.result = fixture('scheduled', installed='0.1.0.alpha3-24', actions=[], auto_update=False,
                                      fingerprint='', step='', error='')
@@ -238,7 +238,7 @@ class CompactDashboard(unittest.TestCase):
             self.assertEqual(self.item('compactSetupTitle').property('text'), title)
             self.assertIn(close, self.item('compactInstallationStatus').property('text'))
             self.assertEqual(self.item('compactStep1').property('text'), installed + '  ·  0.1.0.alpha3-24')
-            self.assertEqual(self.item('compactStep2').property('text'), planned + '  ·  0.1.0.alpha3-33')
+            self.assertEqual(self.item('compactStep2').property('text'), planned + '  ·  0.1.0.alpha3-34')
             self.assertIn('kernel', self.item('compactInstallationStatus').property('text').lower())
         self.assertFalse(self.model.timer.isActive())
         self.assertFalse(self.model.view['busy'])
@@ -349,6 +349,32 @@ class CompactDashboard(unittest.TestCase):
         self.click('compactPause')
         self.assertEqual(self.panel.commands, ['resume'])
         self.assertFalse(self.engine.qml_errors)
+
+    def test_recover_is_visible_only_for_recoverable_timeout_and_fits_both_languages(self):
+        self.open()
+        row = dict(phase='blocked', paused=True, remaining=0, pid='109c', driver='gs_native',
+                   return_state='recoverable')
+        self.model.receive(fixture('waiting', manager=row, actions=['recover']))
+        for width, height in ((938, 604), (660, 564), (320, 990)):
+            self.window.resize(width, height)
+            for code, text in (('de', 'GameSir wieder verbinden'), ('en', 'Reconnect GameSir')):
+                self.model.setLanguage(code)
+                QTest.qWait(20)
+                button = self.item('compactRecover')
+                self.assertEqual(button.property('text'), text)
+                self.assertTrue(button.isEnabled())
+                self.assertFalse(self.window.findChild(QObject, 'compactCalibrate').isVisible())
+                self.assertFalse(self.window.findChild(QObject, 'compactPause').isVisible())
+                self.assertFalse(self.item('compactRemove').isEnabled() or self.item('compactRepair').isEnabled())
+                self.assertIn('eingesteckt' if code == 'de' else 'plugged in', self.item('compactHint').property('text'))
+                self.assertLessEqual(self.item('compactDashboard').height(), height)
+                p = button.mapToScene(QPointF(button.width(), button.height()))
+                self.assertTrue(0 < p.x() <= width and 0 < p.y() <= height, p)
+        self.assertFalse(self.driver.writes or self.panel.commands)
+        self.click('compactRecover')
+        self.assertEqual(self.panel.commands, ['recover'])
+        self.model.receive(fixture('waiting', manager=dict(row, return_state='native'), actions=['recover']))
+        self.assertFalse(self.window.findChild(QObject, 'compactRecover').isVisible())
 
     def test_return_details_in_both_languages_keep_native_timeout_locked(self):
         self.open()

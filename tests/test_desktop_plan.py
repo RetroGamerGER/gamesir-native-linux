@@ -67,17 +67,17 @@ class Planning(unittest.TestCase):
             self.assertEqual((item['state'], item['actions']), ('repair', ['repair', 'remove']))
         for order, expected in ((1, 'newer'), (-1, 'blocked'), (0, 'blocked')):
             with patch('package_alpm.version_compare', return_value=order):
-                item = snapshot('0.1.0.alpha3-34')[0]
+                item = snapshot('0.1.0.alpha3-35')[0]
                 self.assertEqual((item['state'], item['actions']), (expected, []))
 
     def test_only_healthy_attested_previous_build_is_auto_update_eligible(self):
         for distro in d.PLATFORMS:
             for installed in ('0.1.0.alpha3-23', '0.1.0.alpha3-24', '0.1.0.alpha3-25', '0.1.0.alpha3-26',
-                              d.LOCAL_27, d.PUBLIC_28, d.LOCAL_29, '0.1.0.alpha3-30', d.PUBLIC_31, d.PUBLIC_32):
+                              d.LOCAL_27, d.PUBLIC_28, d.LOCAL_29, '0.1.0.alpha3-30', d.PUBLIC_31, d.PUBLIC_32, d.LOCAL_33):
                 for state in ('ready', 'waiting', 'active', 'missing', 'paused'):
                     result = snapshot(installed, state=state, distro=distro, verified_previous=True)[0]
                     self.assertTrue(result['auto_update'])
-                    self.assertEqual((result['installed'], result['version']), (installed, '0.1.0.alpha3-33'))
+                    self.assertEqual((result['installed'], result['version']), (installed, '0.1.0.alpha3-34'))
                     self.assertEqual(result['actions'], ['repair', 'remove'])
                 self.assertFalse(snapshot(installed, distro=distro)[0]['auto_update'])
             for version in ('', '0.1.0.alpha3-20.2', d.TARGET):
@@ -132,7 +132,7 @@ class Planning(unittest.TestCase):
             self.assertEqual((item['state'], item['actions']), ('repair', ['repair', 'remove']))
             self.assertFalse(item['tmr'])
             host['inventory'].update(VERSIONS)
-            host['inventory'][d.CORE] = '0.1.0.alpha3-34'
+            host['inventory'][d.CORE] = '0.1.0.alpha3-35'
             with patch('package_alpm.version_compare', return_value=1):
                 item = d.plan(host, dict(state='ready', unit=True), dict(helper=True))
             self.assertTrue(item['tmr'] and item['steam'] and item['gamescope'])
@@ -295,7 +295,7 @@ class Controller(unittest.TestCase):
 
     def test_isolated_loader_refuses_wrong_digest_and_non_admin_action(self):
         loader = ROOT / 'tools/control_center/desktop_loader.py'
-        for action in ('probe', 'repair'):
+        for action in ('probe', 'repair', 'recover'):
             result = subprocess.run([sys.executable, '-I', '-B', '-S', str(loader), '0' * 64, action, 'a' * 64],
                                     input=b'corrupt', env={}, capture_output=True, timeout=10)
             self.assertEqual((result.returncode, result.stdout), (2, b''))
@@ -303,7 +303,7 @@ class Controller(unittest.TestCase):
 
 class Worker(unittest.TestCase):
     def test_verified_upgrade_and_current_repair_hand_over_without_scheduling(self):
-        for version in (d.PUBLIC_25, d.PUBLIC_26, d.LOCAL_27, d.PUBLIC_28, d.LOCAL_29, d.PUBLIC_30, d.TARGET):
+        for version in d.HANDOVER_VERSIONS:
             for state in ('active', 'waiting'):
                 for distro in d.PLATFORMS:
                     with self.subTest(version=version, state=state, distro=distro):

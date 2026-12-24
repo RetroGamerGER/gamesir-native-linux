@@ -301,11 +301,21 @@ Rectangle {
             Item { width: 1; height: screen.phone ? 0 : 3 }
             ControlButton {
                 objectName: "compactCalibrate"
+                visible: !screen.info.canRecover
                 symbol: "target"; highlight: true
                 width: screen.phone ? parent.width : implicitWidth
                 enabled: !screen.info.busy && !screen.info.blocked && screen.info.canCalibrate
                 text: screen.de ? "Sticks kalibrieren" : "Calibrate sticks"
                 onClicked: compact.action("calibrate")
+            }
+            ControlButton {
+                objectName: "compactRecover"
+                visible: screen.info.canRecover
+                symbol: screen.small && !screen.phone ? "" : "refresh"; highlight: true
+                width: screen.phone ? parent.width : implicitWidth
+                enabled: visible && !screen.info.busy && !screen.info.blocked
+                text: screen.de ? "GameSir wieder verbinden" : "Reconnect GameSir"
+                onClicked: compact.action("recover")
             }
         }
     }

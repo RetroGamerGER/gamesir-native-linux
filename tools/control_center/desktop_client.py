@@ -147,7 +147,7 @@ def valid_return_status(data):
             return pid == driver == ''
         return result == 'native' and pid in ('106b', '109c') and driver in ('free', 'xpad')
     if phase == 'blocked':
-        if result == 'native':
+        if result in ('native', 'recoverable'):
             return pid in ('106b', '109c') and driver == 'gs_native'
         return result == 'failed' and pid in NATIVE_PIDS and driver in ('gs_native', 'xpad')
     return False
@@ -204,15 +204,24 @@ def read_manager_status(state):
         return dict(phase='unknown', paused=False, pid='', driver='', remaining=0)
 
 
+def recoverable(result, manager):
+    """Offer one explicit action, only on the current reviewed driver and a fresh block."""
+    return (result.get('installed') == TARGET and result['state'] in MANAGED
+            and 'recover' in result.get('actions', ()) and manager.get('phase') == 'blocked'
+            and manager.get('return_state') == 'recoverable' and valid_return_status(manager))
+
+
 def with_manager(result, manager):
     # Only narrow the plan. Keep its original fingerprint for the root worker,
     # which independently rechecks the host, private socket, and device leases.
     phase = manager['phase']
     if phase not in MUTABLE:
-        return dict(result, manager=manager, actions=[], auto_update=False)
+        actions = ['recover'] if recoverable(result, manager) else []
+        return dict(result, manager=manager, actions=actions, auto_update=False)
     hidden = 'pause' if phase == 'paused' else 'resume'
     state = 'paused' if phase == 'paused' and result['state'] in MANAGED else result['state']
-    return dict(result, state=state, manager=manager, actions=[a for a in result['actions'] if a != hidden])
+    return dict(result, state=state, manager=manager,
+                actions=[a for a in result['actions'] if a not in (hidden, 'recover')])
 
 
 class DesktopController:
@@ -245,31 +254,40 @@ class DesktopController:
                     return with_manager(result, manager)
             if result['fingerprint'] == self.pause_token and result['state'] in ('active', 'waiting', 'missing'):
                 result = dict(result, state='paused')
+            if 'recover' in result['actions']:
+                result = dict(result, actions=[a for a in result['actions'] if a != 'recover'])
             return result
         except BackendError as error:
             return fault(error.code)
         except Exception:
             return fault('unknown_state')
 
+    def _remember(self, result):
+        # A receiver becoming eligible after a different preview must not
+        # silently grant that preview a recovery action.
+        actions = frozenset(result['actions'])
+        self.pending = (result['fingerprint'], actions, result.get('manager', {}).get('pid')) if actions else None
+        return result
+
     def inspect(self):
         with self.lock:
-            result = self._inspect()
-            self.pending = result['fingerprint'] if result['actions'] else None
-            return result
+            return self._remember(self._inspect())
 
     def execute(self, action, fingerprint, progress):
         if not self.lock.acquire(blocking=False):
             return fault('busy')
         try:
             approved, self.pending = self.pending, None
-            if not approved or fingerprint != approved:
+            if not approved or fingerprint != approved[0] or type(action) is not str or action not in approved[1]:
                 return fault('host_changed')
             current = self._inspect()
             try:
                 require_action(current, action, fingerprint)
+                if action == 'recover' and current.get('manager', {}).get('pid') != approved[2]:
+                    raise BackendError('host_changed')
             except BackendError:
                 if current.get('manager', {}).get('phase') in ('blocked', 'returning', 'unknown', 'cooldown'):
-                    return current
+                    return self._remember(current)
                 return fault(current['error'] or 'host_changed')
             try:
                 state, code, step = self.payload.invoke(action, fingerprint, progress)
@@ -279,12 +297,16 @@ class DesktopController:
                 state, code, step = 'uncertain', 'unknown_state', 'checking'
             if action == 'pause' and code == 'receiver_blocked':
                 fresh = self._inspect()
-                if fresh.get('manager', {}).get('phase') == 'blocked':
+                if fresh.get('manager', {}).get('phase') in ('blocked', 'returning', 'unknown'):
+                    return self._remember(fresh)
+            if action == 'recover' and code:
+                fresh = self._inspect()
+                if fresh.get('manager', {}).get('phase') in ('blocked', 'unknown') and not fresh['actions']:
                     return fresh
             if state in ('failed', 'cancelled'):
                 return view(state, code, step=step)
             # Even a lost result must be followed by a passive fresh inventory.
-            if action == 'resume':
+            if action in ('resume', 'recover'):
                 self.pause_token = None
             result = self._inspect()
             flag = 'steam' if INTEGRATIONS.get(action) == STEAM else 'gamescope'
@@ -301,7 +323,15 @@ class DesktopController:
             if (action == 'repair' and current.get('upgrade_steam')
                     and (not result.get('steam') or result.get('upgrade_steam'))):
                 state = 'uncertain'
+            if action == 'recover' and state in ('ready', 'waiting') and result.get('installed') == TARGET:
+                # The root helper verifies the private acquisition before returning.
+                # A lagging public record must not advertise another attempt.
+                manager = result.get('manager', {})
+                if (manager.get('phase') not in ('active', 'receiver_wait')
+                        or manager.get('pid') != approved[2] or manager.get('driver') != 'gs_native'):
+                    return with_manager(result, dict(phase='unknown', paused=False, pid='', driver='', remaining=0))
             if (state not in DONE or (action == 'pause' and state != 'paused')
+                    or (action == 'recover' and state not in ('ready', 'waiting'))
                     or (action == 'resume' and state == 'paused')
                     or (action in INTEGRATIONS and result.get(flag) is not action.endswith('_on'))
                     or (state == 'removed') != (action == 'remove')
@@ -310,7 +340,7 @@ class DesktopController:
                 return dict(result, state='uncertain', error=code or 'verification_failed',
                             actions=[], fingerprint='', step=step)
             self.pause_token = result['fingerprint'] if state == 'paused' else None
-            self.pending = result['fingerprint'] if result['actions'] else None
+            self._remember(result)
             if state == 'paused' and 'manager' in result:
                 # A transition can still be visible on the public side.
                 # Never turn an old snapshot into permission to resume.

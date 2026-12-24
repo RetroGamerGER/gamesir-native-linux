@@ -24,7 +24,7 @@ def launch():
             return 2
     elif (os.getuid() != 0 or os.geteuid() != 0 or action not in (
             'install', 'repair', 'remove', 'steam_on', 'steam_off', 'gamescope_on', 'gamescope_off',
-            'pause', 'resume')
+            'pause', 'resume', 'recover')
           or not re.fullmatch('[1-9][0-9]{0,9}', os.environ.get('PKEXEC_UID', ''))
           or not re.fullmatch('[0-9a-f]{64}', fingerprint)):
         return 2
