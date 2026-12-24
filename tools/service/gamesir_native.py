@@ -75,7 +75,7 @@ def input_status(output, tokens):
 # Discovery never adopts a foreign or unexplained existing native binding.
 # xpad is an optional previous owner, not a source of initialization or input.
 START_OWNERS = (None, "xpad")
-CLAIM_REASONS = ('service_start', 'new_boot', 'service_restart', 'resume',
+CLAIM_REASONS = ('service_start', 'new_boot', 'service_restart', 'resume', 'recover',
                  'replacement', 'discovery', 'unknown')
 STATUS_BUSY_EXIT = 4  # C client: only a getter's open(EBUSY), never an ioctl failure.
 DIAGNOSTIC_BYTES = 4096
@@ -223,6 +223,9 @@ class Scan(dict):
     def __init__(self):
         super().__init__()
         self.errors = {}
+        # A non-target is never a Device or a claim candidate, but it is
+        # evidence against continuous absence on a previously managed port.
+        self.unmanaged = set()
 
 
 @dataclass(frozen=True)
@@ -288,6 +291,9 @@ class Entry:
     # error string, a bootstrap diagnostic or a previous daemon's timeout.
     return_phase: str = ''
     paused_timeout: tuple | None = None
+    # Negative evidence only. A late reply from the ended kernel binding
+    # must stay unusable even if recovery was cancelled or the daemon died.
+    previous_instance: int = 0
 
 
 class Manager:
@@ -325,12 +331,16 @@ class Manager:
         # A warm handoff is never authorized by a state file or a prior
         # daemon. Only a live root request may create this set of targets.
         self.upgrade_targets = None
+        # A manual reconnect is never inferred from a recovered lease.
+        self.recovery = None
         self.upgrade_since = None
         self.discovery_deferred = set()
         # One-scan context for logging only. Never used to permit a claim.
         self.discovery_reason = 'service_start'
         self.restart_devices = {}
-        self.absence_confirmed = False
+        # Display evidence only. A non-target returning here invalidates the
+        # removal hint without affecting different, unrelated USB ports.
+        self.absent_port = None
         self.restart_xpad = saved.get('restart_xpad')
         for port, record in self.leases.items():
             # Historical records contain only Device metadata. They have no
@@ -357,6 +367,13 @@ class Manager:
             if record.get('claim_driver') in ('free', 'xpad'):
                 entry.claim_driver = record['claim_driver']
             entry.direct_timeout = record.get('direct_timeout') is True
+            entry.previous_instance = record.get('previous_instance', 0)
+            if (type(entry.previous_instance) is not int or not 0 <= entry.previous_instance < 2**64
+                    or (entry.claim_reason == 'recover' and not entry.previous_instance)
+                    or (entry.previous_instance and valid_kernel_tokens(entry.kernel_tokens)
+                        and entry.kernel_tokens[1] == entry.previous_instance)):
+                entry.phase = 'blocked'
+                entry.error = 'Invalid recovery binding history'
             if (type(entry.publication_deadline) not in (int, float) or
                     not 0 <= entry.publication_deadline < 1e12 or
                     type(entry.publication_attempted) is not bool or
@@ -420,7 +437,7 @@ class Manager:
                 'after resolving any blocked return and if native play is wanted.'))
 
     def save(self, *, restart_xpad=None):
-        state = {"paused": self.paused, "leases": self.leases,
+        state = {"paused": self.paused or self.recovery is not None, "leases": self.leases,
                  "recent_failures": self.recent_failures,
                  "attempted": sorted(self.attempted),
                  "budgets": {p: list(v) for p, v in self.budgets.items()},
@@ -528,13 +545,17 @@ class Manager:
         snapshot then cannot authorize discovery, cleanup or handoff. Pending
         jobs still drain their results and retain their original diagnostics.
         """
-        errors = getattr(fresh, "errors", {})
+        errors = dict(getattr(fresh, "errors", {}))
+        for port in getattr(fresh, 'unmanaged', ()):
+            if port in self.entries or port in self.leases:
+                errors.setdefault(port, 'Managed USB port occupied by an unsupported device')
         self.port_errors.update(errors)
         if isinstance(self.observed, Scan):
             self.observed.errors.update(errors)
         for port in errors:
             if port in self.entries:
                 self.entries[port].absent_since = None
+                self.entries[port].paused_timeout = None
                 self.reset_health(self.entries[port])
         if any(port in self.entries or port in self.leases for port in errors):
             self.normal_since = None
@@ -560,6 +581,8 @@ class Manager:
             "publication_failure": entry.publication_failure,
             "acquisition_failure": entry.acquisition_failure,
         }
+        if entry.previous_instance:
+            record['previous_instance'] = entry.previous_instance
         if self.leases.get(entry.device.port) == record:
             return
         self.leases[entry.device.port] = record
@@ -684,6 +707,8 @@ class Manager:
         self.scan_error = 'Upgrade verification pending'
 
     def command(self, command):
+        if self.recovery is not None and command != 'status':
+            raise Unsafe('Receiver recovery in progress')
         if (self.shutdown_target or self.service_job) and command != 'status':
             raise Unsafe('System shutdown in progress')
         if self.upgrade_targets is not None and command not in ('status', 'release-upgrade'):
@@ -693,7 +718,9 @@ class Manager:
                 return self.tmr.request(command)
             except (TmrError, OSError, ValueError, AttributeError) as error:
                 raise Unsafe(str(error)) from error
-        if command == 'release-upgrade':
+        if command == 'recover':
+            self.begin_recovery()
+        elif command == 'release-upgrade':
             self.begin_upgrade()
         elif command == "release":
             self.paused = True
@@ -712,13 +739,13 @@ class Manager:
                 raise Unsafe("Unresolved ownership/recovery; verify return before resuming")
             self.paused = False
             self.discovery_reason = 'resume'
-            self.absence_confirmed = False
+            self.absent_port = None
             self.attempted.clear()
             self.budgets.clear()
             self.entries = {p: e for p, e in self.entries.items() if e.phase in ("active", "receiver_wait")}
             self.save()
         elif command != "status":
-            raise Unsafe("Only status, release, release-upgrade and resume are accepted")
+            raise Unsafe("Only status, release, release-upgrade, resume and recover are accepted")
         return self.status()
 
     def status(self):
@@ -897,7 +924,11 @@ class Manager:
         This can shorten a later failed stop only. It never authorizes END,
         detach, resume, forgetting a lease or reporting a stock return.
         """
-        if (not self.stopping or not self.paused or self.tmr.runs or self.upgrade_targets is not None
+        return self.ended_receiver() if self.stopping else None
+
+    def ended_receiver(self):
+        """In-process proof shared by stop reporting and explicit recovery preflight."""
+        if (not self.paused or self.tmr.runs or self.upgrade_targets is not None
                 or self.scan_error or self.port_errors or not self.budget_boot
                 or self.budget_boot != getattr(self.host, 'boot_id', None)
                 or len(self.leases) != 1 or self.entries.keys() != self.leases.keys()
@@ -918,6 +949,91 @@ class Manager:
                 and record.get('cleanup_attempted') is False and record.get('deadline') == entry.deadline
                 and record.get('kernel_tokens') == entry.kernel_tokens and record.get('error') == entry.error):
             return current
+
+    def recovery_candidate(self):
+        """Advisory only. Never detach based on a status response or saved state."""
+        if (self.stopping or self.shutdown_target or self.service_job or self.recovery is not None
+                or getattr(self.host, 'input_error', '')):
+            return None
+        device = self.ended_receiver()
+        if device and not self.start_retry_in(device.port):
+            entry = self.entries[device.port]
+            if (entry.return_phase in ('active', 'receiver_wait') and not entry.cancel_requested
+                    and not entry.timed_out and not entry.publication_failure and not entry.acquisition_failure):
+                return device
+
+    def begin_recovery(self):
+        """One explicit, exact-instance native reconnect. No second END or stock claim."""
+        device = self.recovery_candidate()
+        if not device:
+            raise Unsafe('No eligible live receiver timeout')
+        port = device.port
+        previous = self.entries[port]
+        saved = self.host.load()
+        if (saved.get('paused') is not True or saved.get('boot_id') != self.budget_boot
+                or saved.get('leases') != self.leases or not self.budget_available(port)):
+            raise Unsafe('Receiver recovery state changed')
+        # Consume this live proof before any write. The kernel checks END,
+        # closed FDs, no active output and both exact tokens independently.
+        previous.paused_timeout = None
+        self.host.check_recovery_support(device, previous.kernel_tokens)
+        if not self.unchanged_ended_receiver(device):
+            raise Unsafe('Receiver identity, owner or handles changed before recovery')
+        free = self.detach_receiver(previous)  # Persists cleanup_attempted first.
+        self.host.guard(free)
+        fresh = self.host.scan()
+        if (getattr(fresh, 'errors', {}) or fresh != {port: free} or self.host.boot_id != self.budget_boot
+                or not self.budget_available(port)):
+            raise Unsafe('Receiver not uniquely free after recovery detach')
+        # Keep the old blocked record through the claim. Even a crash after a
+        # partial claim cannot grant a retry or forget this physical instance.
+        self.host.log('claim_start', port=port, origin_pid=device.pid, claim_reason='recover', claim_driver='free')
+        self.host.claim(free)
+        fresh = self.host.scan()
+        if (getattr(fresh, 'errors', {}) or fresh != {port: device} or self.host.boot_id != self.budget_boot):
+            raise Unsafe('Receiver not verified after recovery claim')
+        self.observed = fresh
+        entry = self.entries[port] = Entry(device, 'checking_start', origin_pid=device.pid,
+                                           claim_reason='recover', claim_driver='free',
+                                           previous_instance=previous.kernel_tokens[1])
+        self.recovery = (device, self.clock() + 60)
+        self.normal_since = None
+        try:
+            self.host.log('claim_verified', port=port, origin_pid=device.pid,
+                          claim_reason='recover', claim_driver='free')
+            self.begin_bootstrap(entry)
+            if entry.job is None:
+                raise Unsafe('Receiver recovery did not start')
+        except (OSError, Unsafe, subprocess.SubprocessError) as error:
+            self.recovery = None
+            self.fail(entry, str(error), 'blocked')
+            raise Unsafe('Receiver remains paused after recovery error') from error
+        # Persistent pause stays set until a new boot-info proof and (where
+        # enabled) successful input publication. No other discovery meanwhile.
+        self.paused = False
+
+    def check_recovery(self):
+        device, deadline = self.recovery
+        entry = self.entries.get(device.port)
+        if (self.stopping or self.clock() >= deadline or self.scan_error or self.port_errors
+                or self.host.boot_id != self.budget_boot or getattr(self.host, 'input_error', '')
+                or self.observed != {device.port: device} or not entry or entry.device != device
+                or entry.error or entry.status_conflict or entry.claim_reason != 'recover'
+                or entry.phase in ('blocked', 'failed', 'ending', 'returning')
+                or entry.kernel_tokens and entry.kernel_tokens[1] == entry.previous_instance):
+            self.paused = True
+            self.recovery = None
+            self.save()
+            self.notice('recovery_failed', device, 'Native reconnect unverified; management paused')
+        elif (entry.phase in ('active', 'receiver_wait') and entry.job is None
+              and valid_kernel_tokens(entry.kernel_tokens)):
+            self.recovery = None
+            try:
+                self.save()
+            except OSError:
+                self.paused = True
+                raise
+            self.notice('recovered', device, 'New native session verified; no stock return claimed')
 
     def unchanged_ended_receiver(self, device):
         """At both ends of the observation window reject foreign handles and scan races."""
@@ -1190,6 +1306,9 @@ class Manager:
                           diagnostic=entry.bootstrap_diagnostic)
             self.remember(entry)
             proof = boot_proof(output)
+            if entry.previous_instance and (not proof or proof['tokens'][1] == entry.previous_instance):
+                self.fail(entry, 'No fresh kernel instance proof after recovery', 'blocked')
+                return
             if not proof:
                 if entry.origin_pid in NATIVE_PIDS and current == entry.device:
                     # Direct startup cannot move to a replacement. Recover only
@@ -1235,6 +1354,8 @@ class Manager:
                                  not entry.kernel_tokens and entry.candidate == entry.device and
                                  entry.after_attest == "failed")
             if (entry.timed_out or rc not in (0, 1) or not proof or
+                    proof['tokens'][1] == entry.previous_instance or
+                    (self.recovery is not None and rc != 0) or
                     (not recovering_direct and proof["tokens"] != entry.kernel_tokens) or not expected or
                     current != expected or current.driver != "gs_native"):
                 entry.candidate = None
@@ -1549,9 +1670,10 @@ class Manager:
             end = 'confirmed' if entry.end_succeeded else 'unconfirmed'
             if current != entry.device:
                 advice = 'Receiver instance or owner changed. Verify the device before taking any action.'
-            elif entry.direct_timeout:
-                advice = ('Already native at claim. END stopped the session. Keep management paused. '
-                          'Unplug only this receiver until absence is confirmed, then check its mode.')
+            elif entry.paused_timeout:
+                advice = (('Already native at claim. ' if entry.direct_timeout else '') +
+                          'END stopped the session. Keep management paused for Xbox return. '
+                          'For native play only, use gamesir-native recover if status says recoverable.')
             elif self.paused:
                 advice = 'Keep management paused. If stuck, unplug only this receiver until absence is confirmed.'
             else:
@@ -1636,6 +1758,11 @@ class Manager:
         self.save()
 
     def tick(self):
+        self._tick()
+        if self.recovery is not None:
+            self.check_recovery()
+
+    def _tick(self):
         # Consume before any scan or claim. An interrupted or uncertain first
         # observation cannot be retried. Never remove the attempted token.
         restart, self.restart_xpad = self.restart_xpad, None
@@ -1650,6 +1777,7 @@ class Manager:
             devices = Scan()
             devices.update(fresh)
             devices.errors.update(getattr(fresh, "errors", {}))
+            devices.unmanaged.update(getattr(fresh, "unmanaged", ()))
             self.scan_error = ""
         except (OSError, Unsafe) as error:
             self.scan_error = str(error)
@@ -1667,8 +1795,8 @@ class Manager:
         reason, self.discovery_reason = self.discovery_reason, 'discovery'
         restarts, self.restart_devices = self.restart_devices, {}
         replacements = set()
-        if devices:
-            self.absence_confirmed = False
+        if devices or self.absent_port in devices.unmanaged or self.absent_port in devices.errors:
+            self.absent_port = None
         if self.direct_stop:
             expected = self.direct_stop[0]
             if (devices.errors or devices != {expected.port: expected} or live_boot != self.budget_boot
@@ -1681,7 +1809,7 @@ class Manager:
             self.budgets.clear()
             if self.budget_boot is not None and live_boot is not None:
                 reason, restarts = 'new_boot', {}
-                self.absence_confirmed = False
+                self.absent_port = None
                 # A proven host reboot destroys old kernel objects. This is
                 # different from restarting this daemon within the same boot.
                 # Keep explicit pause, discard only obsolete epoch ownership.
@@ -1692,6 +1820,8 @@ class Manager:
             self.save()
         self.port_errors = getattr(devices, "errors", {})
         self.merge_scan_errors(devices)
+        if self.recovery is not None:
+            self.check_recovery()
         self.tmr.tick()
         now = self.clock()
         if self.upgrade_verified(devices):
@@ -1752,7 +1882,7 @@ class Manager:
                         self.entries.pop(port)
                         self.save()
                         if self.paused and not devices and not self.entries and not self.leases:
-                            self.absence_confirmed = True
+                            self.absent_port = port
                     continue
                 entry.absent_since = None
                 same = current.token == entry.device.token and current.parent == entry.device.parent
@@ -1858,7 +1988,7 @@ class Manager:
         for port, device in devices.items():
             if port in self.entries or port in self.discovery_deferred or port in self.port_errors:
                 continue
-            if self.inhibited or device.pid not in START_PIDS:
+            if self.inhibited or self.recovery is not None or device.pid not in START_PIDS:
                 continue
             if device.token in self.attempted and not (
                     isinstance(restart, dict) and live_boot and self.budget_boot == live_boot
@@ -2056,9 +2186,11 @@ class Host:
                 continue
             try:
                 if self.value(path / "idVendor") != 0x3537:
+                    result.unmanaged.add(path.name)
                     continue
                 pid = self.value(path / "idProduct")
                 if f"{pid:04x}" not in START_PIDS:
+                    result.unmanaged.add(path.name)
                     continue
                 device = self.describe(path, pid)
                 result[device.port] = device
@@ -2205,6 +2337,12 @@ class Host:
         if not path.is_file() or path.is_symlink():
             raise Unsafe(f'Loaded gs_native lacks exact {device.pid} upgrade release')
         return path
+
+    def check_recovery_support(self, device, kernel_tokens):
+        self.check_upgrade_support(device, kernel_tokens)
+        path = self.sysfs / f'bus/usb/drivers/gs_native/acquire_{device.pid}'
+        if not path.is_file() or path.is_symlink():
+            raise Unsafe('Loaded gs_native lacks scoped receiver acquisition')
 
     def detach_quiesced(self, device, kernel_tokens):
         attribute = self.check_upgrade_support(device, kernel_tokens)
@@ -2471,11 +2609,15 @@ class ControlServer:
             # Legacy callers may send one full management verb without newline.
             # A distinct prefix is required: old peers also send "release"
             # without a newline. A fragmented upgrade must never invoke it.
-            verbs = ('status', 'release', 'resume', 'upgrade-release')
+            verbs = ('status', 'release', 'resume', 'upgrade-release', 'recover')
             if part and b'\n' not in data and word not in verbs and any(v.startswith(word) for v in verbs):
                 return
             if word not in verbs:
                 raise Unsafe('Invalid control command')
+            if word == 'recover' and data != b'recover\n':
+                if part and data == b'recover':
+                    return
+                raise Unsafe('Expected one complete recovery request')
             client.command = 'release-upgrade' if word == 'upgrade-release' else word
         # Mark a complete request. tick() serializes state changes with device work.
         self.selector.modify(conn, selectors.EVENT_WRITE, self)
@@ -2646,6 +2788,8 @@ def desktop_status(manager):
                 return view('unknown')
             if (manager.paused and current and current.pid in NATIVE_PIDS
                     and current.driver in ('gs_native', 'xpad')):
+                if manager.recovery_candidate() == current:
+                    return view('blocked', current, result='recoverable')
                 # This display hint survives a daemon restart, unlike the
                 # live stop proof. Both outcomes keep the lease and block resume.
                 direct = (entry.direct_timeout and entry.origin_pid == current.pid
@@ -2678,14 +2822,14 @@ def desktop_status(manager):
                     return view('paused', current, result='stock')
                 if current.pid in RECEIVER_PIDS:
                     return view('paused', current, result='native')
-            if not observed and manager.absence_confirmed:
+            if not observed and manager.absent_port:
                 return view('paused', result='absent')
             return view('paused')
         for port, entry in entries.items():
             if entry.phase in ('ending', 'returning'):
                 remaining = entry.deadline - manager.clock() if entry.phase == 'returning' else 0
                 return view('returning', observed.get(port), remaining)
-        if not manager.leases and (manager.absence_confirmed or entries and manager.normal_since is not None):
+        if not manager.leases and (manager.absent_port or entries and manager.normal_since is not None):
             return view('returning')
         return view('unknown')
     if not entries and not observed and not manager.leases:
@@ -2857,7 +3001,25 @@ def control(args):
     else:
         result = request(args.command)
     success = True
-    if args.command == "release" or upgrade:
+    if args.command == 'recover':
+        deadline = time.monotonic() + 65
+        while True:
+            devices = result.get('devices', {})
+            row = next(iter(devices.values())) if len(devices) == 1 else {}
+            success = False
+            if (result.get('paused') is not False or result.get('returned') is not False
+                    or result.get('scan_error') or result.get('port_errors')
+                    or row.get('claim_reason') != 'recover' or row.get('present') is not True
+                    or row.get('observed_driver') != 'gs_native' or row.get('pid') not in RECEIVER_PIDS
+                    or row.get('observed_pid') != row.get('pid') or row.get('error')
+                    or row.get('status_conflict') or time.monotonic() >= deadline):
+                break
+            if row.get('phase') in ('active', 'receiver_wait'):
+                success = True
+                break
+            time.sleep(0.25)
+            result = request("status")
+    elif args.command == "release" or upgrade:
         deadline = time.monotonic() + RETURN_SECONDS + 15
         while True:
             success = ((result.get('upgrade_ready') is True and result.get('paused') is True)
@@ -2874,7 +3036,7 @@ def control(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("daemon", "status", "release", "release-upgrade", "resume"))
+    parser.add_argument("command", choices=("daemon", "status", "release", "release-upgrade", "resume", "recover"))
     parser.add_argument("--runtime", type=Path, default=Path("/run/gamesir-native"))
     parser.add_argument("--state", type=Path, default=Path("/var/lib/gamesir-native"))
     parser.add_argument("--client", type=Path, default=Path("/usr/lib/gamesir-native/gsnative-ctl"))

@@ -1,5 +1,32 @@
 # Alpha-Laufzeit und Besitzregeln
 
+## Lokale Revision -34 · GameSir wieder verbinden
+
+Bei einer späteren Rückkehr zu `100a/xpad` erkennt der pausierte Dienst
+den Xbox-Modus weiterhin von selbst. Auch eine zeitweise unbekannte
+USB-Kennung am verwalteten Anschluss setzt die Wartezeit für eine
+physische Entfernung zurück. Andere Anschlüsse bleiben unabhängig.
+
+Für eine erneute native Verbindung bietet alpha30 bei `blocked` und
+`return_state=recoverable` die Aktion **GameSir wieder verbinden** an.
+Sie entspricht `sudo gamesir-native recover`. Nur ein bestätigtes END nach
+manueller Rückgabe aus `active` oder `receiver_wait` mit unverändertem
+`109c` oder `106b` am selben Dienst und einer abgelaufenen Rückgabefrist
+kommt infrage. Nach Dienstneustart, einem unklaren Scan, Wechsel der
+Instanz oder einem unvollständigen END reicht der gespeicherte Zustand
+nicht zur erneuten Freigabe.
+
+Der Dienst prüft die gespeicherte Zuordnung, das Startbudget und fremde
+Zugriffe. Der Kernel prüft bei der Freigabe die stillgelegte Instanz und
+beide Kennungen. Der Dienst übernimmt den frisch geprüften freien Anschluss
+einmal kontrolliert mit `claim_reason=recover`. Der USB-Empfänger bleibt
+eingesteckt. Die alte Kernel-Kennung ist auch nach einem Abbruch gesperrt.
+Die gespeicherte Pause endet erst bei bestätigtem neuen Betrieb oder
+bestätigter Empfangsbereitschaft. Die fehlgeschlagene Xbox-Rückgabe
+bleibt als solche protokolliert. Es gibt keine automatische Wiederholung.
+Die Schaltfläche erlaubt weder die Deinstallation noch das Überspringen
+von Schutzprüfungen. Siehe [Anleitung](INSTALLATION.md#6-release-ownership-and-recover-safely).
+
 ## Lokale Revision -33 · Rückgabe und Wiederherstellung
 
 Der Dienst protokolliert für jede neue Übernahme `claim_start` und nach

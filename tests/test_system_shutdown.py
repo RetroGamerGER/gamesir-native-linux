@@ -749,7 +749,7 @@ class Shutdown(unittest.TestCase):
                 self.assertEqual(claim['end_confirmed'], outcome != 'failed_end')
                 self.assertEqual(row['returned'], outcome == 'returned')
                 self.assertEqual(row['return_state'], 'stock' if outcome == 'returned' else
-                                 'native' if not stock and outcome == 'deadline' else 'failed')
+                                 'recoverable' if outcome == 'deadline' else 'failed')
                 self.assertTrue(row['paused'])
                 if outcome != 'returned':
                     with self.assertRaises(s.Unsafe):
@@ -764,7 +764,7 @@ class Shutdown(unittest.TestCase):
                 phase = 'receiver_wait' if standby else 'active'
                 logs = {args[0]: data for args, data in self.h.logs}
                 self.assertEqual(logs['bootstrap_result']['origin_pid'], '100a')
-                self.assertEqual(self.m.status()['return_state'], 'failed')
+                self.assertEqual(self.m.status()['return_state'], 'failed' if rc else 'recoverable')
                 self.assertEqual(self.m.status()['devices']['2-1']['end_confirmed'], not rc)
                 self.assertEqual(logs['return_end'], dict(port='2-1', origin_pid='100a',
                                  observed_driver='gs_native', observed_pid='106b', operation='end',

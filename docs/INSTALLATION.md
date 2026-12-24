@@ -326,8 +326,25 @@ for vendor in sorted(Path('/sys/bus/usb/devices').glob('*/idVendor')):
 PY
 ```
 
-If release fails, retain the error and stop. Do not reset USB, guess a mode command, force-unload a
-module, or bypass the package guards. For a verified stuck managed dongle, keep automatic management
+### Reconnect for native play on driver -34
+
+If release times out, preserve the error and check `sudo gamesir-native status`.
+Leave the receiver plugged in. For Xbox mode keep management paused. A late
+return to `100a/xpad` is still detected. Never repeat the release command.
+
+To play through GameSir again, use **Reconnect GameSir** in alpha30 or run
+`sudo gamesir-native recover` once **only** if the current status is
+`paused=true`, `returned=false`, `return_state=recoverable`. Close games,
+Steam and controller tools first. The same service must still be running.
+Only one unchanged `109c` or `106b` receiver with a confirmed session end
+qualifies. The driver checks the device again and attempts one native start.
+Verify `claim_reason=recover`, `paused=false` and either `active` or
+`receiver_wait`. In the latter case switch on the controller. Check live
+inputs before playing. This action resumes native management and cannot
+authorize package removal. If it fails, stop and inspect status again.
+
+Do not reset USB, guess a mode command, force-unload a module or bypass
+the package guards. If a verified stuck managed dongle cannot recover, keep automatic management
 paused, physically unplug only that dongle, and wait for confirmed absence and cleared ownership.
 Absence is not proof of normal gamepad function. After stopping management, reconnect and inspect
 its new identity/bindings before testing input. An unexpected identity or unresolved ownership

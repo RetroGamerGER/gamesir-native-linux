@@ -116,6 +116,8 @@ test-alpha:
 	$(PYTHON) -B tests/test_service_manager.py
 	$(PYTHON) -B tests/test_system_shutdown.py
 	$(PYTHON) -B tests/test_service_desktop.py
+	$(PYTHON) -B tests/test_occupied_port.py
+	$(PYTHON) -B tests/test_service_recovery.py
 	$(PYTHON) -B tests/test_upgrade_handoff.py
 	$(PYTHON) -B tests/test_manager_reconnect.py
 	$(PYTHON) -B tests/test_service_client.py

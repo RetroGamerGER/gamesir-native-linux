@@ -1,4 +1,4 @@
-# Dragon’s Dogma 2 Edition · Return to Xbox mode on driver -33
+# Dragon’s Dogma 2 Edition · Return to Xbox mode on drivers -33 and -34
 
 Does [the difference between `100a` and `106b` starts](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8032370321)
 persist with the controller on and the manager `active` in both cases?
@@ -6,7 +6,7 @@ persist with the controller on and the manager `active` in both cases?
 ## Before starting
 
 This optional PRE-ALPHA test interrupts input and can leave management paused.
-Use a recoverable test system with a keyboard and an already running `-33`
+Use a recoverable test system with a keyboard and an already running `-33` or `-34`
 service. Close games, Steam and controller tools. Use the same single receiver,
 USB port, paired controller and kernel throughout. Keep the controller on in
 2.4 GHz mode. Use only the command line on Arch.
@@ -61,7 +61,16 @@ reboot or restart the service to produce an ID.
 
 End the comparison and keep management paused. A `blocked` phase remains
 unresolved even with `return_state=native`. Never retry release, clear state,
-force a driver bind or use `release-upgrade`. For a known stuck receiver with
+force a driver bind or use `release-upgrade`.
+
+On `-34`, after recording the failed result, you can separately choose
+[native recovery](INSTALLATION.md#reconnect-for-native-play-on-driver--34)
+if status still says `recoverable`. Keep the same receiver plugged in.
+Record the result of this one attempt separately, including the phase,
+observed ID, driver, claim reason and whether actual gamepad input works.
+Stop here if native play resumes. This does not count as an Xbox return.
+
+For a known stuck receiver with
 confirmed pause, unplug only that receiver. Wait at least ten seconds and use
 the checks to verify absence, no retained device, no errors and `returned=true`.
 Reconnect to the same port and recheck while paused. Record

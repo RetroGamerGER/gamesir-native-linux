@@ -113,6 +113,9 @@ class Fake:
                 kernel_tokens != service.boot_proof(proof(d))['tokens']):
             raise service.Unsafe("Invalid upgrade target")
 
+    def check_recovery_support(self, d, kernel_tokens):
+        self.check_upgrade_support(d, kernel_tokens)
+
     def detach_quiesced(self, d, kernel_tokens):
         self.guard(d)
         self.check_upgrade_support(d, kernel_tokens)
