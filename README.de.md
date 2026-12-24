@@ -20,53 +20,68 @@ die Tasten und Motoren testen oder die Kalibrierung starten.
 
 ## Downloads
 
-**[AppImage alpha23 herunterladen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.9/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha23-x86_64.AppImage)** · [Prüfsummen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.9/SHA256SUMS) · [Alle Dateien und Versionshinweise](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.9)
+**[AppImage alpha25 herunterladen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.10/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha25-x86_64.AppImage)** · [Prüfsummen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.10/SHA256SUMS) · [Alle Dateien und Versionshinweise](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.10)
 
-Für **CachyOS und Garuda Linux auf x86-64**. Die AppImage enthält Treiber `-30`.
-Prüfe vor dem ersten Start den [SHA-256-Wert](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md#deutsch).
-Neu ist der Live-Würfel im Gyrotest. Der Treiber behebt einen Fehler, durch den
-der Empfänger nach einem Dienstneustart keine Eingaben mehr lieferte.
+Für **CachyOS und Garuda Linux auf x86-64**. Die AppImage enthält Treiber `-31`.
+Prüfe vor dem ersten Start den [SHA-256-Wert](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_10.md#deutsch).
+Ab alpha25 kann die App geprüfte Updates von GitHub laden und öffnen.
+Sie zeigt auch an, ob der Empfänger auf den Controller wartet, die
+Verwaltung pausiert oder die Rückgabe fehlgeschlagen ist.
 
 | Version | Anleitung und ältere Downloads |
 | --- | --- |
-| Control Center alpha23 mit Treiber `-30` | [PRE-ALPHA.9](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.9) · [Einrichtung und Hilfe](docs/DESKTOP_SETUP.md#bedienung) |
+| Control Center alpha25 mit Treiber `-31` | [PRE-ALPHA.10](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.10) · [Einrichtung und Hilfe](docs/DESKTOP_SETUP.md#bedienung) |
+| Control Center alpha23 mit Treiber `-30` | [PRE-ALPHA.9](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.9) · [Frühere Version](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md#deutsch) |
 | Control Center alpha21 mit Treiber `-28` | [PRE-ALPHA.8](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.8) · [Frühere Version](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_8.md#deutsch) |
 | Control Center alpha19 mit Treiber `-26` | [PRE-ALPHA.7](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.7) · [Frühere Version](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_7.md#deutsch) |
 | Control Center alpha18 mit Treiber `-25` | [PRE-ALPHA.6](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.6) · [Frühere Version](docs/RELEASE_PRE_ALPHA_6.md#deutsch) |
 | Älterer Treiber `-20.1` | [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5) · [Manuelle Installation und Prüfung](docs/INSTALLATION.md) |
 | Ältere Garuda-App `alpha2` | [PRE-ALPHA.4](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4) · Die signierte Paketliste ist abgelaufen. |
 
-**Du nutzt alpha18, alpha19 oder alpha21?** Lass den Treiber installiert.
-**Updates prüfen** zeigt verfügbare Versionen an. Lade alpha23 herunter
-und passe die Verknüpfung im Startmenü an. **Deinstallieren** entfernt
-den Treiber.
+**Du nutzt eine ältere AppImage?** Schließe ein laufendes Update zuerst ab.
+Lass den Treiber installiert und den Empfänger eingesteckt. Lade alpha25
+einmal selbst herunter, prüfe die Datei und passe den Menüeintrag an.
+Mit dem Wechsel von alpha2 erhältst du auch den neuen
+[Schlüssel für Updates](docs/COMPACT_UPDATES.md#deutsch).
 
-**Du nutzt noch alpha2?** Mit alpha23 wechselst du auf den neuen
-Schlüssel für Updates. Eine funktionierende Installation kannst du behalten.
-[Mehr zum Wechsel](docs/COMPACT_UPDATES.md#deutsch)
+**Künftige Updates.** Beim Start prüft alpha25 den signierten Katalog.
+Die App lädt eine verfügbare neuere Version automatisch herunter und
+öffnet sie nach der Prüfung. Behalte den ursprünglichen Starter. Du kannst den
+Download abbrechen oder unter **Updates prüfen** die Option
+**Beim Start automatisch aktualisieren** abschalten. Die manuelle Suche
+kann weiterhin Updates laden und öffnen. Treiberänderungen erfordern eine
+Systemfreigabe und können die Verbindung kurz unterbrechen.
 
 ## Einrichtung
 
 1. Schließe Spiele und andere Controller-Programme. Mach die AppImage ausführbar
    und öffne sie als normaler Benutzer auf dem Desktop.
-2. Fehlt der Treiber und sind alle Voraussetzungen erfüllt, erscheint die
+2. Bei der Erstinstallation oder einem Treiberupdate erscheint die
    Systemabfrage. Gib dein Passwort nur dort ein. Die App richtet auch die
    Kalibrierungshilfe ein und erlaubt Programmen deines Kontos den Zugriff
    auf die vier Vibrationsmotoren.
-3. Stecke den Empfänger ein und schalte den Controller ein. Bewege beide
-   Sticks und prüfe die Anzeige. Du kannst die App danach schließen.
-   Der Treiber läuft weiter.
+3. Stecke bei der Erstinstallation den Empfänger ein. Schalte den Controller
+   ein, bewege beide Sticks und prüfe die Anzeige. Du kannst die App danach
+   schließen. Der Treiber läuft weiter.
 
-| Dein Treiber | Beim Öffnen von alpha23 |
+| Dein Treiber | Beim Öffnen von alpha25 |
 | --- | --- |
-| Öffentliche `-20.1` | Wenn alle Prüfungen bestanden sind, kannst du über **Reparieren** den Wechsel prüfen und bestätigen. |
-| Geprüfte lokale `-23` oder `-24` | Die App bietet `-30` automatisch an. Bei Bedarf bereitet sie das Update für den nächsten Systemstart vor. |
-| Geprüfte Versionen `-25` bis `-29` | Die App bietet `-30` automatisch an. Die Verbindung kann kurz aussetzen. |
-| Aktuelle `-30` | Teste Eingaben, pausiere den Treiber oder wähle **Reparieren** oder **Deinstallieren**. |
+| Öffentliche `-20.1` | Falls **Reparieren** verfügbar ist, prüfe und bestätige den Wechsel. Der vollständige Test am Gerät steht noch aus. |
+| Geprüfte lokale `-23` oder `-24` | Die App bietet `-31` automatisch an. Bei Bedarf bereitet sie das Update für den nächsten Systemstart vor. |
+| Geprüfte Versionen `-25` bis `-30` | Die App bietet `-31` automatisch an. Die Verbindung kann kurz aussetzen. |
+| Aktuelle `-31` | Teste Eingaben, pausiere den Treiber oder wähle **Reparieren** oder **Deinstallieren**. |
 
 **Der Empfänger kann beim Update eingesteckt bleiben.** Einen angeforderten
 Neustart führst du selbst aus. Melde dich nach einer Änderung der
 Steam-Belegung einmal ab und wieder an. [Ablauf und Hilfe bei Problemen](docs/DESKTOP_SETUP.md)
+
+### Empfängerstatus
+
+- **Warte auf Controller** · Die App hat den Empfänger erkannt. Schalte den Controller ein.
+- **Pausiert** · Die Pause bleibt nach einem Neustart erhalten. Wähle zum Spielen **Fortsetzen**.
+- **Rückgabe läuft** · Der Dienst prüft die Rückkehr zum Standardtreiber. Lass den Empfänger eingesteckt.
+- **Rückgabe fehlgeschlagen** · Die Rückkehr zum Standardtreiber ist unbestätigt. Folge den Hinweisen in der App und wähle **Status prüfen**. Ziehe den betroffenen Empfänger nur ab, wenn die App dich dazu auffordert. Lösche keine Zustandsdateien.
+- **Empfängerstatus unklar** · Wähle **Status prüfen**. Änderungen bleiben bis zur Klärung gesperrt.
 
 ## Controller testen
 
@@ -88,24 +103,31 @@ Steam-Belegung einmal ab und wieder an. [Ablauf und Hilfe bei Problemen](docs/DE
 | --- | --- |
 | G7 Pro mit 2,4-GHz-Empfänger (`109c`) | Hauptgerät der Entwicklung. Kabel und Bluetooth sind noch nicht bestätigt. |
 | G7 Pro Zenless Zone Zero Edition (`105e`) | Experimentell, bisher nur teilweise am Gerät getestet. |
-| G7 Pro Dragon’s Dogma 2 Edition (`106b`) | Testweise Unterstützung für 2,4-GHz-Funk. M1 und Share sind getrennt. Dienstneustart, Kalibrierung und vier Motoren wurden mit simulierten Geräten geprüft. Die Abnahme am Gerät steht aus. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) bleibt offen. |
-| CachyOS-Desktop, x86-64 | Update von `-29` auf `-30` ohne Neustart bei eingestecktem Standardempfänger und eingeschaltetem Controller. Das direkte Update von `-28` wurde simuliert. |
+| G7 Pro Dragon’s Dogma 2 Edition (`106b`) | M1 und Share sind getrennt. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) ist geschlossen. Mit `-30` bestätigte tit4nnub am Gerät [den Dienstneustart und alle vier Motoren](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8008822967). [Die Rückgabe an den Standardtreiber kann noch scheitern](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8013802431). Für diese Edition wurden `-31` und Stick-Kalibrierung bisher nur simuliert. |
+| CachyOS 7.4.0-2, x86-64 | Update von `-30` auf `-31` ohne Neustart bei eingestecktem Standardempfänger und eingeschaltetem Controller. |
 | Garuda-Linux-Desktop, x86-64 | Bisher nur isolierte Prüfungen. Eine Neuinstallation auf echter Hardware steht noch aus. |
 | Gamescope und Gaming Mode | Richte den Treiber auf dem Desktop ein. Die [Gamescope-Anbindung](docs/STEAM_GAMESCOPE.md) ist optional. |
 
-**Standardempfänger (`109c`) unter CachyOS** · Bei einem separaten Neustart
-des Dienstes dauerte der Stopp 1,32 s. Zwischen zwei gültigen Gyromessungen
-lagen 2,564 s. Beim späteren PC-Neustart stoppte der Dienst in 1,28 s und
-startete anschließend automatisch. [Testdetails](docs/RELEASE_AUDIT.md)
+**Standardempfänger (`109c`) unter CachyOS** · Beim späteren PC-Neustart
+stoppte der Dienst in 1,25 s, während der Empfänger auf den Controller
+wartete. 1,13 s nach dem Erscheinen von `109c` waren Eingaben möglich.
+Alle 50 Abfragen von Eingaben und Gyro waren erfolgreich.
+
+**Simulationen** · Bei einer fehlgeschlagenen Rückgabe mit `109c` oder
+`106b` kann der Dienst den Fehler früher melden, wenn er das Ende derselben
+Sitzung sicher bestätigt hat. Pause und Sperre bleiben erhalten. Den Wechsel
+auf eine neuere AppImage haben wir mit simulierten Freigabedaten geprüft.
+Zum Testzeitpunkt gab es noch keinen signierten Nachfolger von alpha25. [Testdetails](docs/RELEASE_AUDIT.md)
 
 Nach längeren Funkpausen oder erneutem Verbinden können Eingaben ausfallen.
-Alpha23 unterstützt keine Firmware-Updates.
+Alpha25 unterstützt keine Firmware-Updates.
 
 ## Hilfe und Mitarbeit
 
 [Wiederherstellung](docs/INSTALLATION.md#6-release-ownership-and-recover-safely) ·
 [Vollständige Entfernung](docs/INSTALLATION.md#7-complete-removal) ·
-[Tests](docs/TESTING.md) · [Ergebnisse](docs/RELEASE_AUDIT.md) · [Nächste Schritte](docs/ROADMAP.md)
+[Tests](docs/TESTING.md) · [Ergebnisse](docs/RELEASE_AUDIT.md) · [Nächste Schritte](docs/ROADMAP.md) ·
+[Wartungsplan und Sicherheitsmeldungen](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/MAINTENANCE.md)
 
 [Fehlerberichte](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new/choose)
 sind auf Deutsch und Englisch willkommen. Bitte nenne Modell, Distribution und

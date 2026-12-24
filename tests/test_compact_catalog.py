@@ -103,6 +103,11 @@ class CompactMetadata(unittest.TestCase):
             self.assertEqual(item['tag'], feed.TAG)
             self.assertEqual(item['driver']['version'], REVIEW.version)
             self.assertEqual(item['app']['version'], feed.APP_VERSION)
+            self.assertEqual(item['revision'], 9)
+            prior = (ROOT / 'tests/fixtures/compact-rev8.json').read_bytes()
+            current, received = feed.check(ASSETS, lambda: False, now=issued_at, previous=prior,
+                                           downloader=ReleaseDownloader(Client([Reply(raw)])))
+            self.assertEqual((current, received), (item, raw))
             guide = ROOT / 'docs/RELEASE_PRE_ALPHA_10.md'
         guide = guide.read_text(encoding='utf-8')
         self.assertIn(item['source_commit'], guide)

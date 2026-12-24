@@ -11,12 +11,18 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "https://github.com/RetroGamerGER/gamesir-native-linux"
-TAG = "v0.1.0-pre-alpha.9"
-APP = "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha23"
+TAG = "v0.1.0-pre-alpha.10"
+APP = "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha25"
 ARTIFACTS = {
-    APP + "-x86_64.AppImage": "bcc8b4f12673e3cce48a98362e6f4e19986a1f9ad2636cb19c81335bea5b7a21",
+    APP + "-x86_64.AppImage": "79061c1a2bf3562db38237576ef70dc487b6d546b6c29c4450126c014f99e788",
+    "gamesir-native-dkms-0.1.0.alpha3-31-x86_64.pkg.tar.gz": "a73c16486a7de582364e87645a25e65310b037b3d200a48cdc673285f6f60fd7",
+    APP + "-Corresponding-Sources.tar.zst": "e2e0381e55f93f6eb5f06aa1ac97788a7dcf8fa87588a7a4a6dece357dc29136",
+}
+APP_9 = "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha23"
+ARTIFACTS_9 = {
+    APP_9 + "-x86_64.AppImage": "bcc8b4f12673e3cce48a98362e6f4e19986a1f9ad2636cb19c81335bea5b7a21",
     "gamesir-native-dkms-0.1.0.alpha3-30-x86_64.pkg.tar.gz": "adaad8ae510a9ba01273fae42f0bd60690ba1d25c8a0d1dc6d7e81377a1b2aff",
-    APP + "-Corresponding-Sources.tar.zst": "688c4c21b2d97924ec2feed9d79c58b1e5aa6d42301b7d840145f862759e233d",
+    APP_9 + "-Corresponding-Sources.tar.zst": "688c4c21b2d97924ec2feed9d79c58b1e5aa6d42301b7d840145f862759e233d",
 }
 WARNING = """⚠️ **WARNING: EXPERIMENTAL SOFTWARE**
 
@@ -129,7 +135,8 @@ class PublicReadmeTests(unittest.TestCase):
     def test_local_links_and_anchors_in_both_languages(self):
         for relative in ('README.md', 'README.de.md', 'docs/COMPACT_UPDATES.md',
                          'docs/RELEASE_PRE_ALPHA_6.md', 'docs/RELEASE_PRE_ALPHA_7.md',
-                         'docs/RELEASE_PRE_ALPHA_8.md', 'docs/RELEASE_PRE_ALPHA_9.md'):
+                         'docs/RELEASE_PRE_ALPHA_8.md', 'docs/RELEASE_PRE_ALPHA_9.md',
+                         'docs/RELEASE_PRE_ALPHA_10.md', 'MAINTENANCE.md'):
             source = ROOT / relative
             for target in link_targets(read_document(relative)):
                 parsed = urlsplit(target)
@@ -146,7 +153,7 @@ class PublicReadmeTests(unittest.TestCase):
                             ids.add(re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-"))
                         self.assertIn(unquote(parsed.fragment), ids)
 
-    def test_downloads_point_to_alpha23_and_preserve_earlier_releases(self):
+    def test_downloads_point_to_alpha25_and_preserve_earlier_releases(self):
         releases = REPOSITORY + '/releases/'
         for lang, page in (('en', 'README.md'), ('de', 'README.de.md')):
             text = read_document(page)
@@ -156,15 +163,15 @@ class PublicReadmeTests(unittest.TestCase):
                 self.assertIn(f'docs/images/gamesir-alpha17-{lang}.png', links)
                 self.assertIn('README.md' if lang == 'de' else 'README.de.md', links)
                 rows = [line for line in table.splitlines() if line.startswith('|')]
-                for version, tag in (('alpha21', '8'), ('alpha19', '7'), ('alpha18', '6'),
-                                     ('-20.1', '5'), ('alpha2', '4')):
+                for version, tag in (('alpha23', '9'), ('alpha21', '8'), ('alpha19', '7'),
+                                     ('alpha18', '6'), ('-20.1', '5'), ('alpha2', '4')):
                     # Match the entire version so alpha2 cannot match alpha21.
                     row = next(line for line in rows if re.search(re.escape(version) + r'\b', line.split('|')[1]))
                     self.assertIn(releases + 'tag/v0.1.0-pre-alpha.' + tag, row)
                 current = rows[2]  # First download below the header and separator
                 self.assertIn('docs/DESKTOP_SETUP.md', current)
-                self.assertIn('alpha23', current)
-                self.assertIn('`-30`', current)
+                self.assertIn('alpha25', current)
+                self.assertIn('`-31`', current)
                 self.assertIn(releases + 'tag/' + TAG, link_targets(current))
                 download = releases + 'download/' + TAG + '/'
                 self.assertEqual([url for url in links if url.endswith('.AppImage')],
@@ -173,8 +180,8 @@ class PublicReadmeTests(unittest.TestCase):
                 self.assertIn(download + APP + '-x86_64.AppImage', primary)
                 self.assertIn(download + 'SHA256SUMS', primary)
                 self.assertIn(releases + 'tag/' + TAG, primary)
-                guide = REPOSITORY + '/blob/main/docs/RELEASE_PRE_ALPHA_9.md'
-                self.assertIn(guide + ('#deutsch' if lang == 'de' else ''), primary)
+                guide = REPOSITORY + '/blob/main/docs/RELEASE_PRE_ALPHA_10.md'
+                self.assertIn(guide + ('#deutsch' if lang == 'de' else '#english'), primary)
                 self.assertIn(REPOSITORY + '/issues/2', links)
                 self.assertIn('tit4nnub', text)
                 for product in ('109c', '105e', '106b'):
@@ -183,9 +190,9 @@ class PublicReadmeTests(unittest.TestCase):
     def test_public_feature_and_test_scope_in_both_languages(self):
         for page, feature, scope, cube, center, simulated, issue, separator in (
                 ('README.md', 'What you can test', 'Compatibility', 'cube', 'Recenter',
-                 'simulated', 'remains open', '.'),
+                 'simulated', 'is closed', '.'),
                 ('README.de.md', 'Controller testen', 'Was wurde geprüft?', 'Würfel', 'Zentrieren',
-                 'simuliert', 'bleibt offen', ',')):
+                 'simuliert', 'ist geschlossen', ',')):
             with self.subTest(page=page):
                 text = read_document(page)
                 controls = section(text, feature)
@@ -196,8 +203,45 @@ class PublicReadmeTests(unittest.TestCase):
                 self.assertIn(REPOSITORY + '/issues/2', link_targets(dragon))
                 self.assertIn(simulated, dragon)
                 self.assertIn(issue, dragon)
-                for seconds in ('1.32', '2.564', '1.28'):
+                for marker in ('tit4nnub', '`-30`', '`-31`'):
+                    self.assertIn(marker, dragon)
+                for comment in ('8008822967', '8013802431'):
+                    self.assertIn(REPOSITORY + '/issues/2#issuecomment-' + comment, link_targets(dragon))
+                for seconds in ('1.25', '1.13'):
                     self.assertIn(seconds.replace('.', separator) + ' s', results)
+
+    def test_update_controls_and_receiver_status_in_both_languages(self):
+        for page, setup, toggle, states in (
+                ('README.md', 'Setup', 'Update automatically at startup',
+                 ('Waiting for controller', 'Paused', 'Resume', 'Returning receiver',
+                  'Receiver return failed', 'Receiver status unknown', 'Check status')),
+                ('README.de.md', 'Einrichtung', 'Beim Start automatisch aktualisieren',
+                 ('Warte auf Controller', 'Pausiert', 'Fortsetzen', 'Rückgabe läuft',
+                  'Rückgabe fehlgeschlagen', 'Empfängerstatus unklar', 'Status prüfen'))):
+            with self.subTest(page=page):
+                text = read_document(page)
+                self.assertIn(toggle, ' '.join(section(text, 'Downloads').split()))
+                instructions = section(text, setup)
+                for state in states:
+                    self.assertIn('**' + state + '**', instructions)
+                for version in ('`-30`', '`-31`'):
+                    self.assertIn(version, instructions)
+
+    def test_maintenance_and_contributor_credits(self):
+        for page, heading in (('README.md', 'Acknowledgements / Special Thanks'),
+                              ('README.de.md', 'Dank und Lizenz')):
+            with self.subTest(page=page):
+                text = read_document(page)
+                self.assertIn(REPOSITORY + '/blob/main/MAINTENANCE.md', link_targets(text))
+                credits = section(text, heading)
+                for target in ACKNOWLEDGEMENT_URLS | {REPOSITORY + '/pull/1', REPOSITORY + '/issues/2'}:
+                    self.assertIn(target, link_targets(credits))
+                for name in ('Deadband', 'g7ctl', 'Micael Dias', 'tit4nnub'):
+                    self.assertIn(name, credits)
+        health = section(read_document('MAINTENANCE.md'), 'Project health')
+        self.assertIn(REPOSITORY + '/releases/tag/' + TAG, link_targets(health))
+        for value in ('alpha25', '0.1.0.alpha3-31', 'Catalog revision 9', '23 January 2027 at 07:35:00 UTC'):
+            self.assertIn(value, health)
 
     def assert_release_table(self, guide, artifacts):
         files = set(artifacts) | {'BUILD_INPUTS.json', 'DISTRIBUTION_LOCK.json',
@@ -216,23 +260,32 @@ class PublicReadmeTests(unittest.TestCase):
                                           'gamesir-native-dkms-0.1.0.alpha3-28-x86_64.pkg.tar.gz'})
         self.assertIn('b2a806691bbbdbcbedac9c021eb4630d842b3c36', guide)
 
-    def test_release_9_guide_matches_tested_artifacts_and_revision(self):
-        guide = read_document('docs/RELEASE_PRE_ALPHA_9.md')
-        checksums = self.assert_release_table(guide, ARTIFACTS)
-        for name, digest in ARTIFACTS.items():
+    def assert_release_guide(self, number, tag, artifacts, source, revision):
+        guide = read_document(f'docs/RELEASE_PRE_ALPHA_{number}.md')
+        checksums = self.assert_release_table(guide, artifacts)
+        for name, digest in artifacts.items():
             with self.subTest(asset=name):
                 self.assertEqual(checksums[name], digest)
-        self.assertIn('3eba7d2c035cf8a09f163e5f7fa28e88ebb37944', guide)
-        self.assertRegex(guide, r'\bRevision 8\b')
+        self.assertIn(source, guide)
+        self.assertRegex(guide, rf'\bRevision {revision}\b')
         self.assertIn('## Deutsch', guide)
         links = link_targets(guide)
-        self.assertIn(REPOSITORY + '/releases/tag/' + TAG, links)
-        self.assertIn(REPOSITORY + '/releases/download/' + TAG + '/SHA256SUMS', links)
+        self.assertIn(REPOSITORY + '/releases/tag/' + tag, links)
+        self.assertIn(REPOSITORY + '/releases/download/' + tag + '/SHA256SUMS', links)
+
+    def test_release_9_guide_matches_tested_artifacts_and_revision(self):
+        self.assert_release_guide(9, 'v0.1.0-pre-alpha.9', ARTIFACTS_9,
+                                  '3eba7d2c035cf8a09f163e5f7fa28e88ebb37944', 8)
+
+    def test_release_10_guide_matches_tested_artifacts_and_revision(self):
+        self.assert_release_guide(10, TAG, ARTIFACTS, 'c289ee9c22f0b65916e716f64304162d5d99f73d', 9)
+        self.assertIn('## English', read_document('docs/RELEASE_PRE_ALPHA_10.md'))
 
     def test_public_entry_guides_do_not_include_private_machine_details(self):
         for relative in ("README.md", "README.de.md", "docs/COMPACT_UPDATES.md",
                          "docs/INSTALLATION.md", "docs/RELEASE_AUDIT.md",
-                         "docs/RELEASE_PRE_ALPHA_8.md", "docs/RELEASE_PRE_ALPHA_9.md"):
+                         "docs/RELEASE_PRE_ALPHA_8.md", "docs/RELEASE_PRE_ALPHA_9.md",
+                         "docs/RELEASE_PRE_ALPHA_10.md", "MAINTENANCE.md"):
             with self.subTest(document=relative):
                 text = read_document(relative)
                 self.assertIsNone(PRIVATE_DETAILS.search(text),

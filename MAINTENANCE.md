@@ -6,20 +6,23 @@ I wanted to use my G7 Pro on Linux with the controls I relied on under Windows. 
 
 ## Project health
 
-| Area | Status on 23 December 2026 |
+| Area | Status on 24 December 2026 |
 | --- | --- |
 | Maintainer | [RetroGamerGER](https://github.com/RetroGamerGER) · Active development and maintenance |
-| Release | [PRE-ALPHA.9](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.9) · Control Center alpha23 · driver `0.1.0.alpha3-30` |
-| Real hardware | [23 December 2026](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_AUDIT.md) · Standard receiver `3537:109c`, CachyOS 7.4.0-1. The local `-29` to `-30` upgrade, service restart and PC reboot passed. All 100 input checks after startup succeeded. |
-| Still to verify | Direct `-28` to `-30` upgrade, recovery from a blocked session and the `106b` restart have simulation coverage. A fresh Garuda hardware installation and physical tests on the [Dragon’s Dogma 2 Edition](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) remain open test tasks. |
-| Update channel | [Catalog revision 8](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/COMPACT_UPDATES.md) expires on 22 January 2027 at 15:32:53 UTC. If verification fails, the app compares local versions only. |
-| Security review | The [publication checks](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/PUBLIC_RELEASE_CHECK.md) cover release integrity. No separate security review date is recorded here for PRE-ALPHA.9. |
+| Release | [PRE-ALPHA.10](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.10) · Control Center alpha25 · driver `0.1.0.alpha3-31` |
+| Real hardware | [24 December 2026](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_AUDIT.md) · Standard receiver `3537:109c`, CachyOS 7.4.0-2. The upgrade from `-30` to `-31` completed with the receiver plugged in. On a later PC reboot, the service stopped in 1.25 s. All 50 input and gyro checks after startup passed. |
+| Community tests | On the [Dragon’s Dogma 2 Edition](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2), tit4nnub confirmed a service restart and all four vibration motors with `-30`. A return to the stock driver can still fail. |
+| Still to verify | Physical tests of `-31` and stick calibration on `106b`, a fresh Garuda installation, recovery after a failed return on hardware and an automatic update to the next signed AppImage. |
+| Update channel | [Catalog revision 9](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/COMPACT_UPDATES.md) expires on 23 January 2027 at 07:35:00 UTC. New updates require a valid catalog. The last activated AppImage can still run offline after verification. |
+| Security review | The [publication checks](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/PUBLIC_RELEASE_CHECK.md) cover release integrity. No separate security review date is recorded here for PRE-ALPHA.10. |
 
 For each result, I record the date, receiver, kernel, app, driver, method and limits. Before moving beyond pre-alpha, I want repeatable hardware results for installation, recovery and everyday input on the configurations I recommend.
 
 ## Who makes decisions
 
-I developed this driver with extensive help from ChatGPT and Codex. Dot helps me follow reports and pull requests. Astra and Codex help analyze failures, prepare patches and run tests. I set priorities, review changes and test on real hardware. I decide separately whether to install a test build, merge changes, sign a catalog or publish a release.
+I developed this driver with extensive help from ChatGPT and Codex. Dot helps me follow reports and pull requests. Astra and Codex help analyze failures, prepare patches and run tests. I set priorities, review changes and test on real hardware. I decide when to install a test build, merge changes and publish a release.
+
+My explicit request to publish a specific release authorizes one local signature for that release’s reviewed update catalog. Building or testing alone never authorizes signing. Any additional signature, including a separate catalog renewal, requires my approval.
 
 ## Reporting problems
 
@@ -31,7 +34,7 @@ For a suspected vulnerability, use private reporting when available. Otherwise, 
 
 These are my review targets. Hardware availability can affect timing.
 
-- **Weekly** — Review reports, pull requests, security notices and catalog expiry. Prepare and test any renewal before the deadline. Each signature needs my approval.
+- **Weekly** — Review reports, pull requests, security notices and catalog expiry. Prepare and test any renewal before the deadline.
 - **Monthly and after kernel changes** — Check DKMS builds, module loading, receiver ownership and input after reboot. Record the kernel actually booted.
 - **Quarterly** — Follow the [build guide](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/COMPACT_REBUILD.md) from the published source kit and verify that the instructions work without private chat history.
 

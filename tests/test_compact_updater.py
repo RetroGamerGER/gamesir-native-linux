@@ -98,7 +98,7 @@ class Update(unittest.TestCase):
         self.assertFalse(self.launched)
 
     def test_published_signed_predecessor_cannot_downgrade_and_tamper_fails(self):
-        raw = (catalog.ROOT / 'updates/compact.json').read_bytes()
+        raw = (catalog.ROOT / 'tests/fixtures/compact-rev8.json').read_bytes()
         # Restore actual signature verification for this test.
         from package_catalog import verified_envelope
         self.verify.side_effect = verified_envelope
@@ -114,7 +114,7 @@ class Update(unittest.TestCase):
     def test_manual_display_of_real_signed_older_version_is_never_an_install_request(self):
         from package_catalog import verified_envelope
         self.verify.side_effect = verified_envelope
-        raw = (catalog.ROOT / 'updates/compact.json').read_bytes()
+        raw = (catalog.ROOT / 'tests/fixtures/compact-rev8.json').read_bytes()
         self.now = 1798200000
         self.client.replies.append(Reply(raw))
         item, handoff = self.updater.check(lambda: False, previous=raw)

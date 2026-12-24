@@ -1,3 +1,20 @@
+# PRE-ALPHA.10 · Automatic updates and receiver status · Driver -31
+
+[Control Center alpha25](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_10.md)
+bundles driver `0.1.0.alpha3-31` for CachyOS and Garuda Linux on x86-64.
+The build uses snapshot `c289ee9`, driver inputs `e22b9f6` and
+[compact catalog](COMPACT_UPDATES.md) revision 9. Start alpha25 manually
+once and point old shortcuts to it. Later versions can download and start
+automatically. Driver changes require a system prompt.
+
+[Receiver status and recovery](DESKTOP_SETUP.md) distinguish a saved pause,
+waiting for the controller and an unsuccessful return. A failed return
+keeps its safeguards. The [release audit](RELEASE_AUDIT.md) separates
+the standard receiver upgrade and reboot from simulated failures and the
+community’s Dragon’s Dogma 2 Edition reports on the preceding build.
+
+---
+
 # PRE-ALPHA.9 · Receiver recovery and live gyro view · Driver -30
 
 [Control Center alpha23](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md)

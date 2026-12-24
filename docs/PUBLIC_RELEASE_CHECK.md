@@ -1,3 +1,49 @@
+# PRE-ALPHA.10 · Release checklist
+
+[Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_10.md)
+· [Driver validation](RELEASE_AUDIT.md) · [Update policy](COMPACT_UPDATES.md)
+
+**GameSir Native Linux PRE-ALPHA.10 · Automatic Updates & Receiver Status (Driver -31)**
+pairs Control Center `0.1.0.alpha25` with `gamesir-native-dkms 0.1.0.alpha3-31`.
+
+- The [source tag](https://github.com/RetroGamerGER/gamesir-native-linux/tree/v0.1.0-pre-alpha.10)
+  points to the exact build snapshot `c289ee9c22f0b65916e716f64304162d5d99f73d`.
+  [Tag checks](https://github.com/RetroGamerGER/gamesir-native-linux/actions/runs/51537842916)
+  covered project pages, licensing and source checksums. The updated
+  [build guide](COMPACT_REBUILD.md) identifies driver inputs `e22b9f6`.
+  The archived snapshot retains its earlier documentation and catalog.
+- Embedded and standalone driver packages match SHA-256
+  `a73c16486a7de582364e87645a25e65310b037b3d200a48cdc673285f6f60fd7`.
+  The source and runtime inventory covers 77 components. Keep all seven
+  release files together and preserve the nine previous releases.
+- The explicit request to publish this version authorized one local
+  signature of reviewed compact catalog revision 9. The standing rule
+  in AGENTS.md applies to future explicit publication requests. Preparation
+  and tests alone confer no signing permission. Separate renewals, a
+  replacement signature or a key change require fresh explicit approval.
+- The signed catalog expires on 23 January 2027 at 07:35:00 UTC. Alpha18,
+  alpha19, alpha21, alpha23 and alpha25 accepted it offline, including
+  with revisions 5 through 8 cached. Check all public files before
+  advancing the channel on `main`. Keep the legacy feed unchanged.
+
+## Publication record for PRE-ALPHA.10
+
+The [December 24 pre-release](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.10)
+has [seven verified downloads](evidence/PRE_ALPHA10_PUBLICATION_20261224.json).
+Unauthenticated downloads matched the sizes and SHA-256 digests of the
+tested files. The downloaded AppImage passed its six self-tests. Its
+embedded package matched the standalone driver. The distribution check
+covered the source archive, build inputs, signing policy and distribution
+lock. All 82 earlier assets retained their IDs, names, sizes and digests.
+
+The review with the updated guides, tests and signed catalog passed
+2,507 automated tests and 67 additional SDL cases. The kernel build and
+static analysis passed. Hardware results and remaining checks are recorded
+in the [release audit](RELEASE_AUDIT.md). The sign-off covers only this
+release and reviewed catalog revision.
+
+---
+
 # PRE-ALPHA.9 · Release checklist
 
 [Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md)

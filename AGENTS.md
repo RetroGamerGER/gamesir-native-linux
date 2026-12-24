@@ -16,6 +16,33 @@ changes locally. No public remote, tag, upload or push without explicit
 maintainer approval. Preserve third-party notices and source provenance.
 Own sources use GPL-2.0-only; preserve the UAPI Linux-syscall-note exception.
 
+## Standing rule for GameSir compact release signatures
+
+An explicit maintainer request to publish a specific GameSir release
+authorizes exactly one local signature of its reviewed compact update
+catalog with the existing encrypted GameSir update key. Verify the source
+commit, tag, versions, revision, validity window and final artifact digests
+before signing. Verify the signature and the public downloads before
+advancing the channel. Keep the key and its separate credentials local,
+outside Git, release assets and CI.
+
+This rule applies from PRE-ALPHA.10 onward and supersedes earlier separate
+confirmation requirements for this one signature. Preparation, testing,
+a code push or creating a tag alone gives no signing permission. A changed
+payload, another signature or a key change requires fresh explicit approval.
+Keep existing tags, assets and signed revisions immutable. Live installation
+and hardware actions still need their own approval.
+
+## PRE-ALPHA.10 · Control Center alpha25 and driver -31
+
+Follow the [release checklist](docs/PUBLIC_RELEASE_CHECK.md) and
+[compact update policy](docs/COMPACT_UPDATES.md). Preserve driver inputs
+`e22b9f6`, build snapshot `c289ee9` and catalog revision 9. Distinguish the
+standard receiver hardware test from simulated return failures and future
+updater handoffs. The community's 106b hardware reports describe driver -30.
+
+## Historical release instructions
+
 ## PRE-ALPHA.9 · Control Center alpha23 and driver -30
 
 Follow the [release checklist](docs/PUBLIC_RELEASE_CHECK.md) and

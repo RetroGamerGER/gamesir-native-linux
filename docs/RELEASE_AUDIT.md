@@ -1,3 +1,56 @@
+# PRE-ALPHA.10 · Driver -31 · 24 December 2026
+
+[Control Center alpha25](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_10.md)
+uses build snapshot `c289ee9` and driver package inputs `e22b9f6`.
+The desktop reads a minimal receiver status report. A saved pause can
+survive a reboot even while the service is running. The app preserves
+that choice. See [recovery instructions](DESKTOP_SETUP.md).
+
+## Standard G7 Pro hardware
+
+On CachyOS `7.4.0-2-cachyos`, alpha25 upgraded `-30` to `-31` through the
+normal system prompt. The receiver stayed plugged in at the same USB
+address. Native input resumed without a reboot. Both sets of 50 input
+checks passed. The driver was built for the three installed kernels.
+Only the running kernel was exercised.
+
+During a later PC reboot the service stopped in 1.25 seconds from
+`receiver_wait`. It confirmed session end during reboot. The log still
+reported an unconfirmed stock return. After startup the receiver first
+advertised `3537:0575`. It became ready 1.13 seconds after `3537:109c`
+appeared. All 50 stick, trigger and gyro checks passed. Battery reporting
+also worked. The kernel loaded the external DKMS module with a signature
+verification warning. Catalog trust and kernel module trust are separate.
+
+## Simulated failure path
+
+The packaged services were compared with a virtual clock across 64 cases.
+The normal 30-second deliberate return deadline had already elapsed. On
+the same stable native instance, with confirmed session end in the same
+process and a matching stop request, the subsequent stop took 1.0 s on
+`-31` and 75.1 s on `-30`. A changed owner with `xpad` attached to native
+`109c` or `106b` still took 75.1 s on both builds. A confirmed stock return
+requires the expected `100a` identity and owner.
+
+All these failed returns kept the pause and block, exited with failure
+and sent no second END. The real reboot above did not exercise this
+failure. The community's [106b hardware reports](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2)
+cover `-30`, including four motor channels. Physical checks of this failure
+on `-31`, 106b calibration and a fresh Garuda installation remain open.
+
+## Application and update checks
+
+The tested build passed 2,504 automated tests, 67 additional SDL cases,
+kernel build and static analysis, and six packaged self-tests. Independent
+builds produced identical AppImages and source archives. Two simulated
+desktop configurations exercised launch checks, cancellation, corrupted
+metadata, rollback, expiry, process handoff and recovery. Public alpha23
+served as a transport test. A complete automatic change from alpha25 to
+a later signed release still needs a real successor. The driver upgrade
+above used a manually selected alpha25 launcher.
+
+---
+
 # PRE-ALPHA.9 · Driver -30 · 23 December 2026
 
 [Control Center alpha23](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md)
