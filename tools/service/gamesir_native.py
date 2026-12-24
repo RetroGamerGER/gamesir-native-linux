@@ -36,6 +36,7 @@ from input_readiness import ProcessedInputs, ReadinessError
 from tmr_maintenance import Maintenance, TmrError
 
 PORT = re.compile(r"[1-9][0-9]*-[1-9][0-9]*(?:\.[1-9][0-9]*)*")
+UNMANAGED_PORT = 'Managed USB port occupied by an unsupported device'
 BOOT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 INFO = re.compile(r"pid=(" + "|".join(sorted(START_PIDS)) + r") state=(\d+) error=(-?\d+) OUT=([01]) session=([01])\b")
 PAD = re.compile(r"\bpad=(\d+)\b")
@@ -269,6 +270,7 @@ class Entry:
     cleanup_attempted: bool = False
     status_conflict: str = ""
     status_conflicts: int = 0
+    absent_after_read: bool = False
     origin_pid: str = "100a"
     bootstrap_started: bool = False
     end_succeeded: bool = False
@@ -326,6 +328,7 @@ class Manager:
         self.shutdown_proofs = {}
         self.shutdown_since = None
         self.blocked_at_stop = None
+        self.hid_at_stop = None
         self.scan_error = ""
         self.port_errors = {}
         self.normal_since = None
@@ -531,8 +534,9 @@ class Manager:
         self.recent_failures.append(record)
         self.recent_failures = self.recent_failures[-RECENT_FAILURES:]
 
-    def defer_status(self, entry, message):
+    def defer_status(self, entry, message, *, absent_after_read=False):
         self.reset_health(entry)
+        entry.absent_after_read = absent_after_read
         # These are bounded-frequency getter checks, never USB/start retries.
         # Preserve the active/waiting/attesting phase and all ownership proofs.
         if entry.status_conflict != message:
@@ -546,6 +550,7 @@ class Manager:
             self.notice("status_available", entry.device, "Exclusive native status access restored")
         entry.status_conflict = ""
         entry.status_conflicts = 0
+        entry.absent_after_read = False
 
     def defer_observation(self, entry, message, *, global_scan=False):
         """Unknown metadata neither proves absence nor permits new mutations."""
@@ -570,7 +575,7 @@ class Manager:
         errors = dict(getattr(fresh, "errors", {}))
         for port in getattr(fresh, 'unmanaged', ()):
             if port in self.entries or port in self.leases:
-                errors.setdefault(port, 'Managed USB port occupied by an unsupported device')
+                errors.setdefault(port, UNMANAGED_PORT)
         self.port_errors.update(errors)
         if isinstance(self.observed, Scan):
             self.observed.errors.update(errors)
@@ -773,7 +778,7 @@ class Manager:
     def command(self, command):
         if self.recovery is not None and command != 'status':
             raise Unsafe('Receiver recovery in progress')
-        if (self.shutdown_target or self.service_job) and command != 'status':
+        if (self.shutdown_target or self.service_job or self.hid_at_stop) and command != 'status':
             raise Unsafe('System shutdown in progress')
         if self.upgrade_targets is not None and command not in ('status', 'release-upgrade'):
             raise Unsafe('Upgrade in progress; wait for the new manager')
@@ -865,7 +870,14 @@ class Manager:
     def begin_stop(self, signum):
         self.stopping = True
         if (signum != signal.SIGTERM or self.tmr.runs or self.upgrade_targets is not None
-                or self.scan_error or self.port_errors):
+                or self.scan_error):
+            return
+        if self.port_errors:
+            # Do not enable shutdown-end or a service detach on an uncertain
+            # port. Only a separate, read-only replacement check is possible.
+            proof = self.hid_replacement()
+            if proof and (target := system_shutdown_target()):
+                self.hid_at_stop = (target, proof, self.clock())
             return
         blocked = self.paused_return_timeout() if self.paused else None
         if self.paused and (not blocked or not self.unchanged_ended_receiver(blocked)):
@@ -873,6 +885,8 @@ class Manager:
         self.shutdown_target = system_shutdown_target()
         if self.shutdown_target and not self.paused:
             blocked = self.blocked_replacement()
+            # The first stop tick may be the first scan after a USB reset.
+            self.hid_at_stop = (self.shutdown_target, None, self.clock())
         if not self.shutdown_target and len(self.leases) == 1:
             # Package updates can restart this service while the receiver
             # is waiting for the controller. Both stock-transition models
@@ -900,18 +914,100 @@ class Manager:
         return current.pid in RECEIVER_PIDS and self.healthy_stop(entry, current)
 
     def healthy_stop(self, entry, current):
-        record = self.leases[current.port]
         permitted = self.shutdown_target or self.service_job
         return (bool(permitted) and self.stopping and not self.paused
                 and self.upgrade_targets is None and not self.tmr.runs and not self.port_errors
-                and current == entry.device and current.driver == 'gs_native'
+                and current == entry.device and not entry.status_conflict and self.healthy_lease(entry))
+
+    def healthy_lease(self, entry):
+        current = entry.device
+        record = self.leases[current.port]
+        return (current.driver == 'gs_native'
                 and entry.phase in ('active', 'receiver_wait') and not entry.error
-                and not entry.status_conflict and not entry.candidate and not entry.cleanup_attempted
+                and not entry.candidate and not entry.cleanup_attempted
                 and entry.bootstrap_started and not entry.end_attempted and not entry.end_succeeded
                 and valid_kernel_tokens(entry.kernel_tokens)
                 and record.get('device') == asdict(current) and record.get('phase') == entry.phase
                 and record.get('kernel_tokens') == entry.kernel_tokens
                 and record.get('bootstrap_started') is True and not record.get('end_attempted'))
+
+    def hid_read_finished(self, entry):
+        # A reaped getter can still be queued for a rescan of the old port.
+        # Never discard a live child, busy result, mutation or failed read.
+        if entry.cancel_requested or entry.timed_out:
+            return False
+        if entry.job is None:
+            return not entry.status_conflict or entry.absent_after_read
+        if entry.status_conflict or not entry.pending_status:
+            return False
+        rc, output = entry.pending_status
+        if rc:
+            return False
+        if entry.operation == 'info' and entry.phase == 'active':
+            return self.info_failure(entry, rc, output) is None
+        proof = boot_proof(output)
+        return (entry.operation == 'boot-info' and entry.phase == 'receiver_wait' and proof
+                and proof['tokens'] == entry.kernel_tokens and (proof['ready'] or proof.get('waiting')))
+
+    def hid_replacement(self):
+        """Only a lost native instance, never evidence of return or permission to write."""
+        if (not self.stopping or self.paused or self.tmr.runs or self.upgrade_targets is not None
+                or self.recovery is not None or self.scan_error or self.observed or self.service_job
+                or not self.budget_boot or self.budget_boot != self.host.boot_id
+                or getattr(self.host, 'input_error', '') or len(self.leases) != 1
+                or self.entries.keys() != self.leases.keys()):
+            return None
+        port, entry = next(iter(self.entries.items()))
+        old = entry.device
+        # For a 100a bootstrap the attempted token belongs to the source.
+        # The resulting 109c lease was separately attested on the new FD.
+        if (self.port_errors != {port: UNMANAGED_PORT} or port not in self.observed.unmanaged
+                or old.port != port or old.pid != '109c' or entry.origin_pid not in ('100a', old.pid)
+                or (entry.origin_pid == old.pid and old.token not in self.attempted)
+                or not self.hid_read_finished(entry)
+                or entry.acquisition_failure or entry.publication_failure or not self.healthy_lease(entry)
+                or self.leases[port].get('origin_pid') != entry.origin_pid):
+            return None
+        try:
+            stamp = self.host.hid_replacement(old)
+        except (OSError, Unsafe, ValueError):
+            return None
+        if stamp:
+            return old, tuple(entry.kernel_tokens), stamp
+
+    def shutdown_hid_replaced(self):
+        if not self.hid_at_stop:
+            return False
+        target, initial, since = self.hid_at_stop
+        # During re-enumeration an empty scan can precede the HID for a
+        # fraction of a second. Never bridge a gap after a positive sighting.
+        if (not initial and not self.scan_error and not self.port_errors and not self.observed
+                and len(self.leases) == 1 and self.clock() - since < HANDOFF_SECONDS):
+            return False
+        proof = self.hid_replacement()
+        if not proof or (initial and proof != initial):
+            self.hid_at_stop = None
+            return False
+        if not initial:
+            self.hid_at_stop = (target, proof, self.clock())
+            return False
+        if self.clock() - since < 1:
+            return False
+        self.hid_at_stop = None
+        if system_shutdown_target() != target:
+            return False
+        try:
+            fresh = self.host.scan()
+        except (OSError, Unsafe):
+            return False
+        old = proof[0]
+        if (not isinstance(fresh, Scan) or fresh or fresh.errors or old.port not in fresh.unmanaged
+                or self.hid_replacement() != proof):
+            return False
+        self.host.log('shutdown_hid_replaced', port=old.port, target=target,
+                      message='Previous 109c instance gone. 0575/usbhid present. '
+                              '100a/xpad return unconfirmed. Lease retained.')
+        return True
 
     def shutdown_quiesced(self):
         """Verify a system stop or a scoped service detach without declaring stock return."""
@@ -1149,7 +1245,7 @@ class Manager:
         if self.returned():
             self.finish_direct_restart()
             return 0
-        if self.upgrade_ready() or self.shutdown_quiesced():
+        if self.upgrade_ready() or self.shutdown_quiesced() or self.shutdown_hid_replaced():
             return 0
         if self.blocked_at_stop:
             observed, since, paused = self.blocked_at_stop
@@ -1169,6 +1265,8 @@ class Manager:
                                     'Earlier return unresolved. Different xpad instance. Lease retained.')
                     return 1
         if self.clock() > deadline:
+            self.host.log('stop_timeout', scan_failed=bool(self.scan_error),
+                          uncertain_ports=sorted(self.port_errors), pending_leases=len(self.leases))
             return 1
         return None
 
@@ -1259,7 +1357,7 @@ class Manager:
             self.fail(entry, "Attested bootstrap finished but candidate not validated; manual attention required", "blocked")
             self.remember(entry)
 
-    def retire_obsolete_status(self, entry, current):
+    def retire_obsolete_status(self, entry, current, *, completed_read=False):
         """Retire only an old healthy session, never act on its replacement.
 
         A getter can finish after a normal radio reconnect has produced a new
@@ -1276,7 +1374,8 @@ class Manager:
         if current is None:
             # Keep the lease and reapply the same family/owner checks if a
             # replacement appears before continuous absence retires the entry.
-            self.defer_status(entry, "Device absent during status access")
+            self.defer_status(entry, "Device absent during status access",
+                              absent_after_read=completed_read and not entry.status_conflict)
             return True
         if (current.port != entry.device.port or current.token == entry.device.token or
                 current.parent != entry.device.parent or current.pid not in family or
@@ -1386,7 +1485,7 @@ class Manager:
                             status.get('error') == -errno.ENODEV and status.get('failed_stage') == 9)
             if (old_proof and old_proof['tokens'] == entry.kernel_tokens and
                     ((not rc and (old_proof.get('waiting') or old_proof['ready'])) or removed_wait) and
-                    not entry.timed_out and self.retire_obsolete_status(entry, current)):
+                    not entry.timed_out and self.retire_obsolete_status(entry, current, completed_read=not rc)):
                 if removed_wait:
                     self.host.log('receiver_removed', port=entry.device.port,
                                   diagnostic=entry.bootstrap_diagnostic)
@@ -1530,7 +1629,7 @@ class Manager:
                 self.fail(entry, "Native status client exceeded deadline")
                 return
             if current != entry.device or current.driver != "gs_native":
-                if not self.retire_obsolete_status(entry, current):
+                if not self.retire_obsolete_status(entry, current, completed_read=not rc):
                     self.fail(entry, "Device changed during native status access", "blocked")
                 return
             match = INFO.search(output)
@@ -2373,6 +2472,38 @@ class Host:
             except (OSError, ValueError, Unsafe) as error:
                 result.errors[path.name] = str(error)
         return result
+
+    def hid_replacement(self, old):
+        """Fingerprint the observed single-interface HID without creating a Device."""
+        if not PORT.fullmatch(old.port) or old.pid != '109c' or not old.sysfs_inode:
+            return None
+        path = self.sysfs / 'bus/usb/devices' / old.port
+        parent = path.resolve(strict=True).parent
+        hub = parent.stat()
+        before = path.stat()
+        bus, address = self.value(path / 'busnum', 10), self.value(path / 'devnum', 10)
+        if (old.parent != f'{self.boot_id}:{parent}:{hub.st_dev}:{hub.st_ino}'
+                or old.parent_inode != hub.st_ino or old.sysfs_inode == before.st_ino
+                or bus != old.bus or address == old.address or not 1 <= address <= 127
+                or self.value(path / 'idVendor') != 0x3537 or self.value(path / 'idProduct') != 0x0575
+                or self.value(path / 'bConfigurationValue', 10) != 1
+                or self.value(path / 'bNumInterfaces', 10) != 1):
+            return None
+        interface = path / old.interface
+        owner = interface / 'driver'
+        if list(path.glob(old.port + ':*')) != [interface]:
+            return None
+        first = interface.stat()
+        fields = ('bInterfaceNumber', 'bAlternateSetting', 'bInterfaceClass',
+                  'bInterfaceSubClass', 'bInterfaceProtocol')
+        if (tuple(self.value(interface / name) for name in fields) != (0, 0, 3, 0, 0)
+                or not owner.is_symlink() or not owner.samefile(self.sysfs / 'bus/usb/drivers/usbhid')
+                or 'gsnative-' + old.interface in os.listdir(self.sysfs / 'class/misc')
+                or not os.path.samestat(first, interface.stat())
+                or not os.path.samestat(before, path.stat())
+                or not os.path.samestat(hub, path.resolve(strict=True).parent.stat())):
+            return None
+        return before.st_dev, before.st_ino, address, first.st_ino
 
     def describe(self, path, pid):
         before = path.stat()

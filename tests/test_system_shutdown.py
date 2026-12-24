@@ -64,7 +64,8 @@ class Shutdown(unittest.TestCase):
         self.query = target.start()
         self.addCleanup(target.stop)
 
-    def boot(self, via_stock=False, standby=False, count=1, pid='109c', host=None, *, pad=1, handover=1):
+    def boot(self, via_stock=False, standby=False, count=1, pid='109c', host=None, *, pad=1, handover=1,
+             native=None):
         self.h = host or fixture.Fake([device(port=f'2-{i+1}', pid='100a' if via_stock else pid)
                                        for i in range(count)])
         self.m = s.Manager(self.h, lambda: self.h.now)
@@ -72,7 +73,7 @@ class Shutdown(unittest.TestCase):
         if via_stock:
             self.m.tick()
         for port, old in self.h.devices.items():
-            current = device(port, pid, 2, 'gs_native') if via_stock else old
+            current = native or (device(port, pid, 2, 'gs_native') if via_stock else old)
             self.h.devices[port] = current
             proof = waiting(current) if standby else fixture.proof(current)
             proof = proof.replace('pad=1', f'pad={pad}').replace('handover=1', f'handover={handover}')
@@ -550,7 +551,7 @@ class Shutdown(unittest.TestCase):
         self.assertEqual(len(manager.budgets['2-1']), 1)
         self.assertEqual(host.load()['boot_id'], boot.read_text())
 
-    def test_109c_restart_while_waiting_then_radio_sleep_and_reconnect(self):
+    def test_109c_restart_while_waiting_then_unplug_and_reconnect(self):
         self.boot(via_stock=True, standby=True)
         self.service_stop('restart')
         self.assertIsNone(self.result(.5))
@@ -566,8 +567,8 @@ class Shutdown(unittest.TestCase):
         manager.tick()
         manager.tick()
         self.assertEqual(manager.entries['2-1'].phase, 'receiver_wait')
-        # Host.scan ignores 0575. After radio wake a different 109c token
-        # needs its own normal, budgeted discovery, never the detach proof.
+        # A genuinely empty port, unlike a 0575 HID replacement, allows
+        # retirement after continuous absence. Rediscovery is budgeted.
         self.h.devices.clear()
         manager.tick()
         self.h.now += 12
@@ -585,6 +586,246 @@ class Shutdown(unittest.TestCase):
         discovery = [('claim', '2-1'), ('bootstrap', '2-1'), ('boot-info', '2-1')]
         self.assertEqual(self.h.calls, [('shutdown-end', '2-1'), ('release_upgrade_109c', '2-1')]
                          + discovery * 2)
+
+    def replace_by_hid(self, *, standby=True, before_stop=True, via_stock=False, read=False):
+        """Real scanner on synthetic sysfs, including the brief USB disconnect."""
+        tree = fixture.Adapter()
+        tree.setUp()
+        self.addCleanup(tree.tearDown)
+        path = tree.fixture('2-1', '109c')
+        (path / 'busnum').write_text('2')
+        old = tree.host.scan()['2-1']
+        source = device('2-1', '100a', parent=old.parent) if via_stock else old
+        host = fixture.Fake([source])
+        host.boot_id = tree.host.boot_id
+        self.boot(via_stock, standby, host=host, native=replace(old, driver='gs_native'))
+        if read:
+            host.now += 3
+            self.m.tick()
+            if not standby:
+                host.complete('info', output='pid=109c state=1 error=0 OUT=1 session=1 pad=1')
+            self.assertEqual(self.entry.operation, 'boot-info' if standby else 'info')
+            host.calls.clear()
+        host.devices.clear()
+        host.scan = tree.host.scan
+        host.hid_replacement = tree.host.hid_replacement
+        path.rename(tree.root / 'disconnected')
+        if before_stop:
+            self.m.tick()
+            host.now += .7
+        path.mkdir()
+        (tree.sysfs / 'class/misc').mkdir(parents=True)
+        driver = tree.sysfs / 'bus/usb/drivers/usbhid'
+        driver.mkdir()
+        interface = path / '2-1:1.0'
+        interface.mkdir()
+        (interface / 'driver').symlink_to(driver)
+        for field, value in dict(idVendor='3537', idProduct='0575', busnum='2', devnum='10',
+                                 bConfigurationValue='1', bNumInterfaces=' 1').items():
+            (path / field).write_text(value)
+        for field, value in dict(bInterfaceNumber='00', bAlternateSetting=' 0', bInterfaceClass='03',
+                                 bInterfaceSubClass='00', bInterfaceProtocol='00').items():
+            (interface / field).write_text(value)
+        if before_stop:
+            self.m.tick()
+            host.now += 12
+            self.m.tick()
+            self.assertIn('2-1', self.m.port_errors)
+        return tree, path
+
+    def test_hid_replacement_during_poweroff_or_reboot_retains_lease(self):
+        for target, standby, early in product(('poweroff.target', 'reboot.target'), (True, False), (True, False)):
+            with self.subTest(target=target, standby=standby, early=early):
+                self.query.return_value = target
+                self.replace_by_hid(standby=standby, before_stop=early)
+                saved = self.h.load()
+                self.stop()
+                self.assertIsNone(self.result())
+                self.assertIsNone(self.result(.9))
+                self.assertEqual(self.result(.2), 0)
+                self.assertEqual(self.h.logs[-1][0], ('shutdown_hid_replaced',))
+                self.assertIn('unconfirmed', self.h.logs[-1][1]['message'])
+                self.assertFalse(self.m.returned() or self.m.upgrade_ready())
+                self.assertIn('2-1', self.m.port_errors)
+                self.assertIn('2-1', saved['leases'])
+                self.assertEqual(self.h.saved, saved)
+                self.assertFalse(self.h.calls)
+
+    def assert_hid_refused(self):
+        self.assertIsNone(self.result(1.1))
+        self.assertEqual(self.result(76), 1)
+        self.assertEqual(self.h.logs[-1][0], ('stop_timeout',))
+        self.assertEqual(self.h.logs[-1][1]['uncertain_ports'], ['2-1'])
+        self.assertIn('2-1', self.h.saved['leases'])
+        self.assertFalse(self.m.returned() or self.m.upgrade_ready() or self.h.calls)
+
+    def test_hid_never_grants_pause_service_stop_or_restart(self):
+        for action in ('stop', 'restart', 'interrupt', 'cancel', 'change'):
+            with self.subTest(action=action):
+                self.replace_by_hid()
+                for request in ('pause', 'recover', 'release-upgrade'):
+                    with self.assertRaises(s.Unsafe):
+                        self.m.command(request)
+                self.query.side_effect = lambda *, service_only=False: (
+                    (action if service_only else None) if action in ('stop', 'restart') else 'poweroff.target')
+                self.stop(signal.SIGINT if action == 'interrupt' else signal.SIGTERM)
+                self.query.side_effect = None
+                self.query.return_value = 'reboot.target' if action == 'change' else None
+                self.assert_hid_refused()
+
+    def test_explicit_stock_release_on_hid_is_still_unresolved(self):
+        self.replace_by_hid()
+        self.m.command('release')
+        self.m.tick()
+        self.assertTrue(self.h.saved['paused'])
+        self.stop()
+        self.assert_hid_refused()
+
+    def test_hid_arrives_after_stop_in_the_enumeration_gap(self):
+        tree, path = self.replace_by_hid(before_stop=False, via_stock=True)
+        path.rename(tree.root / 'not-yet-visible')
+        self.stop()
+        self.assertIsNone(self.result(.5))
+        (tree.root / 'not-yet-visible').rename(path)
+        self.assertIsNone(self.result(.2))
+        self.assertIsNone(self.result(.9))
+        self.assertEqual(self.result(.2), 0)
+        self.assertFalse(self.h.calls or self.m.returned())
+
+    def test_hid_can_overlap_a_successful_passive_read_only(self):
+        for standby, gap in product((False, True), repeat=2):
+            with self.subTest(standby=standby, gap=gap):
+                self.replace_by_hid(standby=standby, before_stop=gap, read=True)
+                self.m.tick()
+                if gap:
+                    self.assertTrue(self.entry.absent_after_read)
+                else:
+                    self.assertIsNotNone(self.entry.pending_status)
+                self.stop()
+                self.assertEqual(self.result(1.1), 0)
+                self.assertIn('2-1', self.h.saved['leases'])
+                self.assertFalse(self.h.calls or self.m.returned())
+
+    def test_hid_never_ignores_invalid_busy_or_failed_passive_read(self):
+        for rc, output in ((s.STATUS_BUSY_EXIT, 'busy'), (0, 'bad'),
+                           (0, waiting(device())), (1, 'failure')):
+            with self.subTest(rc=rc, output=output):
+                self.replace_by_hid(before_stop=False, read=True)
+                self.entry.job['result'] = (rc, output)
+                self.m.tick()
+                self.stop()
+                self.assert_hid_refused()
+
+    def test_hid_unrecognized_or_ambiguous_metadata_is_not_a_shutdown_proof(self):
+        for field, value in (('idProduct', '1022'), ('idVendor', '045e'), ('busnum', '5'),
+                             ('devnum', '9'), ('devnum', '0'), ('bNumInterfaces', '2'),
+                             ('2-1:1.0/bInterfaceClass', 'ff'), ('2-1:1.0/bInterfaceNumber', ''),
+                             ('2-1:1.0/driver', None), ('bConfigurationValue', None)):
+            with self.subTest(field=field, value=value):
+                _, path = self.replace_by_hid()
+                if value is None:
+                    (path / field).unlink()
+                else:
+                    (path / field).write_text(value)
+                self.stop()
+                self.assert_hid_refused()
+
+    def test_hid_requires_a_different_instance_and_the_same_parent(self):
+        tree, path = self.replace_by_hid()
+        old = self.entry.device
+        for other in (replace(old, parent='another hub'), replace(old, sysfs_inode=path.stat().st_ino),
+                      replace(old, pid='106b'), replace(old, parent_inode=0)):
+            self.assertIsNone(tree.host.hid_replacement(other))
+        (tree.sysfs / 'class/misc/gsnative-2-1:1.0').touch()
+        self.stop()
+        self.assert_hid_refused()
+
+    def test_hid_does_not_hide_unresolved_work_or_untrusted_lease(self):
+        for mode in ('blocked', 'paused', 'prior_end', 'attempt', 'conflict', 'second', 'monitor',
+                     'bad_proof', 'restarted', 'scan', 'job', 'maintenance', 'upgrade'):
+            with self.subTest(mode=mode):
+                self.replace_by_hid()
+                if mode == 'blocked':
+                    self.entry.phase = 'blocked'
+                    self.entry.error = 'prior failure'
+                    self.m.remember(self.entry)
+                elif mode == 'paused':
+                    self.m.paused = True
+                elif mode == 'prior_end':
+                    self.entry.end_attempted = True
+                elif mode == 'attempt':
+                    self.m.attempted.clear()
+                elif mode == 'conflict':
+                    self.entry.status_conflict = 'busy'
+                elif mode == 'second':
+                    self.m.leases['2-2'] = {}
+                elif mode == 'monitor':
+                    self.h.input_error = 'monitor lost'
+                elif mode == 'bad_proof':
+                    self.m.leases['2-1']['kernel_tokens'] = [1, 2]
+                elif mode == 'restarted':
+                    self.m = s.Manager(self.h, lambda: self.h.now)
+                    self.m.tick()
+                elif mode == 'scan':
+                    self.m.scan_error = 'unknown'
+                elif mode == 'job':
+                    self.entry.job = object()
+                elif mode == 'maintenance':
+                    self.m.tmr.runs['2-1'] = object()
+                elif mode == 'upgrade':
+                    self.m.upgrade_targets = {}
+                self.m.begin_stop(signal.SIGTERM)
+                self.assertIsNone(self.m.hid_at_stop)
+                self.assertFalse(self.h.calls)
+
+    def test_hid_recheck_rejects_changes_during_and_after_final_target_query(self):
+        for change in ('instance', 'owner', 'other', 'scan_error', 'transient'):
+            with self.subTest(change=change):
+                tree, path = self.replace_by_hid()
+                self.query.side_effect = None
+                self.stop()
+                self.assertIsNone(self.result(.5))
+                def race():
+                    if change == 'instance':
+                        (path / 'devnum').write_text('11')
+                    elif change == 'owner':
+                        driver = path / '2-1:1.0/driver'
+                        driver.unlink()
+                        driver.symlink_to(tree.sysfs / 'bus/usb/drivers/xpad')
+                    elif change == 'other':
+                        tree.fixture('2-2')
+                    elif change == 'scan_error':
+                        self.h.scan = Mock(side_effect=s.Unsafe('incomplete scan'))
+                    return 'poweroff.target'
+                if change == 'transient':
+                    (path / 'devnum').write_text('11')
+                    self.assertIsNone(self.result(.1))
+                    (path / 'devnum').write_text('10')
+                self.query.side_effect = race
+                self.assertIsNone(self.result(.6))
+                self.assertIsNone(self.m.hid_at_stop)
+                self.assertFalse(self.h.calls)
+                self.assertIn('2-1', self.h.saved['leases'])
+
+    def test_hid_does_not_change_live_rediscovery_or_cross_a_boot(self):
+        for reboot in (False, True):
+            tree, path = self.replace_by_hid()
+            if reboot:
+                self.stop()
+                self.assertEqual(self.result(1.1), 0)
+                self.h.boot_id = tree.host.boot_id = 'next-boot'
+                self.m = s.Manager(self.h, lambda: self.h.now)
+                self.m.tick()
+                self.assertFalse(self.m.leases)
+            path.rename(tree.root / 'old-hid')
+            new = tree.fixture('2-1', '109c')
+            (new / 'busnum').write_text('2')
+            (new / 'devnum').write_text('11')
+            self.h.devices = dict(tree.host.scan())
+            self.h.scan = fixture.Fake.scan.__get__(self.h)
+            self.m.tick()
+            self.assertEqual(self.h.calls, [('claim', '2-1'), ('bootstrap', '2-1')])
+            self.assertNotEqual(self.m.entries['2-1'].device.token, self.entry.device.token)
 
     def old_timeout(self):
         self.boot(standby=True)

@@ -1,5 +1,44 @@
 # Manager reconnect corrections
 
+## Shutdown after a receiver changes to 0575 HID · unreleased
+
+On driver `-35` an interrupted suspend coincided with a USB reset. The
+standard receiver had last reported a successful waiting bootstrap on
+`109c`. That USB instance disconnected and `3537:0575` appeared on the
+same port about 0.7 seconds later. The subsequent power-off took 75.19 s
+to stop the manager and ended with exit code 1. No END or return deadline
+was logged. The journal does not identify what interrupted suspend.
+
+An occupied port resets the continuous absence timer. It also prevents
+the old session from acting on the replacement. Previously the supervisor
+skipped shutdown detection in this state and waited for its own 75 s
+deadline. Clearing the simulated device list missed this case because
+that models a physically empty port.
+
+During a confirmed system power-off or reboot the manager now checks for
+a single healthy former `109c` session and a distinct, stable `0575` USB
+object on the same bus, port and parent. It verifies the single HID
+interface, its `usbhid` owner and the absence of the native control node.
+After at least one second it checks the system transaction and USB state
+again. A successfully reaped passive read may overlap the disconnect.
+Live jobs, failed reads, other devices under management, unresolved
+returns and ambiguous scans cannot qualify.
+
+The event `shutdown_hid_replaced` reports that the original instance is
+gone. The lease stays intact. The supervisor issues no USB command and
+makes no claim of stock return, physical absence or successful END. The
+check grants no shortcut for pause, removal, upgrade or service restart.
+An unresolved stop now logs `stop_timeout` with the uncertain ports,
+global scan failure flag and outstanding lease count.
+
+In the offline comparison, a synthetic sysfs tree with 100 ms ticks gave
+75.1 s on `-35` and 1.0 s with the correction. Starting in the 0.7 s gap
+took 1.7 s. Run `python3 -B tests/test_system_shutdown.py` and
+`python3 -B tests/test_occupied_port.py` to check the policy. Hardware
+acceptance of the correction is pending.
+
+## Earlier revision 18 installation
+
 Revision18 was subsequently installed with explicit approval on both test hosts.
 [Installation receipt](evidence/START_BUDGET_INSTALLATION_20261021.json): matching
 target builds and both transactions passed. Subsequent separately approved
