@@ -31,7 +31,7 @@ No stability, compatibility or safety guarantees are provided.
 
 Use the **GameSir G7 Pro** on Linux over its **2.4 GHz USB receiver**. Map L4, R4, L5 and R5 separately in Steam Input, check the battery and use motion data in supported games and emulators.
 
-**PRE-ALPHA.12** · Control Center alpha27 · Driver `0.1.0.alpha3-32` · CachyOS and Garuda Linux on x86-64
+**PRE-ALPHA.13** · Control Center alpha28 · Driver `0.1.0.alpha3-32` · CachyOS and Garuda Linux on x86-64
 
 ## Why I built this driver
 
@@ -41,24 +41,25 @@ The Control Center lets me check what Linux sees when I press a button, move a s
 
 ## Downloads
 
-**[Download the alpha27 AppImage](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.12/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha27-x86_64.AppImage)** · [Checksums](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.12/SHA256SUMS) · [All files and release notes](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.12)
+**[Download the alpha28 AppImage](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.13/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha28-x86_64.AppImage)** · [Checksums](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.13/SHA256SUMS) · [All files and release notes](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.13)
 
-**Alpha27 automatically cleans up old AppImage downloads.** After a successful start, the new app removes only older downloads it can verify in its own update folder. It keeps the active download, the previous working download and your original launcher. Failed or cancelled updates leave working copies intact.
+**Alpha28 updates your GameSir menu shortcut.** Once the verified app starts successfully, a supported shortcut opens the current version directly at `~/Applications/GameSir-Control-Center.AppImage`. The app keeps one working predecessor in its update folder. If a download or launch fails, your existing shortcut stays usable. [Which shortcuts qualify?](docs/COMPACT_UPDATES.md#what-happens-to-my-menu-shortcut)
 
-The driver is unchanged from alpha26. If `-32` already works, there is no driver update to install. See [hardware checks and limits](#compatibility) for the **G7 Pro Sunset BLVD** with its 2.4 GHz receiver (`3537:0924`) and other editions.
+The driver is unchanged from alpha26 and alpha27. If `-32` already works, there is no driver update to install. See [hardware checks and limits](#compatibility) for the **G7 Pro Sunset BLVD** with its 2.4 GHz receiver (`3537:0924`) and other editions.
 
-**Start with the AppImage.** It includes the driver and calibration helper. You can skip the separate DKMS package. [Verify the download](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md#english) before opening it. The guide uses `sha256sum`. Compare the full value against a trusted copy and stop if it differs.
+**Start with the AppImage.** It includes the driver and calibration helper. You can skip the separate DKMS package. [Verify the download](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md#english) before opening it. The guide uses `sha256sum`. Compare the full value against a trusted copy and stop if it differs.
 
-**Already using alpha25 or alpha26?** Keep your launcher. Select **Check for updates** to download and open alpha27. By default, the app checks the signed catalog at startup, verifies new downloads and opens them automatically. You can cancel a download or turn off **Update automatically at startup**. Driver changes require system authorization and can interrupt input.
+**Using alpha25, alpha26 or alpha27?** Open GameSir as usual. You can update directly to alpha28, even if you skipped a release. By default, the app checks the signed catalog at startup, verifies the download and opens it. You can cancel the download. Under **Check for updates** you can also update manually or turn off **Update automatically at startup**. Driver changes require system authorization and can interrupt input.
 
-**Using alpha24 or earlier?** Finish any pending update. Leave the driver installed and the receiver plugged in. Download and verify alpha27 once, then point your menu shortcut at it. If you use alpha2, this download also switches you to the current [update key](docs/COMPACT_UPDATES.md).
+**Using alpha24 or earlier?** Finish any pending update. Leave the driver installed and the receiver plugged in. Download and verify alpha28 once. Put it in `~/Applications` and point your menu shortcut at it. If you use alpha2, this download also switches you to the current [update key](docs/COMPACT_UPDATES.md).
 
 <details>
 <summary>Release history and older installation guides</summary>
 
 | Version | Setup and older downloads |
 | --- | --- |
-| Control Center alpha27 with driver `-32` | [PRE-ALPHA.12](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.12) · [Setup and recovery](docs/DESKTOP_SETUP.md) |
+| Control Center alpha28 with driver `-32` | [PRE-ALPHA.13](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.13) · [Setup and recovery](docs/DESKTOP_SETUP.md) |
+| Control Center alpha27 with driver `-32` | [PRE-ALPHA.12](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.12) · [Earlier release](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md) |
 | Control Center alpha26 with driver `-32` | [PRE-ALPHA.11](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.11) · [Earlier release](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_11.md) |
 | Control Center alpha25 with driver `-31` | [PRE-ALPHA.10](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.10) · [Earlier release](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_10.md) |
 | Control Center alpha23 with driver `-30` | [PRE-ALPHA.9](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.9) · [Earlier release](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md) |
@@ -85,7 +86,7 @@ Use a test system you can recover and keep a keyboard available. Run setup from 
 <details>
 <summary>What happens to my installed driver?</summary>
 
-| Installed driver | What alpha27 offers |
+| Installed driver | What alpha28 offers |
 | --- | --- |
 | Public `-20.1` | If the checks pass, choose **Repair** and review the plan. This route still needs a complete hardware test. |
 | Verified local `-23` or `-24` | Upgrade to `-32`. The app may prepare the change for the next boot. |
@@ -113,7 +114,7 @@ If Steam mappings change, sign out and back in once. [Setup and recovery](docs/D
 
 ![GameSir Control Center with stick positions, battery, input tests and driver controls](docs/images/gamesir-alpha17-en.png)
 
-*The alpha17 dashboard with simulated input. The current download is alpha27.*
+*The alpha17 dashboard with simulated input. The current download is alpha28.*
 
 | Try this | What to look for |
 | --- | --- |
@@ -128,7 +129,7 @@ If Steam mappings change, sign out and back in once. [Setup and recovery](docs/D
 
 ## Compatibility
 
-**The test results below cover 2.4 GHz receivers.** Wired and Bluetooth operation remain unverified. Long wireless idle periods or reconnects can still lead to missing inputs. Alpha27 has no firmware updater.
+**The test results below cover 2.4 GHz receivers.** Wired and Bluetooth operation remain unverified. Long wireless idle periods or reconnects can still lead to missing inputs. Alpha28 has no firmware updater.
 
 | G7 Pro edition | Evidence and limits |
 | --- | --- |
@@ -161,7 +162,7 @@ I use the G7 Pro myself and intend to maintain this project for the long term. B
 | Hardware check · 24 Dec 2026 | [Sunset BLVD on CachyOS](docs/RELEASE_AUDIT.md) · Upgrade to `-32` and 50 live input checks. |
 | Release verification | [Public download checks](docs/PUBLIC_RELEASE_CHECK.md) · [Signed update catalog](docs/COMPACT_UPDATES.md) |
 
-For a complete rebuild, use **Corresponding Sources** from the [release assets](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.12) and the [alpha27 build guide](docs/COMPACT_REBUILD.md).
+For a complete rebuild, use **Corresponding Sources** from the [release assets](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.13) and the [alpha28 build guide](docs/COMPACT_REBUILD.md).
 
 ## Acknowledgements / Special Thanks
 

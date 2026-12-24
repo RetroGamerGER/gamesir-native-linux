@@ -127,7 +127,7 @@ class CompactMetadata(unittest.TestCase):
                     feed.check(ASSETS, lambda: False, now=issued_at, previous=raw,
                                downloader=ReleaseDownloader(Client([Reply(prior)])))
             guide = ROOT / 'docs/RELEASE_PRE_ALPHA_11.md'
-        else:
+        elif item['revision'] == 11:
             self.assertEqual((item['revision'], item['tag'], item['driver']['version'], item['app']['version']),
                              (11, 'v0.1.0-pre-alpha.12', REVIEW.version, '0.1.0.alpha27'))
             with self.assertRaisesRegex(BackendError, 'rollback'):
@@ -147,6 +147,31 @@ class CompactMetadata(unittest.TestCase):
                         feed.check(ASSETS, lambda: False, now=issued_at, previous=raw,
                                    downloader=ReleaseDownloader(Client([Reply(prior)])))
             guide = ROOT / 'docs/RELEASE_PRE_ALPHA_12.md'
+        else:
+            self.assertEqual((item['revision'], item['tag'], item['driver']['version'], item['app']['version']),
+                             (12, 'v0.1.0-pre-alpha.13', REVIEW.version, '0.1.0.alpha28'))
+            self.assertEqual(feed.validate(payload, now=issued_at), item)
+            # Each updater can skip releases with or without its original catalog cached.
+            for revision, version in ((9, '0.1.0.alpha25'), (10, '0.1.0.alpha26'), (11, '0.1.0.alpha27')):
+                with self.subTest(starter=version):
+                    prior = (ROOT / f'tests/fixtures/compact-rev{revision}.json').read_bytes()
+                    old = feed.validate(feed.verified_envelope(prior, policy), now=issued_at, historical=True)
+                    self.assertEqual((old['revision'], old['app']['version']), (revision, version))
+                    driver = old['driver']
+                    if revision != 9:
+                        self.assertEqual(driver, item['driver'])
+                    public = replace(REVIEW, version=driver['version'], size=driver['size'], digest=driver['sha256'])
+                    with (patch.object(feed, 'APP_VERSION', version), patch.object(feed, 'TAG', old['tag']),
+                          patch.object(feed, 'REVIEW', public)):
+                        for previous in (None, prior):
+                            current, received = feed.check(
+                                ASSETS, lambda: False, now=issued_at, previous=previous,
+                                downloader=ReleaseDownloader(Client([Reply(raw)])))
+                            self.assertEqual((current, received), (item, raw))
+                        with self.assertRaisesRegex(BackendError, 'rollback'):
+                            feed.check(ASSETS, lambda: False, now=issued_at, previous=raw,
+                                       downloader=ReleaseDownloader(Client([Reply(prior)])))
+            guide = ROOT / 'docs/RELEASE_PRE_ALPHA_13.md'
         guide = guide.read_text(encoding='utf-8')
         self.assertIn(item['source_commit'], guide)
         self.assertIn(item['app']['filename'], guide)

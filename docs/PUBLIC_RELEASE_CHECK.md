@@ -1,3 +1,42 @@
+# PRE-ALPHA.13 · Release checklist
+
+[Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md)
+· [Update tests](RELEASE_AUDIT.md) · [Update policy](COMPACT_UPDATES.md)
+
+**GameSir Native Linux PRE-ALPHA.13 · Automatic Menu Updates (Driver -32)**
+pairs Control Center `0.1.0.alpha28` with `gamesir-native-dkms 0.1.0.alpha3-32`.
+
+- The [tag](https://github.com/RetroGamerGER/gamesir-native-linux/tree/v0.1.0-pre-alpha.13)
+  points to tested snapshot `0e141179b40a73d3648783e5debaab9627097959`.
+  [GitHub checks](https://github.com/RetroGamerGER/gamesir-native-linux/actions/runs/51574869509)
+  passed. The snapshot retains the older catalog and rebuild guide.
+  Use the [alpha28 build instructions](COMPACT_REBUILD.md).
+- Check the seven release files together. The embedded and standalone driver
+  packages match PRE-ALPHA.12, SHA-256
+  `8e2515827d57670eeaa2c9d9d3d70e8e5351a9d445f7af8df02366d25796e94b`.
+- One local signature was authorized for compact revision 12. It expires
+  on 23 January 2027 at 11:21:59 UTC. Alpha18, alpha19, alpha21, alpha23,
+  alpha25, alpha26, alpha27 and alpha28 accepted it offline. Modified
+  signatures were rejected. Keep revisions 9 through 11 as authenticated
+  evidence of historical menu launchers in this build.
+- Confirm the public files before advancing the channel. Preserve the
+  legacy catalog and all earlier release assets.
+
+## Publication record for PRE-ALPHA.13
+
+All [seven public downloads](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/evidence/PRE_ALPHA13_PUBLICATION_20261224.json)
+of the [December 24 pre-release](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.13)
+matched the reviewed sizes and SHA-256 digests. The downloaded AppImage
+passed six self-tests. The archive, 77 components, distribution lock,
+signing policy and driver matched the source build. All 103 assets from
+the 12 earlier releases retained their IDs, names, sizes and digests.
+
+Using the locally signed catalog, the alpha25, alpha26 and alpha27
+updaters each downloaded the public alpha28 AppImage and checked its
+readiness response. The test stopped before driver setup. Separate
+[menu migration tests](RELEASE_AUDIT.md) exercised the acknowledged
+handoff in disposable directories with the public files.
+
 # PRE-ALPHA.12 · Release checklist
 
 [Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md)

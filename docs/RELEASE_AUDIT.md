@@ -1,3 +1,38 @@
+# PRE-ALPHA.13 · Automatic menu updates · 24 December 2026
+
+[Control Center alpha28](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md)
+uses build snapshot `0e14117`. The app and corresponding source archive
+were reproduced in two builds. Driver `0.1.0.alpha3-32` and the bundled
+setup payload are byte-identical to PRE-ALPHA.12. The build passed
+2,589 automated tests and 109 SDL cases.
+
+## Menu migration and interrupted updates
+
+Eight isolated cases used the real alpha25, alpha26, alpha27 and alpha28
+AppImages, their signed catalogs and temporary user directories. They
+exercised the packaged update code with a local transport and a separate
+receiver process for the acknowledgement. Both a versioned filename and
+a fixed path worked. A direct jump from alpha25 kept alpha25 as the
+fallback. When alpha26 had already activated alpha27, the launcher
+opened alpha28 and kept alpha27. All eight cases retained two verified
+AppImages after an offline check. The desktop entry validator accepted
+the rewritten paths.
+
+The packaged app reported its identity and exited on a closed pipe or an
+invalid acknowledgement. Fault injection covered interrupted downloads,
+disk exhaustion, partial writes, failed activation, a broken pipe and
+failed cleanup. A retry could reuse a complete verified download.
+Separate tests covered an interrupted menu switch, changed files, links,
+permissions and simulated subsequent releases. Interrupted migrations
+can temporarily retain extra copies. The updater leaves unverified and
+custom launchers alone.
+
+Eight published client versions from alpha18 to alpha28 were checked
+against revision 12 with simulated devices. The three earlier automatic
+updaters reported the expected alpha28 readiness message. Driver setup
+was withheld. These are isolated software tests. The earlier Sunset BLVD
+hardware results below belong to alpha26 and the same driver package.
+
 # PRE-ALPHA.12 · AppImage cleanup · 24 December 2026
 
 [Control Center alpha27](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md)

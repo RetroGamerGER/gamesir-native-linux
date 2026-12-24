@@ -1,3 +1,16 @@
+# PRE-ALPHA.13 · Automatic menu updates · Driver -32
+
+[Control Center alpha28](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md)
+updates the existing GameSir menu entry after a verified handoff. One
+working predecessor stays in the private update folder. Custom commands,
+unverified launchers and other downloads are outside this migration.
+An interruption can leave additional copies until the next successful retry.
+
+Alpha25 through alpha27 can skip intermediate releases. Older versions
+need one manual AppImage upgrade. The app snapshot is `0e14117`, the
+unchanged driver inputs are `974482e` and the [compact catalog](COMPACT_UPDATES.md)
+uses revision 12. A working `0.1.0.alpha3-32` needs no reinstall.
+
 # PRE-ALPHA.12 · Automatic AppImage cleanup · Driver -32
 
 [Control Center alpha27](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md)

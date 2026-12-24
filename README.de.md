@@ -20,25 +20,26 @@ die Tasten und Motoren testen oder die Kalibrierung starten.
 
 ## Downloads
 
-**[AppImage alpha27 herunterladen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.12/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha27-x86_64.AppImage)** · [Prüfsummen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.12/SHA256SUMS) · [Alle Dateien und Versionshinweise](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.12)
+**[AppImage alpha28 herunterladen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.13/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha28-x86_64.AppImage)** · [Prüfsummen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.13/SHA256SUMS) · [Alle Dateien und Versionshinweise](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.13)
 
 Für **CachyOS und Garuda Linux auf x86-64**. Die AppImage enthält Treiber `-32`.
-Prüfe vor dem ersten Start den [SHA-256-Wert](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md#deutsch).
+Prüfe vor dem ersten Start den [SHA-256-Wert](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md#deutsch).
 
-**Alpha27 räumt alte AppImage-Downloads automatisch auf.** Erst wenn die neue
-App erfolgreich startet, entfernt sie ältere Downloads. Sie prüft jede
-Datei und räumt nur im eigenen Update-Ordner auf.
-Der aktuelle Download, die letzte funktionierende Vorgängerversion und dein
-ursprünglicher Starter bleiben erhalten. Bei einem Fehler oder Abbruch
-bleiben die funktionierenden Versionen unangetastet.
+**Alpha28 aktualisiert den GameSir-Eintrag im Anwendungsmenü.** Sobald die
+geprüfte App erfolgreich startet, öffnet ein unterstützter Menüeintrag die
+aktuelle Version direkt über `~/Applications/GameSir-Control-Center.AppImage`.
+Im Update-Ordner bleibt eine funktionierende Vorgängerversion. Scheitert
+der Download oder der Start, bleibt dein bisheriger Menüeintrag nutzbar.
+[Welche Menüeinträge werden unterstützt?](docs/COMPACT_UPDATES.md#was-passiert-mit-meinem-menüeintrag)
 
-Der Treiber ist derselbe wie in alpha26. Läuft `-32` bereits, brauchst du
-kein Treiberupdate. Zu den [getesteten Geräten](#was-wurde-geprüft) gehört
+Der Treiber ist derselbe wie in alpha26 und alpha27. Läuft `-32` bereits,
+brauchst du kein Treiberupdate. Zu den [getesteten Geräten](#was-wurde-geprüft) gehört
 die **G7 Pro Sunset BLVD** mit 2,4-GHz-Empfänger (`3537:0924`).
 
 | Version | Anleitung und ältere Downloads |
 | --- | --- |
-| Control Center alpha27 mit Treiber `-32` | [PRE-ALPHA.12](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.12) · [Einrichtung und Hilfe](docs/DESKTOP_SETUP.md#bedienung) |
+| Control Center alpha28 mit Treiber `-32` | [PRE-ALPHA.13](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.13) · [Einrichtung und Hilfe](docs/DESKTOP_SETUP.md#bedienung) |
+| Control Center alpha27 mit Treiber `-32` | [PRE-ALPHA.12](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.12) · [Frühere Version](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md#deutsch) |
 | Control Center alpha26 mit Treiber `-32` | [PRE-ALPHA.11](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.11) · [Frühere Version](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_11.md#deutsch) |
 | Control Center alpha25 mit Treiber `-31` | [PRE-ALPHA.10](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.10) · [Frühere Version](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_10.md#deutsch) |
 | Control Center alpha23 mit Treiber `-30` | [PRE-ALPHA.9](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.9) · [Frühere Version](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md#deutsch) |
@@ -48,17 +49,18 @@ die **G7 Pro Sunset BLVD** mit 2,4-GHz-Empfänger (`3537:0924`).
 | Älterer Treiber `-20.1` | [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5) · [Manuelle Installation und Prüfung](docs/INSTALLATION.md) |
 | Ältere Garuda-App `alpha2` | [PRE-ALPHA.4](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4) · Die signierte Paketliste ist abgelaufen. |
 
-**Du nutzt bereits alpha25 oder alpha26?** Behalte deinen Starter. Mit **Updates prüfen**
-kannst du alpha27 direkt laden und öffnen. Standardmäßig prüft die App
-beim Start den signierten Katalog und öffnet verfügbare Updates nach der
-Prüfung automatisch. Du kannst den Download abbrechen oder
-**Beim Start automatisch aktualisieren** abschalten.
+**Du nutzt alpha25, alpha26 oder alpha27?** Öffne GameSir wie gewohnt.
+Du kannst direkt zu alpha28 wechseln, auch wenn du eine Version
+übersprungen hast. Standardmäßig prüft die App beim Start den signierten
+Katalog und öffnet das Update nach der Prüfung automatisch. Du kannst
+den Download abbrechen. Unter **Updates prüfen** kannst du das Update
+auch manuell starten oder **Beim Start automatisch aktualisieren** abschalten.
 
 **Du nutzt alpha24 oder eine ältere AppImage?** Schließe ein laufendes Update
 zuerst ab. Lass den Treiber installiert und den Empfänger eingesteckt.
-Lade alpha27 einmal selbst herunter, prüfe die Datei und passe den
-Menüeintrag an. Mit dem Wechsel von alpha2 erhältst du auch den neuen
-[Schlüssel für Updates](docs/COMPACT_UPDATES.md#deutsch).
+Lade alpha28 einmal selbst herunter, prüfe die Datei, lege sie in
+`~/Applications` ab und passe den Menüeintrag an. Mit dem Wechsel von
+alpha2 erhältst du auch den neuen [Schlüssel für Updates](docs/COMPACT_UPDATES.md#deutsch).
 
 ## Einrichtung
 
@@ -72,7 +74,7 @@ Menüeintrag an. Mit dem Wechsel von alpha2 erhältst du auch den neuen
    ein, bewege beide Sticks und prüfe die Anzeige. Du kannst die App danach
    schließen. Der Treiber läuft weiter.
 
-| Dein Treiber | Beim Öffnen von alpha27 |
+| Dein Treiber | Beim Öffnen von alpha28 |
 | --- | --- |
 | Öffentliche `-20.1` | Falls **Reparieren** verfügbar ist, prüfe und bestätige den Wechsel. Der vollständige Test am Gerät steht noch aus. |
 | Geprüfte lokale `-23` oder `-24` | Die App bietet `-32` automatisch an. Bei Bedarf bereitet sie das Update für den nächsten Systemstart vor. |
@@ -130,7 +132,7 @@ in 1,25 s, während der Empfänger auf den Controller wartete. 1,13 s nach
 dem Erscheinen von `109c` waren Eingaben möglich.
 
 Nach längeren Funkpausen oder erneutem Verbinden können Eingaben ausfallen.
-Alpha27 unterstützt keine Firmware-Updates.
+Alpha28 unterstützt keine Firmware-Updates.
 
 ## Hilfe und Mitarbeit
 

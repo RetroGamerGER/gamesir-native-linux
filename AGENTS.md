@@ -33,6 +33,16 @@ payload, another signature or a key change requires fresh explicit approval.
 Keep existing tags, assets and signed revisions immutable. Live installation
 and hardware actions still need their own approval.
 
+## PRE-ALPHA.13 · Control Center alpha28 and driver -32
+
+Keep the tested snapshot `0e14117`, driver inputs `974482e` and signed
+compact revision 12 together. Preserve verified historical launcher
+receipts from revision 9 onward when packaging later versions. Test
+menu migration, offline reopening and interrupted updates before each
+release. Keep one verified predecessor and protect unrelated files.
+See the [release checklist](docs/PUBLIC_RELEASE_CHECK.md) and
+[update policy](docs/COMPACT_UPDATES.md).
+
 ## PRE-ALPHA.12 · Control Center alpha27 and driver -32
 
 Keep the tested app snapshot `11f297f`, the unchanged driver inputs

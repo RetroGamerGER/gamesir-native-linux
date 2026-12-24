@@ -1,13 +1,15 @@
-# Rebuilding Control Center alpha27 for PRE-ALPHA.12
+# Rebuilding Control Center alpha28 for PRE-ALPHA.13
 
-[Release and download verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md#english)
+[Release and download verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md#english)
 
-The build uses the unchanged alpha27 project snapshot from commit
-`11f297ff524b35677cdc5f00be882fe6449147a3`. Use the corresponding
-source archive from `v0.1.0-pre-alpha.12` for an exact rebuild. Later
+The build uses the unchanged alpha28 project snapshot from commit
+`0e141179b40a73d3648783e5debaab9627097959`. Use the corresponding
+source archive from `v0.1.0-pre-alpha.13` for an exact rebuild. Later
 documentation and catalog changes are outside that snapshot. The kit's
-`project/COMPACT_REBUILD.md` still describes alpha26. Follow this page
-for alpha27 and leave the extracted sources unchanged. For PRE-ALPHA.11
+`project/COMPACT_REBUILD.md` still describes alpha27. Follow this page
+for alpha28 and leave the extracted sources unchanged. For PRE-ALPHA.12
+use the [alpha27 instructions](https://github.com/RetroGamerGER/gamesir-native-linux/blob/691edb6c20f42d72f1a7d9bb7ddbb98ef18b0d79/docs/COMPACT_REBUILD.md).
+For PRE-ALPHA.11
 use the [alpha26 instructions](https://github.com/RetroGamerGER/gamesir-native-linux/blob/d46fdbc7d95faa7d22c219a613f9d7865e2237bc/docs/COMPACT_REBUILD.md).
 For PRE-ALPHA.10 use the
 [alpha25 instructions](https://github.com/RetroGamerGER/gamesir-native-linux/blob/3b3845bc318014964f738913f81279382d278985/docs/COMPACT_REBUILD.md).
@@ -23,14 +25,14 @@ Verify the outer checksum and the distribution lock first. From the extracted
 kit set `KIT` to its absolute path. Use absolute paths throughout and set
 `W` to a fresh build directory. The project archive contains a file
 manifest, so Git history is optional.
-The PRE-ALPHA.12 corresponding source archive has SHA-256
-`04dd6da35ca34037426d7b13b9f982866dad8ab2efb7728c71696f1bbcd3883f`.
+The PRE-ALPHA.13 corresponding source archive has SHA-256
+`59e2fa9a9dadb66e2310aaa485ba3f00523701b900731251f81168cf26ece28f`.
 
 ```sh
 set -euo pipefail
 umask 022
 (cd "$KIT" && sha256sum --strict -c - <<'SUMS'
-c9dc5d355216e622d243b0a3a87661cde1b7fe3d11a59cfbb2a807e3a9004584  DISTRIBUTION_LOCK.json
+2fdb7429857295f50e1035312c42c8338916b8399226acaad70f76c6085ea849  DISTRIBUTION_LOCK.json
 SUMS
 )
 mkdir -p "$W/src"
@@ -64,8 +66,8 @@ python3 -B scripts/package_control_center.py stage --desktop-driver "$W/packages
 
 Use the unchanged Gamescope binary for this build. Rebuilt Gamescope
 package metadata may differ even if every installed file matches. A changed
-digest requires a separate review. The alpha27 AppImage uses epoch
-1798105869. The driver remains byte-identical to PRE-ALPHA.11 and uses
+digest requires a separate review. The alpha28 AppImage uses epoch
+1798109958. The driver remains byte-identical to PRE-ALPHA.11 and uses
 epoch 1798099928. The calibration helper and Steam package both use
 epoch 1798099320.
 
@@ -82,7 +84,7 @@ builds and license information.
 ```sh
 (cd "$W" && "$IMAGE2" --appimage-extract >/dev/null)
 python3 -B scripts/prepare_control_center_distribution.py --previous "$W/squashfs-root" --sources "$KIT2" --lock "$KIT2/DISTRIBUTION_LOCK.json" --current "$W/overlay/GameSir-Control-Center.AppDir" --desktop-sources "$KIT/project" --dest "$W/release"
-python3 -B scripts/package_control_center.py image --appdir "$W/release/GameSir-Control-Center.AppDir" --runtime-container "$IMAGE2" --container-sha256 dba3419349b4a7efb6ed3969f062a8d7ba97c13ec47a78bfe06f17ea4f0a9214 --mksquashfs "$SQUASH" --epoch 1798105869 --dest "$W/image"
+python3 -B scripts/package_control_center.py image --appdir "$W/release/GameSir-Control-Center.AppDir" --runtime-container "$IMAGE2" --container-sha256 dba3419349b4a7efb6ed3969f062a8d7ba97c13ec47a78bfe06f17ea4f0a9214 --mksquashfs "$SQUASH" --epoch 1798109958 --dest "$W/image"
 ```
 
 The release build used the verified companion packages. The steps above
@@ -118,10 +120,10 @@ then extract the image and check its contents against the source lock.
   cd "$W" || exit 1
   sha256sum --strict -c - <<'SUMS' || exit 1
 8e2515827d57670eeaa2c9d9d3d70e8e5351a9d445f7af8df02366d25796e94b  packages/gamesir-native-dkms-0.1.0.alpha3-32-x86_64.pkg.tar.gz
-0f9d91bc7249f69c8d59fb1981b70e2792f55ef7df9b82733ebd795e93399081  image/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha27-x86_64.AppImage
-04dd6da35ca34037426d7b13b9f982866dad8ab2efb7728c71696f1bbcd3883f  release/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha27-Corresponding-Sources.tar.zst
+33e97f4c7d40b0a87ea80be0277ba7b322efa74a5603e132bb6d2d5e7d95b7f8  image/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha28-x86_64.AppImage
+59e2fa9a9dadb66e2310aaa485ba3f00523701b900731251f81168cf26ece28f  release/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha28-Corresponding-Sources.tar.zst
 SUMS
-  image="$W/image/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha27-x86_64.AppImage"
+  image="$W/image/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha28-x86_64.AppImage"
   mkdir -m 700 "$W/test" "$W/test/home" "$W/test/run"
   cd "$W/test" || exit 1
   export HOME="$W/test/home" XDG_RUNTIME_DIR="$W/test/run" LANG=C.UTF-8 LC_ALL=C.UTF-8
@@ -139,7 +141,8 @@ SUMS
 )
 ```
 
-The revision 11 update catalog stays outside the AppImage to avoid
-a self-referential digest. The source archive includes the public policies
-and a historical catalog for compatibility tests. Only the compact public key is staged for
-the application. No private signing input is needed for these steps.
+The revision 12 catalog stays outside the AppImage to avoid a
+self-referential digest. The build stages the compact public key and
+the signed catalogs from revisions 9 through 11 as historical receipts.
+These identify older menu launchers during an upgrade. No private
+signing input is needed for these steps.

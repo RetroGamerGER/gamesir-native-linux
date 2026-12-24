@@ -2,23 +2,24 @@
 
 [English overview](../README.md#setup) · [Deutsch](../README.de.md#einrichtung) · [Updates](COMPACT_UPDATES.md)
 
-[Control Center alpha27](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md#english) includes
+[Control Center alpha28](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md#english) includes
 `gamesir-native-dkms 0.1.0.alpha3-32` for x86-64 CachyOS and Garuda Linux.
 Kernel drivers can cause freezes, boot failures and data loss.
 Use a disposable test system with a recovery path.
 
-Close games and controller tools. If you use alpha25 or alpha26, keep your
-starter and open it to check for alpha27. For a first installation or an
-older starter, download and verify alpha27 and point your menu entry at it.
-Alpha27 includes the same driver as alpha26. A healthy `-32` installation
-needs no driver update. Driver installations and upgrades still require
-system approval.
+Close games and controller tools. Open alpha25, alpha26 or alpha27 to
+update directly to alpha28. For a first installation or an older starter,
+download and verify alpha28, save it in `~/Applications` and point the
+GameSir menu entry at it. Alpha28 includes the same driver as alpha26 and
+alpha27. A healthy `-32` installation needs no driver update. Installing
+or upgrading the driver still requires system approval.
 
-After a confirmed launch, alpha27 keeps the current download, the last
-working download and your original starter. It removes older downloads
-only when their contents match verified records. Failed or cancelled
-updates leave working copies intact.
-See [automatic updates](COMPACT_UPDATES.md) for settings and offline use.
+After a confirmed update, a supported GameSir menu entry opens
+`~/Applications/GameSir-Control-Center.AppImage` directly. The update
+folder keeps the last working version as a fallback. Portable installations
+and custom commands remain unchanged. Failed downloads and launches
+leave the existing starter in place. See [automatic updates](COMPACT_UPDATES.md)
+for supported shortcuts, recovery and offline use.
 
 Use one 2.4 GHz receiver for the live display. The standard G7 Pro
 (`109c`), ZZZ (`105e`), Dragon’s Dogma 2 (`106b`) and Sunset BLVD (`0924`)
@@ -55,7 +56,7 @@ This test requires the native motion sensor and does not change calibration.
   **Status prüfen**. Lösche keine Zustandsdateien. Bleibt die Sperre
   bestehen, prüfe das Dienstprotokoll.
 
-Alpha26 reads the [redacted service summary](ALPHA_RUNTIME.md)
+Alpha28 reads the [redacted service summary](ALPHA_RUNTIME.md)
 from driver `-32`. The app checks file ownership, the running service
 process and an age limit of three seconds. Display data can restrict
 actions. The privileged helper independently verifies the private service
@@ -66,20 +67,21 @@ under the same product ID with `xpad`. Refreshing status sends no command.
 
 ## Bedienung
 
-**Erster Start** · Wer bereits alpha25 oder alpha26 verwendet, kann den
-Starter über das Anwendungsmenü öffnen und damit auf alpha27 aktualisieren.
-Für eine neue Installation oder einen älteren Starter
-[alpha27 mit Treiber `-32` herunterladen und prüfen](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md#deutsch).
-Dann den Menüeintrag auf die neue Datei umstellen. Lass einen vorhandenen
-Treiber installiert und schließe ein früher vorbereitetes Update zuerst ab.
-Unter **Updates prüfen** kannst du **Beim Start automatisch aktualisieren**
-abschalten.
+**Erster Start** · Öffne alpha25, alpha26 oder alpha27 wie gewohnt, um
+direkt auf alpha28 zu aktualisieren. Für eine neue Installation oder
+einen älteren Starter
+[alpha28 mit Treiber `-32` herunterladen und prüfen](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md#deutsch).
+Lege die Datei in `~/Applications` ab und passe den Menüeintrag an.
+Lass einen vorhandenen Treiber installiert und schließe ein früher
+vorbereitetes Update zuerst ab. Unter **Updates prüfen** kannst du
+**Beim Start automatisch aktualisieren** abschalten.
 
-Nach einem bestätigten Start behält alpha27 den aktuellen Download,
-die letzte funktionierende Version und den ursprünglichen Starter.
-Ältere Downloads entfernt die App nur mit geprüftem Beleg und passendem
-Dateiinhalt. Bei einem Fehler oder Abbruch bleiben die funktionierenden
-Kopien erhalten. [So funktionieren die Updates](COMPACT_UPDATES.md#deutsch)
+Nach einem bestätigten Update öffnet ein unterstützter GameSir-Menüeintrag
+direkt `~/Applications/GameSir-Control-Center.AppImage`. Im Update-Ordner
+bleibt die letzte funktionierende Version als Rückfallkopie. Portable
+Installationen und eigene Startbefehle bleiben unverändert. Scheitert
+der Download oder der Start, bleibt der bisherige Starter erhalten.
+[So funktionieren die Updates](COMPACT_UPDATES.md#deutsch)
 
 Der frühere
 Treiber `-20.1` kann nach erfolgreicher Prüfung über **Reparieren** übernommen
@@ -166,7 +168,7 @@ Controller-Programme schließen. Abbrechen beendet diesen Versuch. Beim Update
 kalibriert die App keine Sticks und startet den Rechner nicht selbst neu. Wenn
 ein Neustart angefordert wird, die Arbeit speichern, neu starten und
 die App erneut öffnen. Eine vorhandene Pause bei Bedarf über **Fortsetzen**
-beenden. Für eine intakte `-32` fordert alpha27 kein Treiberupdate an. Unbekannte
+beenden. Für eine intakte `-32` fordert alpha28 kein Treiberupdate an. Unbekannte
 oder neuere Treiber bleiben geschützt.
 
 **Der Empfänger kann beim Update eingesteckt bleiben.** Kann der alte
@@ -252,11 +254,11 @@ is never retried. The same receiver and instance checks apply in both paths.
 SHA-256 pins check consistency with the local build. They do not authenticate
 the publisher.
 Alpha17 reads the legacy signed catalog on explicit request. Alpha18,
-alpha19, alpha21, alpha23, alpha25, alpha26 and alpha27 share a separate
+alpha19, alpha21, alpha23, alpha25, alpha26, alpha27 and alpha28 share a separate
 public key. From alpha25 the default startup check can download, verify and start a newer
 AppImage under the desktop account. An expired catalog cannot authorize a
-new activation. The original starter can recheck and open a previously
-activated version offline.
+new activation. A supported menu entry opens the current version offline. An
+unchanged starter can recheck and open a previously activated version offline.
 The installer uses only the bundled GameSir packages.
 See [compact updates](COMPACT_UPDATES.md) for the transition.
 
@@ -283,7 +285,7 @@ For this case it stages the self-contained, local delta once in the private
 before gamesir-native.service. It checks a different kernel boot ID, the
 snapshot digest, old package and on-disk module, account and distribution.
 With the same kernel, the complete inventory and exact plan must still match.
-For a different kernel, alpha27 permits only a newer version of the same
+For a different kernel, alpha28 permits only a newer version of the same
 package as identified by its protected pkgbase file and package ownership.
 It requires matching header ownership, version and UTS release, a valid DKMS
 build for the running kernel and the original driver source identity. The
@@ -364,8 +366,8 @@ its own.
 ## Offline build
 
 See [rebuild instructions](COMPACT_REBUILD.md) for a Git-free reconstruction
-from the corresponding source archive. For a Git build of PRE-ALPHA.12, check
-out `11f297ff524b35677cdc5f00be882fe6449147a3` with the driver commit
+from the corresponding source archive. For a Git build of PRE-ALPHA.13, check
+out `0e141179b40a73d3648783e5debaab9627097959` with the driver commit
 `974482e3312d4d2809c7d660c314e16a4d052427` in its history. The 204 driver
 inputs include the original package documentation. Their source archive
 at `SOURCE_DATE_EPOCH=1798099928` has SHA-256
@@ -396,7 +398,7 @@ A changed build must be reviewed before updating any pin.
    and `--dest` to a new directory. This retains the verified
    generic x86-64 libraries and notices even on a CPU-optimized build host.
 4. Use `scripts/package_control_center.py image` on the prepared AppDir with
-   the original alpha2 runtime container, its full SHA-256, epoch 1798105869
+   the original alpha2 runtime container, its full SHA-256, epoch 1798109958
    and a trusted local mksquashfs. Check the output manifest and the image
    against the new source lock. The optional `desktop --extract-and-run`
    subcommand stages a launcher without registering it on a live desktop.
@@ -404,10 +406,23 @@ A changed build must be reviewed before updating any pin.
 Run `make test`, `make test-control-center-ui` and the AppImage flag
 `--bundle-desktop-self-test`. The latter runs a real nonprivileged loader
 probe and simulated workflows for both desktop distributions. The source
-kit still contains the alpha26 instructions. Use the linked PRE-ALPHA.12
-build guide for alpha27 and keep the original files intact for byte comparisons.
+kit still contains the alpha27 instructions. Use the linked PRE-ALPHA.13
+build guide for alpha28 and keep the original files intact for byte comparisons.
 
 ## Verification scope
+
+For alpha28, 2,589 automated tests, 109 additional SDL checks and all six
+AppImage self-tests passed. Both builds produced identical AppImages,
+source archives and driver packages. The driver matched PRE-ALPHA.12.
+
+Tests in temporary home directories covered versioned and fixed launcher
+names, direct updates, skipped versions and reopening offline. They used
+the alpha26 and alpha27 updater code and simulated alpha28 catalog data.
+A successful switch left two managed AppImages. Tests also covered
+interrupted writes, failed cleanup, invalid files and a full disk.
+Driver and hardware results below come from earlier releases.
+
+### PRE-ALPHA.12 update checks
 
 For alpha27, 2,567 automated tests, 109 additional SDL checks and all six
 AppImage self-tests passed. Two independent builds produced identical

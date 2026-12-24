@@ -11,12 +11,19 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "https://github.com/RetroGamerGER/gamesir-native-linux"
-TAG = "v0.1.0-pre-alpha.12"
-APP = "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha27"
+TAG = "v0.1.0-pre-alpha.13"
+APP = "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha28"
 ARTIFACTS = {
-    APP + "-x86_64.AppImage": "0f9d91bc7249f69c8d59fb1981b70e2792f55ef7df9b82733ebd795e93399081",
+    APP + "-x86_64.AppImage": "33e97f4c7d40b0a87ea80be0277ba7b322efa74a5603e132bb6d2d5e7d95b7f8",
     "gamesir-native-dkms-0.1.0.alpha3-32-x86_64.pkg.tar.gz": "8e2515827d57670eeaa2c9d9d3d70e8e5351a9d445f7af8df02366d25796e94b",
-    APP + "-Corresponding-Sources.tar.zst": "04dd6da35ca34037426d7b13b9f982866dad8ab2efb7728c71696f1bbcd3883f",
+    APP + "-Corresponding-Sources.tar.zst": "59e2fa9a9dadb66e2310aaa485ba3f00523701b900731251f81168cf26ece28f",
+}
+TAG_12 = "v0.1.0-pre-alpha.12"
+APP_12 = "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha27"
+ARTIFACTS_12 = {
+    APP_12 + "-x86_64.AppImage": "0f9d91bc7249f69c8d59fb1981b70e2792f55ef7df9b82733ebd795e93399081",
+    "gamesir-native-dkms-0.1.0.alpha3-32-x86_64.pkg.tar.gz": "8e2515827d57670eeaa2c9d9d3d70e8e5351a9d445f7af8df02366d25796e94b",
+    APP_12 + "-Corresponding-Sources.tar.zst": "04dd6da35ca34037426d7b13b9f982866dad8ab2efb7728c71696f1bbcd3883f",
 }
 TAG_11 = "v0.1.0-pre-alpha.11"
 APP_11 = "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha26"
@@ -151,7 +158,7 @@ class PublicReadmeTests(unittest.TestCase):
                          'docs/RELEASE_PRE_ALPHA_6.md', 'docs/RELEASE_PRE_ALPHA_7.md',
                          'docs/RELEASE_PRE_ALPHA_8.md', 'docs/RELEASE_PRE_ALPHA_9.md',
                          'docs/RELEASE_PRE_ALPHA_10.md', 'docs/RELEASE_PRE_ALPHA_11.md',
-                         'docs/RELEASE_PRE_ALPHA_12.md', 'MAINTENANCE.md'):
+                         'docs/RELEASE_PRE_ALPHA_12.md', 'docs/RELEASE_PRE_ALPHA_13.md', 'MAINTENANCE.md'):
             source = ROOT / relative
             for target in link_targets(read_document(relative)):
                 parsed = urlsplit(target)
@@ -168,7 +175,7 @@ class PublicReadmeTests(unittest.TestCase):
                             ids.add(re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-"))
                         self.assertIn(unquote(parsed.fragment), ids)
 
-    def test_downloads_point_to_alpha27_and_preserve_earlier_releases(self):
+    def test_downloads_point_to_alpha28_and_preserve_earlier_releases(self):
         releases = REPOSITORY + '/releases/'
         for lang, page in (('en', 'README.md'), ('de', 'README.de.md')):
             text = read_document(page)
@@ -178,16 +185,21 @@ class PublicReadmeTests(unittest.TestCase):
                 self.assertIn(f'docs/images/gamesir-alpha17-{lang}.png', links)
                 self.assertIn('README.md' if lang == 'de' else 'README.de.md', links)
                 rows = [line for line in table.splitlines() if line.startswith('|')]
-                for version, tag in (('alpha26', '11'), ('alpha25', '10'), ('alpha23', '9'), ('alpha21', '8'),
+                for version, tag in (('alpha27', '12'), ('alpha26', '11'), ('alpha25', '10'),
+                                     ('alpha23', '9'), ('alpha21', '8'),
                                      ('alpha19', '7'), ('alpha18', '6'), ('-20.1', '5'), ('alpha2', '4')):
                     # Match the entire version so alpha2 cannot match alpha21.
                     row = next(line for line in rows if re.search(re.escape(version) + r'\b', line.split('|')[1]))
                     self.assertIn(releases + 'tag/v0.1.0-pre-alpha.' + tag, row)
                 current = rows[2]  # First download below the header and separator
                 self.assertIn('docs/DESKTOP_SETUP.md', current)
-                self.assertIn('alpha27', current)
+                self.assertIn('alpha28', current)
                 self.assertIn('`-32`', current)
                 self.assertIn(releases + 'tag/' + TAG, link_targets(current))
+                self.assertIn('`~/Applications/GameSir-Control-Center.AppImage`', table)
+                anchor = ('was-passiert-mit-meinem-menüeintrag' if lang == 'de'
+                          else 'what-happens-to-my-menu-shortcut')
+                self.assertIn('docs/COMPACT_UPDATES.md#' + anchor, links)
                 download = releases + 'download/' + TAG + '/'
                 self.assertEqual([url for url in links if url.endswith('.AppImage')],
                                  [download + APP + '-x86_64.AppImage'])
@@ -195,7 +207,7 @@ class PublicReadmeTests(unittest.TestCase):
                 self.assertIn(download + APP + '-x86_64.AppImage', primary)
                 self.assertIn(download + 'SHA256SUMS', primary)
                 self.assertIn(releases + 'tag/' + TAG, primary)
-                guide = REPOSITORY + '/blob/main/docs/RELEASE_PRE_ALPHA_12.md'
+                guide = REPOSITORY + '/blob/main/docs/RELEASE_PRE_ALPHA_13.md'
                 self.assertIn(guide + ('#deutsch' if lang == 'de' else '#english'), primary)
                 self.assertIn(REPOSITORY + '/issues/2', links)
                 self.assertIn('tit4nnub', text)
@@ -261,7 +273,7 @@ class PublicReadmeTests(unittest.TestCase):
                     self.assertIn(name, credits)
         health = section(read_document('MAINTENANCE.md'), 'Project health')
         self.assertIn(REPOSITORY + '/releases/tag/' + TAG, link_targets(health))
-        for value in ('alpha27', '0.1.0.alpha3-32', 'Catalog revision 11', '23 January 2027 at 09:57:14 UTC'):
+        for value in ('alpha28', '0.1.0.alpha3-32', 'Catalog revision 12', '23 January 2027 at 11:21:59 UTC'):
             self.assertIn(value, health)
 
     def assert_release_table(self, guide, artifacts):
@@ -307,17 +319,23 @@ class PublicReadmeTests(unittest.TestCase):
         self.assertIn('## English', read_document('docs/RELEASE_PRE_ALPHA_11.md'))
 
     def test_release_12_guide_matches_tested_artifacts_and_revision(self):
-        self.assert_release_guide(12, TAG, ARTIFACTS, '11f297ff524b35677cdc5f00be882fe6449147a3', 11)
+        self.assert_release_guide(12, TAG_12, ARTIFACTS_12, '11f297ff524b35677cdc5f00be882fe6449147a3', 11)
         self.assertIn('## English', read_document('docs/RELEASE_PRE_ALPHA_12.md'))
         driver = 'gamesir-native-dkms-0.1.0.alpha3-32-x86_64.pkg.tar.gz'
-        self.assertEqual(ARTIFACTS[driver], ARTIFACTS_11[driver])
+        self.assertEqual(ARTIFACTS_12[driver], ARTIFACTS_11[driver])
+
+    def test_release_13_guide_matches_tested_artifacts_and_revision(self):
+        self.assert_release_guide(13, TAG, ARTIFACTS, '0e141179b40a73d3648783e5debaab9627097959', 12)
+        self.assertIn('## English', read_document('docs/RELEASE_PRE_ALPHA_13.md'))
+        driver = 'gamesir-native-dkms-0.1.0.alpha3-32-x86_64.pkg.tar.gz'
+        self.assertEqual(ARTIFACTS[driver], ARTIFACTS_12[driver])
 
     def test_public_entry_guides_do_not_include_private_machine_details(self):
         for relative in ("README.md", "README.de.md", "docs/COMPACT_UPDATES.md",
                          "docs/INSTALLATION.md", "docs/RELEASE_AUDIT.md",
                          "docs/RELEASE_PRE_ALPHA_8.md", "docs/RELEASE_PRE_ALPHA_9.md",
                          "docs/RELEASE_PRE_ALPHA_10.md", "docs/RELEASE_PRE_ALPHA_11.md",
-                         "docs/RELEASE_PRE_ALPHA_12.md", "MAINTENANCE.md"):
+                         "docs/RELEASE_PRE_ALPHA_12.md", "docs/RELEASE_PRE_ALPHA_13.md", "MAINTENANCE.md"):
             with self.subTest(document=relative):
                 text = read_document(relative)
                 self.assertIsNone(PRIVATE_DETAILS.search(text),
