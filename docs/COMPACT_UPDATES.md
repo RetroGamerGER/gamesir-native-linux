@@ -4,25 +4,24 @@
 
 ## Which update do I need?
 
-**Switching from alpha23 or an earlier AppImage?** Download and verify
-[alpha25 for PRE-ALPHA.10](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_10.md#english)
+**Already using alpha25?** Keep your starter. Open it to download, verify
+and start alpha26 from the signed GitHub catalog. If you disabled automatic
+updates, select **Check for updates**. You can cancel the download.
+Alpha26 uses the same process for future releases. The **Update automatically
+at startup** setting is under **Check for updates**.
+
+**First installation or an AppImage older than alpha25?** Download and verify
+[alpha26 for PRE-ALPHA.11](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_11.md#english)
 once. Point your application menu entry at that file. Keep your current
 driver installed. Earlier versions, including the alpha24 test build,
 cannot perform this first AppImage update automatically.
-
-**Already using alpha25?** Keep the same starter. On each regular launch
-it checks the signed GitHub catalog by default. When a newer release is
-available, the app downloads, verifies and starts it under your account.
-You can cancel during the download. Under **Check for updates** you can
-disable **Update automatically at startup**. Checking manually can still
-download and start a verified newer release.
 
 The original file stays in place. The last successfully activated version
 can start offline after local verification. No background service checks
 for updates while the app is closed. Linux loads the installed driver
 independently of the app.
 
-### Driver included with alpha25
+### Driver included with alpha26
 
 Close games and controller tools. Finish any previously scheduled driver
 update first. Leave the receiver plugged in. Only the driver bundled with
@@ -32,11 +31,11 @@ to reboot if required.
 
 | Your starting point | What to do |
 | --- | --- |
-| Driver `-25` through `-30` | Open alpha25. A verified installation can prompt for `-31` automatically. The connection may drop briefly during the transfer. |
-| A verified development installation of `-23` or `-24` | Alpha25 requests permission to install `-31`. With the receiver attached, the update may finish at the next normal boot. |
-| The public driver `0.1.0.alpha3-20.1` | If alpha25 offers **Repair**, review the changes before accepting. A complete upgrade on hardware remains unverified. |
-| The public alpha2 app | Its package list expired on 21 November 2026. Preserve a working installation. Download alpha25 once to switch update keys. |
-| Driver `-31` | A healthy installation needs no driver update. Use alpha25 to test inputs, repair or uninstall. Earlier public AppImages treat this driver as newer than their own. |
+| Driver `-25` through `-31` | Open alpha26. A verified installation can prompt for `-32` automatically. The connection may drop briefly during the transfer. |
+| A verified development installation of `-23` or `-24` | Alpha26 requests permission to install `-32`. With the receiver attached, the update may finish at the next normal boot. |
+| The public driver `0.1.0.alpha3-20.1` | If alpha26 offers **Repair**, review the changes before accepting. A complete upgrade on hardware remains unverified. |
+| The public alpha2 app | Its package list expired on 21 November 2026. Preserve a working installation. Download alpha26 once to switch update keys. |
+| Driver `-32` | A healthy installation needs no driver update. Use alpha26 to test inputs, repair or uninstall. Earlier public AppImages treat this driver as newer than their own. |
 
 The upgrade also replaces an older supported calibration helper and updates
 an eligible Steam integration if installed. Sign out and back in to use
@@ -44,33 +43,33 @@ the updated Steam mapping. [Receiver handover and recovery](DESKTOP_SETUP.md)
 
 Alpha2 cannot learn a new trusted key from an online message. Never
 change the clock, bypass the signature check or install a key from an issue
-comment. Follow the [download verification instructions](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_10.md#english)
-before starting alpha25.
+comment. Follow the [download verification instructions](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_11.md#english)
+before starting alpha26.
 
 ## Deutsch
 
 [Zurück zur deutschen Übersicht](../README.de.md)
 
-**Du nutzt alpha23 oder eine ältere AppImage?** Lade
-[alpha25 für PRE-ALPHA.10](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_10.md#deutsch)
+**Du nutzt bereits alpha25?** Behalte deinen Starter. Beim Öffnen prüft er
+den signierten GitHub-Katalog, lädt alpha26, prüft die Datei und startet
+sie in deinem Benutzerkonto. Du kannst den Download abbrechen. Wenn du
+die Automatik ausgeschaltet hast, wähle **Updates prüfen**. Dort findest
+du auch die Option **Beim Start automatisch aktualisieren**. Alpha26
+übernimmt künftige Updates auf demselben Weg.
+
+**Du installierst zum ersten Mal oder nutzt eine ältere AppImage als alpha25?**
+Lade [alpha26 für PRE-ALPHA.11](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_11.md#deutsch)
 einmal direkt herunter und prüfe die Datei. Lass den bisherigen Treiber
-installiert. Ändere den Eintrag im Anwendungsmenü so, dass er alpha25
+installiert. Ändere den Eintrag im Anwendungsmenü so, dass er alpha26
 öffnet. Ältere Versionen einschließlich der Testversion alpha24
 beherrschen diesen ersten automatischen AppImage-Wechsel noch nicht.
-
-**Du nutzt bereits alpha25?** Behalte den Starter. Beim Öffnen prüft die
-App standardmäßig den signierten GitHub-Katalog. Eine neuere Version lädt,
-prüft und startet sie automatisch in deinem Benutzerkonto. Du kannst den
-Download abbrechen. Unter **Updates prüfen** kannst du **Beim Start
-automatisch aktualisieren** abschalten. Eine manuelle Prüfung kann
-weiterhin eine neue Version laden und starten.
 
 Die ursprüngliche Datei bleibt unverändert. Offline kann die zuletzt
 erfolgreich übernommene Version nach einer lokalen Prüfung starten. Bei
 geschlossener App läuft keine Suche im Hintergrund. Linux lädt den
 installierten Treiber selbstständig.
 
-### Treiber in alpha25
+### Treiber in alpha26
 
 Schließe Spiele und Controller-Programme. Beende ein bereits vorbereitetes
 Update vor dem nächsten Wechsel. Lass den Empfänger eingesteckt. Die App
@@ -78,19 +77,19 @@ installiert ausschließlich den mitgelieferten Treiber. Prüfe die
 Systemabfrage vor der Bestätigung. Eine gespeicherte Pause bleibt
 erhalten. Einen eventuell nötigen Neustart führst du selbst durch.
 
-- **Treiber `-25` bis `-30`** · Bei einer geprüften Installation kann
-  alpha25 automatisch die Systemfreigabe für `-31` anfordern. Bei der
+- **Treiber `-25` bis `-31`** · Bei einer geprüften Installation kann
+  alpha26 automatisch die Systemfreigabe für `-32` anfordern. Bei der
   Übergabe kann die Verbindung kurz aussetzen.
 - **Lokale `-23` und `-24`** · Nach erfolgreicher Prüfung erscheint die
-  Systemabfrage für `-31` automatisch. Bei **Update vorbereitet** wird
+  Systemabfrage für `-32` automatisch. Bei **Update vorbereitet** wird
   der Wechsel beim nächsten normalen Systemstart abgeschlossen.
 - **Öffentliche `-20.1`** · Wird **Reparieren** angeboten, prüfe die Änderungen
   vor der Bestätigung. Der vollständige Wechsel am Gerät steht noch aus.
 - **Öffentliche alpha2** · Die Paketliste ist seit dem 21. November 2026
-  abgelaufen. Eine funktionierende Installation kann bleiben. Lade alpha25
+  abgelaufen. Eine funktionierende Installation kann bleiben. Lade alpha26
   direkt herunter. Die alte App kennt den neuen Schlüssel nicht.
-- **Treiber `-31`** · Eine intakte Installation benötigt kein Treiberupdate.
-  Verwende alpha25 zum Testen, Reparieren und Deinstallieren. Für die
+- **Treiber `-32`** · Eine intakte Installation benötigt kein Treiberupdate.
+  Verwende alpha26 zum Testen, Reparieren und Deinstallieren. Für die
   früheren veröffentlichten AppImages ist der Treiber zu neu.
 
 Die App ersetzt eine unterstützte ältere Kalibrierungshilfe und aktualisiert
@@ -106,12 +105,19 @@ selbst zu installieren.
 The compact policy in `packaging/control-center/compact-signing-policy.json`
 pins a single Ed25519 public key. Its SHA-256 identifier is
 `8e636f45c6384da13039ff5a0df8fc2576a5935974331a122ae731995b067b80`.
-The minimum revision remains **5** in alpha18, alpha19, alpha21, alpha23
-and alpha25. [Revision 9](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/updates/compact.json)
-pairs `v0.1.0-pre-alpha.10` with Control Center `0.1.0.alpha25` and driver
-`0.1.0.alpha3-31`. It expires on **23 January 2027 at 07:35:00 UTC**.
+The minimum revision remains **5** in alpha18, alpha19, alpha21, alpha23,
+alpha25 and alpha26. [Revision 10](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/updates/compact.json)
+pairs `v0.1.0-pre-alpha.11` with Control Center `0.1.0.alpha26` and driver
+`0.1.0.alpha3-32`. It expires on **23 January 2027 at 08:23:31 UTC**.
 A cached revision may remain valid as history after expiry. It cannot
 authorize a new activation.
+
+In offline tests, all six packaged clients accepted the signed revision 10
+with an empty cache and with each of revisions 5 through 9 cached. They
+also rejected rollback attempts. The checks used simulated devices and
+made no system changes. Alpha18, alpha19, alpha21 and alpha23 can report
+the update. Alpha25 can also download and launch alpha26. Alpha26
+recognizes this release as current.
 
 The legacy `release-signing-policy.json` and `updates/pre-alpha.json` in the
 repository remain available for historical verification. They are excluded from the compact app's
@@ -170,7 +176,12 @@ covers PRE-ALPHA.9, alpha23 and driver `-30`. It expires on
 22 January 2027 at 15:32:53 UTC. The four packaged clients accepted
 it with revisions 5, 6 and 7 cached.
 
-For a renewal after revision 9 use revision 10 or later. An explicit
+[Revision 9](https://github.com/RetroGamerGER/gamesir-native-linux/blob/3b3845bc318014964f738913f81279382d278985/updates/compact.json)
+covers PRE-ALPHA.10, alpha25 and driver `-31`. It expires on
+23 January 2027 at 07:35:00 UTC. Alpha25 introduced automatic AppImage
+downloads and activation at startup.
+
+For a renewal after revision 10 use revision 11 or later. An explicit
 request from the project owner to publish a specific release authorizes
 exactly one local signature for that release's reviewed compact catalog.
 No separate signature prompt is needed for that operation. A build or

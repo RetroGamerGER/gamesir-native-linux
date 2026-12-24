@@ -1,3 +1,49 @@
+# PRE-ALPHA.11 · Release checklist
+
+[Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_11.md)
+· [Driver validation](RELEASE_AUDIT.md) · [Update policy](COMPACT_UPDATES.md)
+
+**GameSir Native Linux PRE-ALPHA.11 · G7 Pro Sunset BLVD (Driver -32)**
+pairs Control Center `0.1.0.alpha26` with `gamesir-native-dkms 0.1.0.alpha3-32`.
+
+- The [tag](https://github.com/RetroGamerGER/gamesir-native-linux/tree/v0.1.0-pre-alpha.11)
+  points to the exact build snapshot `912d73c80e911a9a4672057935c128107925748e`.
+  [GitHub checks](https://github.com/RetroGamerGER/gamesir-native-linux/actions/runs/51545140082)
+  covered the public pages, licensing and source manifest. Use the
+  [release build guide](COMPACT_REBUILD.md) and driver inputs `974482e`.
+  The tested snapshot contains the previous signed catalog and local build
+  instructions.
+- The standalone package and the driver embedded in the AppImage match
+  SHA-256 `8e2515827d57670eeaa2c9d9d3d70e8e5351a9d445f7af8df02366d25796e94b`.
+  The source and runtime inventory covers 77 components. The AppImage
+  includes the new calibration helper and Steam mapping.
+- The explicit request to publish this version authorized one local
+  signature of reviewed compact catalog revision 10. The signed catalog
+  expires on 23 January 2027 at 08:23:31 UTC. Alpha18, alpha19, alpha21,
+  alpha23, alpha25 and alpha26 accepted it with and without cached
+  revisions 5 through 9. Damaged signatures and rollbacks were rejected.
+  The original update channel and previous releases remain unchanged.
+- Verify all seven public downloads before advancing the compact channel.
+  The catalog authenticates the AppImage, corresponding source archive
+  and driver. Kernel module trust remains separate.
+
+## Publication record for PRE-ALPHA.11
+
+The [December 24 pre-release](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.11)
+has [seven verified downloads](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/evidence/PRE_ALPHA11_PUBLICATION_20261224.json).
+Unauthenticated downloads matched all seven sizes and SHA-256 digests.
+The downloaded AppImage passed its six self-tests, including simulated
+installation and update flows for CachyOS and Garuda. Its embedded driver,
+build inputs, source archive, signature policy and distribution lock
+matched the tested build. All 89 previous assets kept their names,
+identifiers, sizes and digests.
+
+An isolated alpha25 updater with revision 9 cached used the locally signed
+revision 10 to download the public alpha26 AppImage and verify its readiness
+response. The test stopped before any system setup. The physical upgrade
+described in the [driver audit](RELEASE_AUDIT.md) used the local alpha26
+AppImage and an attached Sunset BLVD receiver.
+
 # PRE-ALPHA.10 · Release checklist
 
 [Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_10.md)

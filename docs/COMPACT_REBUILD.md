@@ -1,9 +1,15 @@
-# Rebuilding the local alpha26 test image with driver -32
+# Rebuilding Control Center alpha26 for PRE-ALPHA.11
 
-For PRE-ALPHA.10 use the [alpha25 instructions](https://github.com/RetroGamerGER/gamesir-native-linux/blob/3b3845bc318014964f738913f81279382d278985/docs/COMPACT_REBUILD.md).
-For this test build set `ARTIFACTS` to the verified local output directory
-containing `SHA256SUMS`, the AppImage, the package and `Quellen/`.
-The unsigned local checksums compare builds. They do not authenticate a download.
+[Release and download verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_11.md#english)
+
+The build uses the unchanged alpha26 project snapshot from commit
+`912d73c80e911a9a4672057935c128107925748e`. Use the corresponding
+source archive from `v0.1.0-pre-alpha.11` for an exact rebuild. Later
+documentation and catalog changes are outside that snapshot. The copy
+of `project/COMPACT_REBUILD.md` inside the kit assumes the local test
+directory layout. Follow this page for the public archive and leave the
+extracted sources unchanged. For PRE-ALPHA.10 use the
+[alpha25 instructions](https://github.com/RetroGamerGER/gamesir-native-linux/blob/3b3845bc318014964f738913f81279382d278985/docs/COMPACT_REBUILD.md).
 
 Use a disposable, unprivileged x86-64 build environment with an Arch toolchain.
 Use a single Bash session, real paths without symlinks and new output
@@ -16,12 +22,16 @@ Verify the outer checksum and the distribution lock first. From the extracted
 kit set `KIT` to its absolute path. Use absolute paths throughout and set
 `W` to a fresh build directory. The project archive contains a file
 manifest, so Git history is optional.
+The PRE-ALPHA.11 corresponding source archive has SHA-256
+`c457c1500f76db153a45f82c1ebce2ef0450d1eeb970093501386686028cb0c3`.
 
 ```sh
 set -euo pipefail
 umask 022
-(cd "$ARTIFACTS" && sha256sum --strict -c SHA256SUMS)
-cmp "$ARTIFACTS/Quellen/DISTRIBUTION_LOCK.json" "$KIT/DISTRIBUTION_LOCK.json"
+(cd "$KIT" && sha256sum --strict -c - <<'SUMS'
+818b2768d63d3f938d1cdebba34568440cda842f62e26e9e8854efd092daa45e  DISTRIBUTION_LOCK.json
+SUMS
+)
 mkdir -p "$W/src"
 tar --zstd -xf "$KIT/project/build-and-project-sources.tar.zst" -C "$W/src"
 cd "$W/src"
@@ -54,8 +64,8 @@ python3 -B scripts/package_control_center.py stage --desktop-driver "$W/packages
 Use the unchanged Gamescope binary for this build. Rebuilt Gamescope
 package metadata may differ even if every installed file matches. A changed
 digest requires a separate review. The driver and AppImage use epoch
-1798099928. The calibration helper retains epoch 1798099320 and the
-Steam package uses 1798099320.
+1798099928. The calibration helper and Steam package both use epoch
+1798099320.
 
 ## Runtime and image
 
@@ -104,9 +114,11 @@ then extract the image and check its contents against the source lock.
 ```sh
 (
   cd "$W" || exit 1
-  cmp "$ARTIFACTS"/gamesir-native-dkms-*.pkg.tar.gz packages/gamesir-native-dkms-*.pkg.tar.gz || exit 1
-  cmp "$ARTIFACTS"/*.AppImage image/*.AppImage || exit 1
-  cmp "$ARTIFACTS"/Quellen/*.tar.zst release/*.tar.zst || exit 1
+  sha256sum --strict -c - <<'SUMS' || exit 1
+8e2515827d57670eeaa2c9d9d3d70e8e5351a9d445f7af8df02366d25796e94b  packages/gamesir-native-dkms-0.1.0.alpha3-32-x86_64.pkg.tar.gz
+463045ffffd8b59a4cd9e4d5a5c34cfef0b4a56e7ed49359d7c50f49889a5c96  image/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha26-x86_64.AppImage
+c457c1500f76db153a45f82c1ebce2ef0450d1eeb970093501386686028cb0c3  release/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha26-Corresponding-Sources.tar.zst
+SUMS
   image="$W/image/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha26-x86_64.AppImage"
   mkdir -m 700 "$W/test" "$W/test/home" "$W/test/run"
   cd "$W/test" || exit 1
@@ -125,7 +137,7 @@ then extract the image and check its contents against the source lock.
 )
 ```
 
-The signed update catalog stays outside the AppImage to avoid
+The revision 10 update catalog stays outside the AppImage to avoid
 a self-referential digest. The source archive includes the public policies
 and a historical catalog for compatibility tests. Only the compact public key is staged for
 the application. No private signing input is needed for these steps.

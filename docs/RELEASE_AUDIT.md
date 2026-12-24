@@ -1,3 +1,43 @@
+# PRE-ALPHA.11 · Driver -32 · 24 December 2026
+
+[Control Center alpha26](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_11.md) uses source snapshot
+`912d73c` and driver inputs `974482e`. The two independent builds matched
+for the package, AppImage, source archive and distribution lock.
+
+## Sunset BLVD on hardware
+
+On CachyOS `7.4.0-2-cachyos`, the 2.4 GHz receiver `3537:0924` (bcdDevice
+1.53) stayed at the same USB address while alpha26 upgraded `-31` to `-32`.
+After system authorization, the calibration helper and installed Steam
+integration were upgraded too. The receiver moved from xpad to gs_native.
+The service published both gamepad and motion sensor, cleared the temporary
+upgrade pause and reported an active session without a PC restart.
+No pending update remained. The three installed kernel builds passed
+and 220 installed regular files matched the bundle, including permissions
+and owners. Only the running kernel was exercised.
+
+The app read 50 of 50 connected samples with in-range stick and trigger
+values and three finite gyro values. The battery reported 88%. The sticks
+stayed in one position. This does not establish full travel, physical button
+assignments, gyro orientation, calibration or motor behavior. The separate
+`3537:1022` HID mode retains its existing handling.
+
+## Simulated coverage
+
+An ordinary service restart could leave Sunset BLVD and ZZZ on xpad
+because a prior acquisition attempt was still recorded. The one-time
+restart path requires a healthy session, successful END, verified xpad
+return and the same receiver on the first scan within 30 seconds in the
+same boot. The attempt budget and intentional pause remain in effect.
+Active and waiting sessions, invalid identities, timeouts, motion display,
+calibration, motor actions and the SDL mapping were exercised offline.
+A full PC reboot with Sunset, physical verification of the remaining
+controls, new tests of `106b` and a fresh Garuda install are still open.
+
+The tested source snapshot passed 2,545 automated tests and 109 SDL cases,
+kernel builds, static checks and six AppImage self-tests. See the
+[publication record](PUBLIC_RELEASE_CHECK.md) for the release checks.
+
 # PRE-ALPHA.10 · Driver -31 · 24 December 2026
 
 [Control Center alpha25](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_10.md)

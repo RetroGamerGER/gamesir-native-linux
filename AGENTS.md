@@ -33,6 +33,15 @@ payload, another signature or a key change requires fresh explicit approval.
 Keep existing tags, assets and signed revisions immutable. Live installation
 and hardware actions still need their own approval.
 
+## PRE-ALPHA.11 · Control Center alpha26 and driver -32
+
+Follow the [release checklist](docs/PUBLIC_RELEASE_CHECK.md) and
+[compact update policy](docs/COMPACT_UPDATES.md). Preserve driver inputs
+`974482e`, build snapshot `912d73c` and catalog revision 10. The real
+Sunset BLVD upgrade covered detection and sensor readings. Keep simulated
+calibration, motor and restart results distinct from that hardware check.
+The signature rule above continues to apply.
+
 ## PRE-ALPHA.10 · Control Center alpha25 and driver -31
 
 Follow the [release checklist](docs/PUBLIC_RELEASE_CHECK.md) and

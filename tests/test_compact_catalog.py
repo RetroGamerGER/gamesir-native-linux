@@ -112,9 +112,14 @@ class CompactMetadata(unittest.TestCase):
                     self.assertEqual((current, received), (item, raw))
             guide = ROOT / 'docs/RELEASE_PRE_ALPHA_10.md'
         else:
-            current, received = feed.check(ASSETS, lambda: False, now=issued_at,
-                                           downloader=ReleaseDownloader(Client([Reply(raw)])))
-            self.assertEqual((current, received), (item, raw))
+            prior = (ROOT / 'tests/fixtures/compact-rev9.json').read_bytes()
+            for previous in (None, prior):
+                current, received = feed.check(ASSETS, lambda: False, now=issued_at, previous=previous,
+                                               downloader=ReleaseDownloader(Client([Reply(raw)])))
+                self.assertEqual((current, received), (item, raw))
+            with self.assertRaisesRegex(BackendError, 'rollback'):
+                feed.check(ASSETS, lambda: False, now=issued_at, previous=raw,
+                           downloader=ReleaseDownloader(Client([Reply(prior)])))
             self.assertEqual((item['revision'], item['tag'], item['driver']['version'], item['app']['version']),
                              (10, feed.TAG, REVIEW.version, feed.APP_VERSION))
             guide = ROOT / 'docs/RELEASE_PRE_ALPHA_11.md'

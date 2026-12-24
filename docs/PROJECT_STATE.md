@@ -1,3 +1,17 @@
+# PRE-ALPHA.11 · G7 Pro Sunset BLVD · Driver -32
+
+[Control Center alpha26](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_11.md) bundles
+`gamesir-native-dkms 0.1.0.alpha3-32` for CachyOS and Garuda Linux on x86-64.
+The release uses build snapshot `912d73c`, driver inputs `974482e` and
+[compact catalog](COMPACT_UPDATES.md) revision 10. Alpha25 can retrieve
+the new AppImage automatically. Earlier starters need one manual upgrade.
+
+The Sunset BLVD receiver `3537:0924` switched from xpad to the native
+driver during a real upgrade without a reboot. The [hardware report](RELEASE_AUDIT.md)
+separates the 50 live input checks from simulated calibration, motor tests
+and service restarts. [Desktop setup and recovery](DESKTOP_SETUP.md)
+describe the supported update paths and remaining limitations.
+
 # PRE-ALPHA.10 · Automatic updates and receiver status · Driver -31
 
 [Control Center alpha25](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_10.md)
