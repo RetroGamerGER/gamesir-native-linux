@@ -1,3 +1,53 @@
+# PRE-ALPHA.14 · Direct xpad handoff · 24 December 2026
+
+[Control Center alpha31](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_14.md)
+uses app snapshot `d49aa86` and driver `0.1.0.alpha3-35` from `738272e`.
+Two builds reproduced the AppImage and corresponding source archive.
+The tagged source passed 2,656 automated tests, 109 SDL cases, the
+kernel build and static analysis. Both images passed six self-tests.
+
+## Red G7 Pro on CachyOS
+
+The physical test used one paired 2.4 GHz receiver (`3537:109c`,
+bcdDevice `0155`) on `7.4.0-4-cachyos`. Alpha31 upgraded driver -34
+to -35 with the receiver plugged in. The running module matched the
+installed package. DKMS also installed it for `6.18.69-1-cachyos-lts`
+and `7.3.10-arch1-1`. Only the CachyOS 7.4 kernel ran the test.
+
+One automated call to each of the app’s **Pause** and **Resume**
+actions used the real system authorization path. The service measured
+1.240 seconds from confirmed END to verified xpad ownership on the same
+interface, then 1.009 seconds from the resume claim to native input
+publication. These intervals exclude password entry. The receiver kept
+its USB identity and address. The service stayed up during the switch.
+
+Under xpad, 4,541 input reports showed both sticks moving on both axes,
+both triggers spanning 0–1023, all D-pad directions, face buttons,
+shoulders, menu buttons and Guide. No input queue overflow occurred.
+Neither stick click was recorded. After resume, all 1,300 samples over
+65 seconds showed a single native receiver with valid sticks, triggers,
+battery and three gyro axes. This run covered neither calibration nor
+motor operation. A stock return to `100a/xpad` was not observed.
+
+## Simulated receivers and isolated updates
+
+The bundled service completed 144 strict-return cases and 82 pause
+cases, including 20 with the app helper. Each of `109c`, `106b`, `105e`
+and `0924` completed 100 simulated pause/resume cycles, including
+sleeping controllers and service restarts during a pause. Failure
+cases included an unconfirmed END, foreign ownership and a different
+USB instance. The new path on Dragon’s Dogma 2, ZZZ and Sunset BLVD
+still needs hardware observations with -35.
+
+All nine published client builds from alpha18 to alpha31 checked
+revision 13 with simulated devices. The four previous automatic updaters
+recognized alpha31 and its driver. Ten menu tests used the actual
+packaged updater, signed catalogs, a local file transport and temporary
+homes. After a successful switch, offline startup preserved alpha31 and
+one verified predecessor. Simulated disk exhaustion and a broken
+acknowledgement pipe left alpha27 and alpha28 intact. Retrying reused
+the verified download, retained alpha28 and removed alpha27.
+
 # PRE-ALPHA.13 · Automatic menu updates · 24 December 2026
 
 [Control Center alpha28](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md)

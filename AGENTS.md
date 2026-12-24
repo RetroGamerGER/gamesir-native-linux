@@ -33,6 +33,16 @@ payload, another signature or a key change requires fresh explicit approval.
 Keep existing tags, assets and signed revisions immutable. Live installation
 and hardware actions still need their own approval.
 
+## PRE-ALPHA.14 · Control Center alpha31 and driver -35
+
+Keep app snapshot `d49aa86`, driver inputs `738272e` and compact revision 13
+together. Preserve verified launcher receipts from revisions 9 through 12.
+The red `109c` hardware run covered one direct pause and resume. Distinguish
+it from a stock return to `100a/xpad` and from simulated tests on other
+editions. See the [release checklist](docs/PUBLIC_RELEASE_CHECK.md) and
+[hardware results](docs/RELEASE_AUDIT.md). The standing signature rule
+above remains in effect.
+
 ## PRE-ALPHA.13 · Control Center alpha28 and driver -32
 
 Keep the tested snapshot `0e14117`, driver inputs `974482e` and signed

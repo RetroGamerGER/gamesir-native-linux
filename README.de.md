@@ -20,25 +20,25 @@ die Tasten und Motoren testen oder die Kalibrierung starten.
 
 ## Downloads
 
-**[AppImage alpha28 herunterladen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.13/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha28-x86_64.AppImage)** · [Prüfsummen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.13/SHA256SUMS) · [Alle Dateien und Versionshinweise](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.13)
+**[AppImage alpha31 herunterladen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.14/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha31-x86_64.AppImage)** · [Prüfsummen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.14/SHA256SUMS) · [Alle Dateien und Versionshinweise](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.14)
 
-Für **CachyOS und Garuda Linux auf x86-64**. Die AppImage enthält Treiber `-32`.
-Prüfe vor dem ersten Start den [SHA-256-Wert](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md#deutsch).
+Für **CachyOS und Garuda Linux auf x86-64**. Die AppImage enthält Treiber `-35`.
+Prüfe vor dem ersten Start den [SHA-256-Wert](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_14.md#deutsch).
 
-**Alpha28 aktualisiert den GameSir-Eintrag im Anwendungsmenü.** Sobald die
-geprüfte App erfolgreich startet, öffnet ein unterstützter Menüeintrag die
-aktuelle Version direkt über `~/Applications/GameSir-Control-Center.AppImage`.
-Im Update-Ordner bleibt eine funktionierende Vorgängerversion. Scheitert
-der Download oder der Start, bleibt dein bisheriger Menüeintrag nutzbar.
+**Neu in alpha31** · Mit **Pausieren** kannst du den Empfänger direkt an
+den Xbox-Treiber `xpad` übergeben. Er kann dabei seine USB-Kennung behalten.
+Mit **Fortsetzen** wechselst du zurück zu GameSir. Für den roten G7 Pro
+haben wir [beide Richtungen am Gerät getestet](#was-wurde-geprüft).
+
+Nach dem erfolgreichen Start eines geprüften Updates öffnet ein unterstützter
+Menüeintrag die aktuelle Version direkt über `~/Applications/GameSir-Control-Center.AppImage`.
+Im Update-Ordner bleibt die letzte funktionierende Version erhalten.
 [Welche Menüeinträge werden unterstützt?](docs/COMPACT_UPDATES.md#was-passiert-mit-meinem-menüeintrag)
-
-Der Treiber ist derselbe wie in alpha26 und alpha27. Läuft `-32` bereits,
-brauchst du kein Treiberupdate. Zu den [getesteten Geräten](#was-wurde-geprüft) gehört
-die **G7 Pro Sunset BLVD** mit 2,4-GHz-Empfänger (`3537:0924`).
 
 | Version | Anleitung und ältere Downloads |
 | --- | --- |
-| Control Center alpha28 mit Treiber `-32` | [PRE-ALPHA.13](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.13) · [Einrichtung und Hilfe](docs/DESKTOP_SETUP.md#bedienung) |
+| Control Center alpha31 mit Treiber `-35` | [PRE-ALPHA.14](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.14) · [Einrichtung und Hilfe](docs/DESKTOP_SETUP.md#bedienung) |
+| Control Center alpha28 mit Treiber `-32` | [PRE-ALPHA.13](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.13) · [Frühere Version](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md#deutsch) |
 | Control Center alpha27 mit Treiber `-32` | [PRE-ALPHA.12](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.12) · [Frühere Version](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md#deutsch) |
 | Control Center alpha26 mit Treiber `-32` | [PRE-ALPHA.11](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.11) · [Frühere Version](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_11.md#deutsch) |
 | Control Center alpha25 mit Treiber `-31` | [PRE-ALPHA.10](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.10) · [Frühere Version](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_10.md#deutsch) |
@@ -49,8 +49,8 @@ die **G7 Pro Sunset BLVD** mit 2,4-GHz-Empfänger (`3537:0924`).
 | Älterer Treiber `-20.1` | [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5) · [Manuelle Installation und Prüfung](docs/INSTALLATION.md) |
 | Ältere Garuda-App `alpha2` | [PRE-ALPHA.4](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4) · Die signierte Paketliste ist abgelaufen. |
 
-**Du nutzt alpha25, alpha26 oder alpha27?** Öffne GameSir wie gewohnt.
-Du kannst direkt zu alpha28 wechseln, auch wenn du eine Version
+**Du nutzt alpha25, alpha26, alpha27 oder alpha28?** Öffne GameSir wie gewohnt.
+Du kannst direkt zu alpha31 wechseln, auch wenn du eine Version
 übersprungen hast. Standardmäßig prüft die App beim Start den signierten
 Katalog und öffnet das Update nach der Prüfung automatisch. Du kannst
 den Download abbrechen. Unter **Updates prüfen** kannst du das Update
@@ -58,7 +58,7 @@ auch manuell starten oder **Beim Start automatisch aktualisieren** abschalten.
 
 **Du nutzt alpha24 oder eine ältere AppImage?** Schließe ein laufendes Update
 zuerst ab. Lass den Treiber installiert und den Empfänger eingesteckt.
-Lade alpha28 einmal selbst herunter, prüfe die Datei, lege sie in
+Lade alpha31 einmal selbst herunter, prüfe die Datei, lege sie in
 `~/Applications` ab und passe den Menüeintrag an. Mit dem Wechsel von
 alpha2 erhältst du auch den neuen [Schlüssel für Updates](docs/COMPACT_UPDATES.md#deutsch).
 
@@ -74,13 +74,13 @@ alpha2 erhältst du auch den neuen [Schlüssel für Updates](docs/COMPACT_UPDATE
    ein, bewege beide Sticks und prüfe die Anzeige. Du kannst die App danach
    schließen. Der Treiber läuft weiter.
 
-| Dein Treiber | Beim Öffnen von alpha28 |
+| Dein Treiber | Beim Öffnen von alpha31 |
 | --- | --- |
 | Öffentliche `-20.1` | Falls **Reparieren** verfügbar ist, prüfe und bestätige den Wechsel. Der vollständige Test am Gerät steht noch aus. |
-| Geprüfte lokale `-23` oder `-24` | Die App bietet `-32` automatisch an. Bei Bedarf bereitet sie das Update für den nächsten Systemstart vor. |
-| Geprüfte Versionen `-25` bis `-30` | Die App bietet `-32` automatisch an. Die Verbindung kann kurz aussetzen. |
-| Geprüfte `-31` | Bestätige das Update auf `-32`. Die App aktualisiert die Kalibrierungshilfe und bei Bedarf die vorhandene Steam-Integration. |
-| Aktuelle `-32` | Teste Eingaben, pausiere den Treiber oder wähle **Reparieren** oder **Deinstallieren**. |
+| Geprüfte lokale `-23` oder `-24` | Die App bietet `-35` automatisch an. Bei Bedarf bereitet sie das Update für den nächsten Systemstart vor. |
+| Geprüfte Versionen `-25` bis `-30` | Die App bietet `-35` automatisch an. Die Verbindung kann kurz aussetzen. |
+| Geprüfte `-31`, `-32` oder lokale `-33` und `-34` | Bestätige das Update auf `-35`. Die App aktualisiert bei Bedarf die Kalibrierungshilfe und eine vorhandene Steam-Integration. |
+| Aktuelle `-35` | Teste Eingaben, pausiere den Treiber oder wähle **Reparieren** oder **Deinstallieren**. |
 
 **Der Empfänger kann beim Update eingesteckt bleiben.** Einen angeforderten
 Neustart führst du selbst aus. Melde dich nach einer Änderung der
@@ -91,6 +91,8 @@ Steam-Belegung einmal ab und wieder an. [Ablauf und Hilfe bei Problemen](docs/DE
 - **Warte auf Controller** · Die App hat den Empfänger erkannt. Schalte den Controller ein.
 - **Pausiert** · Die Pause bleibt nach einem Neustart erhalten. Wähle zum Spielen **Fortsetzen**.
 - **Rückgabe läuft** · Der Dienst prüft die Rückkehr zum Standardtreiber. Lass den Empfänger eingesteckt.
+- **Xbox-Treiber aktiv** oder **xpad aktiv · Testphase** · Prüfe die Eingaben. Bei `109c/xpad` und `106b/xpad` wähle vor einem Treiberupdate oder einer Reparatur **Fortsetzen**. Zum Deinstallieren muss die App bei diesen beiden Varianten **Xbox-Modus bestätigt** (`100a/xpad`) oder **Empfänger entfernt** anzeigen.
+- **Xbox-Modus ausstehend** · Falls **GameSir wieder verbinden** angeboten wird, kannst du mit eingestecktem Empfänger zu GameSir zurückkehren. [Hinweise zur Wiederherstellung](docs/DESKTOP_SETUP.md#empfängerstatus)
 - **Rückgabe fehlgeschlagen** · Die Rückkehr zum Standardtreiber ist unbestätigt. Folge den Hinweisen in der App und wähle **Status prüfen**. Ziehe den betroffenen Empfänger nur ab, wenn die App dich dazu auffordert. Lösche keine Zustandsdateien.
 - **Empfängerstatus unklar** · Wähle **Status prüfen**. Änderungen bleiben bis zur Klärung gesperrt.
 
@@ -115,10 +117,18 @@ Steam-Belegung einmal ab und wieder an. [Ablauf und Hilfe bei Problemen](docs/DE
 | G7 Pro Sunset BLVD (`0924`) | Alle 50 Abfragen lieferten gültige Stick-, Trigger- und Gyrowerte. Die App zeigte den Akkustand an. |
 | G7 Pro mit 2,4-GHz-Empfänger (`109c`) | Hauptgerät der Entwicklung. Kabel und Bluetooth sind noch nicht bestätigt. |
 | G7 Pro Zenless Zone Zero Edition (`105e`) | Experimentell, bisher nur teilweise am Gerät getestet. |
-| G7 Pro Dragon’s Dogma 2 Edition (`106b`) | M1 und Share sind getrennt. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) ist geschlossen. Mit `-30` bestätigte tit4nnub am Gerät [den Dienstneustart und alle vier Motoren](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8008822967). [Die Rückgabe an den Standardtreiber kann noch scheitern](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8013802431). Für diese Edition wurden `-31`, `-32` und die Stick-Kalibrierung bisher nur simuliert. |
+| G7 Pro Dragon’s Dogma 2 Edition (`106b`) | M1 und Share sind getrennt. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) ist geschlossen. Mit `-30` bestätigte tit4nnub am Gerät [den Dienstneustart und alle vier Motoren](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8008822967). [Die Rückgabe an den Standardtreiber kann noch scheitern](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8013802431). Für `-32` gibt es inzwischen einen [Hardwarebericht zum Dienststopp und zur Rückgabe](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8032370321). Der Test mit `-31`, die direkte Übergabe mit `-35` und die Stick-Kalibrierung wurden für diese Edition simuliert. |
 | CachyOS 7.4.0-2, x86-64 | Beim Update mit alpha26 von `-31` auf `-32` wechselte der eingesteckte Sunset-Empfänger ohne Neustart von `xpad` zu `gs_native`. |
 | Garuda-Linux-Desktop, x86-64 | Bisher nur isolierte Prüfungen. Eine Neuinstallation auf echter Hardware steht noch aus. |
 | Gamescope und Gaming Mode | Richte den Treiber auf dem Desktop ein. Die [Gamescope-Anbindung](docs/STEAM_GAMESCOPE.md) ist optional. |
+
+**Roter G7 Pro (`109c`) mit `-35`** · Auf CachyOS 7.4.0-4 gelang das Update
+von `-34` mit eingestecktem Empfänger ohne Neustart. Im anschließenden
+Test dauerte die Übergabe an `xpad` 1,24 s und der Wechsel zurück zu
+GameSir 1,01 s. Beide Sticks, Trigger, das Steuerkreuz und Tasten lieferten
+unter `xpad` Eingaben. Stick-Klicks wurden nicht erfasst. Zurück bei GameSir
+waren alle 1.300 Abfragen in 65 Sekunden gültig. Für ZZZ, Sunset BLVD und
+Dragon’s Dogma 2 haben wir diesen Wechsel mit `-35` simuliert.
 
 **Sunset BLVD** · Die Sticks blieben während der Messung in derselben
 Position. Der volle Bewegungsbereich, die Ausrichtung der Sensorachsen
@@ -132,7 +142,7 @@ in 1,25 s, während der Empfänger auf den Controller wartete. 1,13 s nach
 dem Erscheinen von `109c` waren Eingaben möglich.
 
 Nach längeren Funkpausen oder erneutem Verbinden können Eingaben ausfallen.
-Alpha28 unterstützt keine Firmware-Updates.
+Alpha31 unterstützt keine Firmware-Updates.
 
 ## Hilfe und Mitarbeit
 

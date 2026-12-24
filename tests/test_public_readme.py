@@ -11,12 +11,19 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "https://github.com/RetroGamerGER/gamesir-native-linux"
-TAG = "v0.1.0-pre-alpha.13"
-APP = "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha28"
+TAG = "v0.1.0-pre-alpha.14"
+APP = "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha31"
 ARTIFACTS = {
-    APP + "-x86_64.AppImage": "33e97f4c7d40b0a87ea80be0277ba7b322efa74a5603e132bb6d2d5e7d95b7f8",
+    APP + "-x86_64.AppImage": "b1a9fedadf164b54153628516c142db3d62b99fe1ea1d5dfa0787059c4844ffe",
+    "gamesir-native-dkms-0.1.0.alpha3-35-x86_64.pkg.tar.gz": "acd1cd405cdc03d4d4800faf73823b48e9d1095275f2640054043459b2368f99",
+    APP + "-Corresponding-Sources.tar.zst": "2cdd274dce0b3e5d48b311e4e140d108330414e7c2b4d322678b398f2dbd89ed",
+}
+TAG_13 = "v0.1.0-pre-alpha.13"
+APP_13 = "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha28"
+ARTIFACTS_13 = {
+    APP_13 + "-x86_64.AppImage": "33e97f4c7d40b0a87ea80be0277ba7b322efa74a5603e132bb6d2d5e7d95b7f8",
     "gamesir-native-dkms-0.1.0.alpha3-32-x86_64.pkg.tar.gz": "8e2515827d57670eeaa2c9d9d3d70e8e5351a9d445f7af8df02366d25796e94b",
-    APP + "-Corresponding-Sources.tar.zst": "59e2fa9a9dadb66e2310aaa485ba3f00523701b900731251f81168cf26ece28f",
+    APP_13 + "-Corresponding-Sources.tar.zst": "59e2fa9a9dadb66e2310aaa485ba3f00523701b900731251f81168cf26ece28f",
 }
 TAG_12 = "v0.1.0-pre-alpha.12"
 APP_12 = "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha27"
@@ -158,7 +165,8 @@ class PublicReadmeTests(unittest.TestCase):
                          'docs/RELEASE_PRE_ALPHA_6.md', 'docs/RELEASE_PRE_ALPHA_7.md',
                          'docs/RELEASE_PRE_ALPHA_8.md', 'docs/RELEASE_PRE_ALPHA_9.md',
                          'docs/RELEASE_PRE_ALPHA_10.md', 'docs/RELEASE_PRE_ALPHA_11.md',
-                         'docs/RELEASE_PRE_ALPHA_12.md', 'docs/RELEASE_PRE_ALPHA_13.md', 'MAINTENANCE.md'):
+                         'docs/RELEASE_PRE_ALPHA_12.md', 'docs/RELEASE_PRE_ALPHA_13.md',
+                         'docs/RELEASE_PRE_ALPHA_14.md', 'docs/DESKTOP_SETUP.md', 'MAINTENANCE.md'):
             source = ROOT / relative
             for target in link_targets(read_document(relative)):
                 parsed = urlsplit(target)
@@ -175,7 +183,7 @@ class PublicReadmeTests(unittest.TestCase):
                             ids.add(re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-"))
                         self.assertIn(unquote(parsed.fragment), ids)
 
-    def test_downloads_point_to_alpha28_and_preserve_earlier_releases(self):
+    def test_downloads_point_to_alpha31_and_preserve_earlier_releases(self):
         releases = REPOSITORY + '/releases/'
         for lang, page in (('en', 'README.md'), ('de', 'README.de.md')):
             text = read_document(page)
@@ -185,7 +193,7 @@ class PublicReadmeTests(unittest.TestCase):
                 self.assertIn(f'docs/images/gamesir-alpha17-{lang}.png', links)
                 self.assertIn('README.md' if lang == 'de' else 'README.de.md', links)
                 rows = [line for line in table.splitlines() if line.startswith('|')]
-                for version, tag in (('alpha27', '12'), ('alpha26', '11'), ('alpha25', '10'),
+                for version, tag in (('alpha28', '13'), ('alpha27', '12'), ('alpha26', '11'), ('alpha25', '10'),
                                      ('alpha23', '9'), ('alpha21', '8'),
                                      ('alpha19', '7'), ('alpha18', '6'), ('-20.1', '5'), ('alpha2', '4')):
                     # Match the entire version so alpha2 cannot match alpha21.
@@ -193,8 +201,8 @@ class PublicReadmeTests(unittest.TestCase):
                     self.assertIn(releases + 'tag/v0.1.0-pre-alpha.' + tag, row)
                 current = rows[2]  # First download below the header and separator
                 self.assertIn('docs/DESKTOP_SETUP.md', current)
-                self.assertIn('alpha28', current)
-                self.assertIn('`-32`', current)
+                self.assertIn('alpha31', current)
+                self.assertIn('`-35`', current)
                 self.assertIn(releases + 'tag/' + TAG, link_targets(current))
                 self.assertIn('`~/Applications/GameSir-Control-Center.AppImage`', table)
                 anchor = ('was-passiert-mit-meinem-menüeintrag' if lang == 'de'
@@ -207,7 +215,7 @@ class PublicReadmeTests(unittest.TestCase):
                 self.assertIn(download + APP + '-x86_64.AppImage', primary)
                 self.assertIn(download + 'SHA256SUMS', primary)
                 self.assertIn(releases + 'tag/' + TAG, primary)
-                guide = REPOSITORY + '/blob/main/docs/RELEASE_PRE_ALPHA_13.md'
+                guide = REPOSITORY + '/blob/main/docs/RELEASE_PRE_ALPHA_14.md'
                 self.assertIn(guide + ('#deutsch' if lang == 'de' else '#english'), primary)
                 self.assertIn(REPOSITORY + '/issues/2', links)
                 self.assertIn('tit4nnub', text)
@@ -238,26 +246,30 @@ class PublicReadmeTests(unittest.TestCase):
                 self.assertIn(issue, dragon)
                 for marker in ('tit4nnub', '`-30`', '`-31`', '`-32`'):
                     self.assertIn(marker, dragon)
-                for comment in ('8008822967', '8013802431'):
+                for comment in ('8008822967', '8013802431', '8032370321'):
                     self.assertIn(REPOSITORY + '/issues/2#issuecomment-' + comment, link_targets(dragon))
-                for seconds in ('1.25', '1.13'):
+                for seconds in ('1.25', '1.13', '1.24', '1.01'):
                     self.assertIn(seconds.replace('.', separator) + ' s', results)
 
     def test_update_controls_and_receiver_status_in_both_languages(self):
         for page, setup, toggle, states in (
                 ('README.md', 'Setup', 'Update automatically at startup',
                  ('Waiting for controller', 'Paused', 'Resume', 'Returning receiver',
-                  'Receiver return failed', 'Receiver status unknown', 'Check status')),
+                  'Receiver return failed', 'Receiver status unknown', 'Check status',
+                  'Xbox driver active', 'Xbox mode confirmed', 'Reconnect GameSir')),
                 ('README.de.md', 'Einrichtung', 'Beim Start automatisch aktualisieren',
                  ('Warte auf Controller', 'Pausiert', 'Fortsetzen', 'Rückgabe läuft',
-                  'Rückgabe fehlgeschlagen', 'Empfängerstatus unklar', 'Status prüfen'))):
+                  'Rückgabe fehlgeschlagen', 'Empfängerstatus unklar', 'Status prüfen',
+                  'Xbox-Treiber aktiv', 'Xbox-Modus bestätigt', 'GameSir wieder verbinden'))):
             with self.subTest(page=page):
                 text = read_document(page)
                 self.assertIn(toggle, ' '.join(section(text, 'Downloads').split()))
                 instructions = section(text, setup)
                 for state in states:
                     self.assertIn('**' + state + '**', instructions)
-                for version in ('`-30`', '`-31`', '`-32`'):
+                for model in ('109c/xpad', '106b/xpad', '100a/xpad'):
+                    self.assertIn(f'`{model}`', instructions)
+                for version in ('`-30`', '`-31`', '`-32`', '`-33`', '`-34`', '`-35`'):
                     self.assertIn(version, instructions)
 
     def test_maintenance_and_contributor_credits(self):
@@ -273,7 +285,7 @@ class PublicReadmeTests(unittest.TestCase):
                     self.assertIn(name, credits)
         health = section(read_document('MAINTENANCE.md'), 'Project health')
         self.assertIn(REPOSITORY + '/releases/tag/' + TAG, link_targets(health))
-        for value in ('alpha28', '0.1.0.alpha3-32', 'Catalog revision 12', '23 January 2027 at 11:21:59 UTC'):
+        for value in ('alpha31', '0.1.0.alpha3-35', 'Catalog revision 13', '23 January 2027 at 14:55:33 UTC'):
             self.assertIn(value, health)
 
     def assert_release_table(self, guide, artifacts):
@@ -325,17 +337,22 @@ class PublicReadmeTests(unittest.TestCase):
         self.assertEqual(ARTIFACTS_12[driver], ARTIFACTS_11[driver])
 
     def test_release_13_guide_matches_tested_artifacts_and_revision(self):
-        self.assert_release_guide(13, TAG, ARTIFACTS, '0e141179b40a73d3648783e5debaab9627097959', 12)
+        self.assert_release_guide(13, TAG_13, ARTIFACTS_13, '0e141179b40a73d3648783e5debaab9627097959', 12)
         self.assertIn('## English', read_document('docs/RELEASE_PRE_ALPHA_13.md'))
         driver = 'gamesir-native-dkms-0.1.0.alpha3-32-x86_64.pkg.tar.gz'
-        self.assertEqual(ARTIFACTS[driver], ARTIFACTS_12[driver])
+        self.assertEqual(ARTIFACTS_13[driver], ARTIFACTS_12[driver])
+
+    def test_release_14_guide_matches_tested_artifacts_and_revision(self):
+        self.assert_release_guide(14, TAG, ARTIFACTS, 'd49aa86f67a2e21f8dac0aa12d1d2d95d0eceb3d', 13)
+        self.assertIn('## English', read_document('docs/RELEASE_PRE_ALPHA_14.md'))
 
     def test_public_entry_guides_do_not_include_private_machine_details(self):
         for relative in ("README.md", "README.de.md", "docs/COMPACT_UPDATES.md",
                          "docs/INSTALLATION.md", "docs/RELEASE_AUDIT.md",
                          "docs/RELEASE_PRE_ALPHA_8.md", "docs/RELEASE_PRE_ALPHA_9.md",
                          "docs/RELEASE_PRE_ALPHA_10.md", "docs/RELEASE_PRE_ALPHA_11.md",
-                         "docs/RELEASE_PRE_ALPHA_12.md", "docs/RELEASE_PRE_ALPHA_13.md", "MAINTENANCE.md"):
+                         "docs/RELEASE_PRE_ALPHA_12.md", "docs/RELEASE_PRE_ALPHA_13.md",
+                         "docs/RELEASE_PRE_ALPHA_14.md", "docs/DESKTOP_SETUP.md", "MAINTENANCE.md"):
             with self.subTest(document=relative):
                 text = read_document(relative)
                 self.assertIsNone(PRIVATE_DETAILS.search(text),

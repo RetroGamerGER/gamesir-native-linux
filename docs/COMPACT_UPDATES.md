@@ -4,14 +4,14 @@
 
 ## Which update do I need?
 
-**Already using alpha25, alpha26 or alpha27?** Open GameSir as usual.
-You can go straight to alpha28. By default the app checks the signed
+**Already using alpha25, alpha26, alpha27 or alpha28?** Open GameSir as usual.
+You can go straight to alpha31. By default the app checks the signed
 GitHub catalog at startup, downloads the new version, verifies it and
 opens it. You can cancel the download. Under **Check for updates** you
 can update manually or turn off **Update automatically at startup**.
 
 **First installation or an AppImage older than alpha25?** Download and verify
-[alpha28 for PRE-ALPHA.13](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md#english)
+[alpha31 for PRE-ALPHA.14](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_14.md#english)
 once. Save the original file in `~/Applications` and point your GameSir
 menu entry at it. Leave your current driver installed. Earlier versions,
 including the alpha24 test build, require this manual step.
@@ -21,8 +21,8 @@ including the alpha24 test build, require this manual step.
 After the verified app starts and confirms the handoff, the existing
 GameSir menu entry opens the current version directly at
 `~/Applications/GameSir-Control-Center.AppImage`. The update folder keeps
-the last working version as a backup. If alpha26 already activated
-alpha27, you keep alpha27. If you skip straight from alpha25 to alpha28, you keep alpha25.
+the last working version as a backup. If you update from alpha28,
+you keep alpha28. If you skip straight from alpha25 to alpha31, you keep alpha25.
 
 This works with an existing `gamesir-control-center.desktop` in
 `~/.local/share/applications` that launches a verified original GameSir
@@ -43,7 +43,7 @@ recorded change. You can open the installed version offline. No background
 service checks for updates while the app is closed. Linux loads the
 installed driver independently of the app.
 
-### Driver included with alpha28
+### Driver included with alpha31
 
 Close games and controller tools. Finish any previously scheduled driver
 update first. Leave the receiver plugged in. Only the driver bundled with
@@ -53,11 +53,16 @@ to reboot if required.
 
 | Your starting point | What to do |
 | --- | --- |
-| Driver `-25` through `-31` | Open alpha28. A verified installation can prompt for `-32` automatically. The connection may drop briefly during the transfer. |
-| A verified development installation of `-23` or `-24` | Alpha28 requests permission to install `-32`. With the receiver attached, the update may finish at the next normal boot. |
-| The public driver `0.1.0.alpha3-20.1` | If alpha28 offers **Repair**, review the changes before accepting. A complete upgrade on hardware remains unverified. |
-| The public alpha2 app | Its package list expired on 21 November 2026. Preserve a working installation. Download alpha28 once to switch update keys. |
-| Driver `-32` | Alpha28 includes the same driver as alpha26 and alpha27. A healthy installation needs no driver update. Use alpha28 to test inputs, repair or uninstall. Alpha25 and earlier treat this driver as newer than their own. |
+| Driver `-25` through `-34` | Open alpha31. A verified installation can prompt for `-35` automatically. The connection may drop briefly during the transfer. |
+| A verified development installation of `-23` or `-24` | Alpha31 requests permission to install `-35`. With the receiver attached, the update may finish at the next normal boot. |
+| The public driver `0.1.0.alpha3-20.1` | If alpha31 offers **Repair**, review the changes before accepting. A complete upgrade on hardware remains unverified. |
+| The public alpha2 app | Its package list expired on 21 November 2026. Preserve a working installation. Download alpha31 once to switch update keys. |
+| Driver `-35` | A healthy installation needs no driver update. Use alpha31 to test inputs, repair or uninstall. |
+
+If the app shows a direct handoff to `109c/xpad` or `106b/xpad`, choose
+**Resume** before a driver update or repair. To uninstall on those models
+wait for **Xbox mode confirmed** (`100a/xpad`) or unplug only that receiver
+and wait for **Receiver removed**.
 
 The upgrade also replaces an older supported calibration helper and updates
 an eligible Steam integration if installed. Sign out and back in to use
@@ -65,22 +70,22 @@ the updated Steam mapping. [Receiver handover and recovery](DESKTOP_SETUP.md)
 
 Alpha2 cannot learn a new trusted key from an online message. Never
 change the clock, bypass the signature check or install a key from an issue
-comment. Follow the [download verification instructions](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md#english)
-before starting alpha28.
+comment. Follow the [download verification instructions](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_14.md#english)
+before starting alpha31.
 
 ## Deutsch
 
 [Zurück zur deutschen Übersicht](../README.de.md)
 
-**Du nutzt alpha25, alpha26 oder alpha27?** Öffne GameSir wie gewohnt.
-Du kannst direkt zu alpha28 wechseln. Standardmäßig prüft die App beim
+**Du nutzt alpha25, alpha26, alpha27 oder alpha28?** Öffne GameSir wie gewohnt.
+Du kannst direkt zu alpha31 wechseln. Standardmäßig prüft die App beim
 Start den signierten GitHub-Katalog, lädt die neue Version herunter,
 prüft sie und öffnet sie. Du kannst den Download abbrechen. Unter
 **Updates prüfen** kannst du das Update auch manuell starten oder
 **Beim Start automatisch aktualisieren** abschalten.
 
 **Du installierst zum ersten Mal oder nutzt eine ältere AppImage als alpha25?**
-Lade [alpha28 für PRE-ALPHA.13](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md#deutsch)
+Lade [alpha31 für PRE-ALPHA.14](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_14.md#deutsch)
 einmal selbst herunter und prüfe die Datei. Lege sie in `~/Applications`
 ab und passe deinen GameSir-Menüeintrag an. Lass den bisherigen Treiber
 installiert. Ältere Versionen einschließlich der Testversion alpha24
@@ -91,9 +96,9 @@ brauchen diesen manuellen Schritt.
 Sobald die geprüfte App erfolgreich startet und die Übergabe bestätigt
 ist, öffnet das Anwendungsmenü die aktuelle Version direkt über
 `~/Applications/GameSir-Control-Center.AppImage`. Im Update-Ordner bleibt
-eine funktionierende Vorgängerversion. Hat alpha26 bereits alpha27
-aktiviert, behältst du alpha27. Beim direkten Wechsel von alpha25 auf
-alpha28 bleibt alpha25 erhalten.
+eine funktionierende Vorgängerversion. Bei einem Update von alpha28
+behältst du alpha28. Beim direkten Wechsel von alpha25 auf
+alpha31 bleibt alpha25 erhalten.
 
 Die App erkennt den vorhandenen Menüeintrag `gamesir-control-center.desktop`
 in `~/.local/share/applications`, wenn er eine überprüfbare Originaldatei
@@ -115,7 +120,7 @@ eine vorgemerkte Umstellung dann zu Ende führen. Du kannst die installierte
 Version auch offline öffnen. Bei geschlossener App läuft keine Suche im
 Hintergrund. Linux lädt den installierten Treiber selbstständig.
 
-### Treiber in alpha28
+### Treiber in alpha31
 
 Schließe Spiele und Controller-Programme. Beende ein bereits vorbereitetes
 Update vor dem nächsten Wechsel. Lass den Empfänger eingesteckt. Die App
@@ -123,21 +128,24 @@ installiert ausschließlich den mitgelieferten Treiber. Prüfe die
 Systemabfrage vor der Bestätigung. Eine gespeicherte Pause bleibt
 erhalten. Einen eventuell nötigen Neustart führst du selbst durch.
 
-- **Treiber `-25` bis `-31`** · Bei einer geprüften Installation kann
-  alpha28 automatisch die Systemfreigabe für `-32` anfordern. Bei der
+- **Treiber `-25` bis `-34`** · Bei einer geprüften Installation kann
+  alpha31 automatisch die Systemfreigabe für `-35` anfordern. Bei der
   Übergabe kann die Verbindung kurz aussetzen.
 - **Lokale `-23` und `-24`** · Nach erfolgreicher Prüfung erscheint die
-  Systemabfrage für `-32` automatisch. Bei **Update vorbereitet** wird
+  Systemabfrage für `-35` automatisch. Bei **Update vorbereitet** wird
   der Wechsel beim nächsten normalen Systemstart abgeschlossen.
 - **Öffentliche `-20.1`** · Wird **Reparieren** angeboten, prüfe die Änderungen
   vor der Bestätigung. Der vollständige Wechsel am Gerät steht noch aus.
 - **Öffentliche alpha2** · Die Paketliste ist seit dem 21. November 2026
-  abgelaufen. Eine funktionierende Installation kann bleiben. Lade alpha28
+  abgelaufen. Eine funktionierende Installation kann bleiben. Lade alpha31
   direkt herunter. Die alte App kennt den neuen Schlüssel nicht.
-- **Treiber `-32`** · Alpha28 enthält denselben Treiber wie alpha26 und alpha27.
-  Eine intakte Installation benötigt kein Treiberupdate. Verwende alpha28
-  zum Testen, Reparieren und Deinstallieren. Für alpha25 und ältere
-  AppImages ist der Treiber zu neu.
+- **Treiber `-35`** · Eine intakte Installation benötigt kein Treiberupdate.
+  Verwende alpha31 zum Testen, Reparieren und Deinstallieren.
+
+Bei direkter Übergabe an `109c/xpad` oder `106b/xpad` wähle vor einem
+Treiberupdate oder einer Reparatur **Fortsetzen**. Für die Deinstallation
+warte bei diesen Modellen auf **Xbox-Modus bestätigt** (`100a/xpad`) oder
+ziehe nur diesen Empfänger ab und warte auf **Empfänger entfernt**.
 
 Die App ersetzt eine unterstützte ältere Kalibrierungshilfe und aktualisiert
 eine vorhandene passende Steam-Integration. Melde dich für die neue
@@ -153,14 +161,14 @@ The compact policy in `packaging/control-center/compact-signing-policy.json`
 pins a single Ed25519 public key. Its SHA-256 identifier is
 `8e636f45c6384da13039ff5a0df8fc2576a5935974331a122ae731995b067b80`.
 The minimum revision remains **5** in alpha18, alpha19, alpha21, alpha23,
-alpha25, alpha26, alpha27 and alpha28. [Revision 12](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/updates/compact.json)
-pairs `v0.1.0-pre-alpha.13` with Control Center `0.1.0.alpha28` and driver
-`0.1.0.alpha3-32`. It expires on **23 January 2027 at 11:21:59 UTC**.
+alpha25, alpha26, alpha27, alpha28 and alpha31. [Revision 13](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/updates/compact.json)
+pairs `v0.1.0-pre-alpha.14` with Control Center `0.1.0.alpha31` and driver
+`0.1.0.alpha3-35`. It expires on **23 January 2027 at 14:55:33 UTC**.
 A cached revision may remain valid as history after expiry. It cannot
 authorize a new activation.
 
 Alpha18, alpha19, alpha21 and alpha23 can report the update. Alpha25,
-alpha26 and alpha27 can also download and launch alpha28. Alpha28
+alpha26, alpha27 and alpha28 can also download and launch alpha31. Alpha31
 recognizes this release as current.
 
 The legacy `release-signing-policy.json` and `updates/pre-alpha.json` in the
@@ -198,14 +206,14 @@ They cannot authorize a launch, installation or downgrade. Cleanup checks
 the signature, release order, file identity, permissions and contents
 inside the locked private directory. The receipt from the preceding installation
 identifies the last working version.
-When alpha25, alpha26 or alpha27 starts alpha28, the new app reads that
+When alpha25, alpha26 or alpha27 starts alpha31, the new app reads that
 receipt before signalling readiness and checks the new one under the lock
 after ACK.
 An offline reopen or a fallback after a failed handoff does not rotate
 the pair. Cleanup errors do not reverse activation. The handoff confirms
 the app and embedded payload before the separate driver authorization.
 
-Alpha28 only migrates an existing user entry at
+From alpha28 the app only migrates an existing user entry at
 `~/.local/share/applications/gamesir-control-center.desktop`. It accepts a
 direct command or the two fixed project launch forms. The desktop ID,
 icon and unrelated fields survive the first path change. A stable path
@@ -265,7 +273,12 @@ covers PRE-ALPHA.12, alpha27 and driver `-32`. It expires on
 23 January 2027 at 09:57:14 UTC. Alpha27 introduced verified cleanup
 inside the private download folder and kept the original starter.
 
-For a renewal after revision 12 use revision 13 or later. An explicit
+[Revision 12](https://github.com/RetroGamerGER/gamesir-native-linux/blob/003e3dd384a9c4fb3572512abd5a37e559f9566f/updates/compact.json)
+covers PRE-ALPHA.13, alpha28 and driver `-32`. It expires on
+23 January 2027 at 11:21:59 UTC. Alpha28 introduced migration of
+supported GameSir menu shortcuts after a verified update.
+
+For a renewal after revision 13 use revision 14 or later. An explicit
 request from the project owner to publish a specific release authorizes
 exactly one local signature for that release's reviewed compact catalog.
 No separate signature prompt is needed for that operation. A build or

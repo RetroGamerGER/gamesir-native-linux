@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-24",
+  "published_at": "2026-12-24T15:03:14Z",
+  "title": "GameSir Native Linux PRE-ALPHA.14 \u00b7 Direct xpad Handoff (Driver -35)",
+  "release_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.14",
+  "release_id": 496254553,
+  "tag": "v0.1.0-pre-alpha.14",
+  "source_commit": "d49aa86f67a2e21f8dac0aa12d1d2d95d0eceb3d",
+  "prerelease": true,
+  "assets": [
+    {
+      "id": 935114528,
+      "name": "BUILD_INPUTS.json",
+      "size": 269220,
+      "digest": "sha256:f514141cb373c10f8b04d98768b2aa03a909f398cadc5141f6c25b754d40c9a2",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.14/BUILD_INPUTS.json"
+    },
+    {
+      "id": 935114531,
+      "name": "DISTRIBUTION_LOCK.json",
+      "size": 752682,
+      "digest": "sha256:1b8755ea0e6c186c4874eeca6855d8d90057be6803d0b6d7b6568c98e3a25f80",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.14/DISTRIBUTION_LOCK.json"
+    },
+    {
+      "id": 935114529,
+      "name": "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha31-Corresponding-Sources.tar.zst",
+      "size": 1150034597,
+      "digest": "sha256:2cdd274dce0b3e5d48b311e4e140d108330414e7c2b4d322678b398f2dbd89ed",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.14/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha31-Corresponding-Sources.tar.zst"
+    },
+    {
+      "id": 935114536,
+      "name": "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha31-x86_64.AppImage",
+      "size": 73021944,
+      "digest": "sha256:b1a9fedadf164b54153628516c142db3d62b99fe1ea1d5dfa0787059c4844ffe",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.14/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha31-x86_64.AppImage"
+    },
+    {
+      "id": 935114525,
+      "name": "RELEASE_NOTES.md",
+      "size": 4227,
+      "digest": "sha256:85f515b1e09f63470fb5caa04ab1ff310f50d12da3b78335eaa01fa3c4da4f08",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.14/RELEASE_NOTES.md"
+    },
+    {
+      "id": 935114609,
+      "name": "SHA256SUMS",
+      "size": 648,
+      "digest": "sha256:dded38f177b60b7ef36573573c836b39840e9bd82f54f2fab2d37590c44e9f6f",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.14/SHA256SUMS"
+    },
+    {
+      "id": 935114616,
+      "name": "gamesir-native-dkms-0.1.0.alpha3-35-x86_64.pkg.tar.gz",
+      "size": 2076870,
+      "digest": "sha256:acd1cd405cdc03d4d4800faf73823b48e9d1095275f2640054043459b2368f99",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.14/gamesir-native-dkms-0.1.0.alpha3-35-x86_64.pkg.tar.gz"
+    }
+  ],
+  "verification": {
+    "public_downloads": 7,
+    "appimage_self_tests": 6,
+    "earlier_release_assets_unchanged": true,
+    "compact_catalog_revision": 13,
+    "compact_catalog_sha256": "ac6512b2f104660b823625cc5f68667e6be5fa316142e09229b105720f582e42",
+    "legacy_catalog_sha256": "2a9b8eee1ca9888eca239d2577cbc3b18d7f714f0973081969c37d91e37a9eaa"
+  }
+}

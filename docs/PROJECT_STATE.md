@@ -1,3 +1,17 @@
+# PRE-ALPHA.14 · Direct xpad handoff · Driver -35
+
+[Control Center alpha31](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_14.md)
+can pause a native session and confirm xpad on the same USB interface.
+A red G7 Pro (`109c`) completed one switch in each direction without a
+replug or reboot. [Read the hardware results and limits](RELEASE_AUDIT.md).
+The [Dragon’s Dogma 2 comparison](106B_RETURN_COMPARISON.md) remains open
+for hardware testing. A direct pause under `109c` or `106b` leaves the
+stricter removal checks in place. Resume before updating or repairing.
+
+The app snapshot is `d49aa86`, driver inputs are `738272e` and the
+[compact catalog](COMPACT_UPDATES.md) uses revision 13. Alpha25 through
+alpha28 can update directly. Earlier launchers require a manual download.
+
 # PRE-ALPHA.13 · Automatic menu updates · Driver -32
 
 [Control Center alpha28](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md)
