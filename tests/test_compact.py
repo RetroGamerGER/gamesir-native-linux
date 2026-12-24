@@ -85,7 +85,7 @@ class Compact(unittest.TestCase):
                                               error='', gyro=[1, 0, -.5], buttons=['L4'], lt=.5)
         self.vibrate = Mock(return_value='ok')
         self.calibrate = Mock()
-        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha27'},
+        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha28'},
                                           'driver': {'version': TARGET}}, b'fixture'))
 
     def open(self, initial=None, auto=True, *, updater=None, forwarded=False):
@@ -165,7 +165,7 @@ class Compact(unittest.TestCase):
     def test_manual_check_hands_off_verified_bytes_and_closes_dialog_once(self):
         updater = Mock()
         updater.run.side_effect = ['local', 'cancelled']
-        self.update.return_value = ({'app': {'version': '0.1.0.alpha28'},
+        self.update.return_value = ({'app': {'version': '0.1.0.alpha29'},
                                      'driver': {'version': '0.1.0.alpha3-33'}}, b'future')
         self.open(updater=updater)
         self.model.setAutomaticUpdates(False)
@@ -608,7 +608,7 @@ class Compact(unittest.TestCase):
         def slow(cancelled, *, previous):
             started.set()
             unblock.wait(3)
-            return {'app': {'version': '0.1.0.alpha28'}, 'driver': {'version': TARGET}}, b'late'
+            return {'app': {'version': '0.1.0.alpha29'}, 'driver': {'version': TARGET}}, b'late'
         self.update.side_effect = slow
         self.open()
         self.addCleanup(unblock.set)
@@ -626,13 +626,13 @@ class Compact(unittest.TestCase):
 
     def test_signed_app_update_with_unchanged_driver_and_failed_recheck(self):
         self.open()
-        self.update.return_value = ({'app': {'version': '0.1.0.alpha28'},
+        self.update.return_value = ({'app': {'version': '0.1.0.alpha29'},
                                      'driver': {'version': TARGET}}, b'fixture')
         self.panel.action('updates')
         self.wait(lambda: not self.panel.task)
         self.assertEqual(self.panel.view['updateStatus'], 'published')
-        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha28')
-        self.assertIn('0.1.0.alpha28', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
+        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha29')
+        self.assertIn('0.1.0.alpha29', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
         self.window.findChild(QObject, 'compactDialog').close()
         self.wait(lambda: not self.panel.reserved())
         self.update.side_effect = ValueError('untrusted')

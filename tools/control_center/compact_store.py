@@ -40,7 +40,7 @@ def local_io():
         raise BackendError('update_store_unavailable') from None
 
 
-def private_directory(path, *, create=False):
+def owned_directory(path, *, create=False, desktop=False):
     """Descend through trusted ancestors without following a symlink."""
     uid = os.geteuid()
     require(uid != 0 and uid == os.getuid() and path.anchor == '/'
@@ -66,11 +66,17 @@ def private_directory(path, *, create=False):
             os.close(fd)
             fd = child
         info = os.fstat(fd)
-        require(info.st_uid == uid and stat.S_IMODE(info.st_mode) == 0o700)
+        require(info.st_uid == uid)
+        mode = stat.S_IMODE(info.st_mode)
+        require(mode in (0o700, 0o750, 0o755) if desktop else mode == 0o700)
         return fd
     except BaseException:
         os.close(fd)
         raise
+
+
+def private_directory(path, *, create=False):
+    return owned_directory(path, create=create)
 
 
 def image_identity(record):
@@ -266,6 +272,40 @@ class UpdateStore:
         name = RECEIPT + digest + '.json'
         if self._stat(name, 0o600) is None:
             self._save(name, raw)
+
+    def pending_menu(self, record, previous=None):
+        """A previous signed receipt for this one post-ACK maintenance retry."""
+        name = 'menu-' + image_identity(record)[2] + '.json'
+        if previous is not None:
+            self._save(name, previous)
+        return self._catalog(name)
+
+    def finish_menu(self, record, previous):
+        name = 'menu-' + image_identity(record)[2] + '.json'
+        before = self._stat(name, 0o600)
+        require(before and self.pending_menu(record) == previous)
+        current = self._stat(name, 0o600)
+        require(current and os.path.samestat(before, current) and before.st_ctime_ns == current.st_ctime_ns)
+        os.unlink(name, dir_fd=self._fd)
+        os.fsync(self._fd)
+
+    def read_image(self, record):
+        name, _, _ = image_identity(record)
+        return self._read(name, 0o700)
+
+    def retire_duplicate(self, record, raw, check_destination):
+        """Only after the menu names an independently verified, durable copy."""
+        name, size, digest = image_identity(record)
+        with self._read(name, 0o700) as stream:
+            require(stream is not None and verify(stream, size, digest, lambda: False))
+            original = os.fstat(stream.fileno())
+        check_destination()
+        require(self.download_receipt(digest) == raw and self.installed() == raw)
+        current = self._stat(name, 0o700)
+        require(current and os.path.samestat(original, current)
+                and original.st_ctime_ns == current.st_ctime_ns)
+        os.unlink(name, dir_fd=self._fd)
+        os.fsync(self._fd)
 
     def downloads(self):
         require(self._fd is not None)

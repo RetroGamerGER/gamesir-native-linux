@@ -250,13 +250,25 @@ def stage_desktop(driver, app):
     if pins != HELPER_FILES:
         raise ValueError('Calibration companion does not match the reviewed files')
     (app / 'tmr-helper.json').write_bytes(encode({'schema': 1, 'files': pins}))
-    # Only the public key belongs in this image. The signed catalog is external.
+    # Historical public receipts identify original menu launchers only. The
+    # update channel always uses the independently fetched, current catalog.
     from compact_catalog import APP_VERSION, POLICY_NAME, policy as parse_compact_policy
     if version() != APP_VERSION:
         raise ValueError('Unexpected compact app version')
     policy_data = (ASSETS / POLICY_NAME).read_bytes()
     policy = parse_compact_policy(policy_data)
     (app / POLICY_NAME).write_bytes(policy_data)
+    from app_packages import bounded_file
+    from compact_catalog import validate as validate_compact, verified_envelope
+    receipts = app / 'launcher-receipts'
+    receipts.mkdir()
+    for revision in (9, 10, 11):
+        name = f'compact-rev{revision}.json'
+        data = bounded_file(ROOT / 'tests/fixtures' / name, 16384)
+        record = validate_compact(verified_envelope(data, policy), now=0, historical=True)
+        if record['revision'] != revision:
+            raise ValueError('Unexpected launcher receipt')
+        (receipts / name).write_bytes(data)
     copy(ROOT / 'tools/haptics/gamesir_haptics.py', app / 'app/gamesir_haptics.py')
     members = ('artifacts.py', 'backend.py', 'package_host.py', 'package_alpm.py',
                'desktop_plan.py', 'desktop_worker.py', 'desktop_runtime.py', 'desktop_packages.py',

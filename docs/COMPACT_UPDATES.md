@@ -28,6 +28,21 @@ Failed or cancelled updates do not retire a working copy. A verified
 candidate that failed to start can be reused or removed after a later
 successful upgrade. Files without verifiable download records are left alone.
 
+### Local alpha28 preview
+
+After a verified update starts and the handoff succeeds, the application
+menu opens the current version directly at
+`~/Applications/GameSir-Control-Center.AppImage`. The update folder keeps
+one working predecessor. For example, when alpha26 has already started
+alpha27 successfully, moving to alpha28 keeps alpha27. A direct update
+from alpha26 keeps alpha26 instead.
+
+This works for the existing GameSir menu entry and a verified original
+AppImage in `~/Applications`. Portable setups, custom commands, unknown
+files and links are left alone. An interrupted migration can temporarily
+leave extra files. Reopen GameSir after freeing space or restoring access
+so it can retry a recorded migration. Driver `-32` stays the same.
+
 ### Driver included with alpha27
 
 Close games and controller tools. Finish any previously scheduled driver
@@ -84,6 +99,23 @@ funktionierende Version entfernt. Ein vollständig geladener, aber nicht
 gestarteter Download kann beim nächsten Versuch wiederverwendet oder
 nach einem späteren erfolgreichen Update entfernt werden. Dateien ohne
 prüfbaren Downloadbeleg bleiben erhalten.
+
+### Lokale Vorschau auf alpha28
+
+Sobald die geprüfte neue Version erfolgreich gestartet und die Übergabe
+bestätigt ist, öffnet das Anwendungsmenü die aktuelle App direkt über
+`~/Applications/GameSir-Control-Center.AppImage`. Im Update-Ordner bleibt
+eine funktionierende Vorgängerversion. Hat der Starter alpha26 schon
+alpha27 erfolgreich aktiviert, bleibt beim Wechsel auf alpha28 die
+alpha27 erhalten. Beim direkten Wechsel von alpha26 bleibt die alpha26.
+
+Das gilt für den vorhandenen GameSir-Menüeintrag mit einer überprüfbaren
+Originaldatei in `~/Applications`. Portable Installationen, eigene
+Startbefehle, unbekannte Dateien und Verknüpfungen bleiben unangetastet.
+Nach einer Unterbrechung können vorübergehend mehr Dateien vorhanden
+sein. Sobald wieder Platz oder Schreibzugriff verfügbar ist, öffne
+GameSir erneut. Die App kann eine vorgemerkte Umstellung dann zu Ende
+führen. Der Treiber bleibt bei `-32`.
 
 ### Treiber in alpha27
 
@@ -155,7 +187,7 @@ size and SHA-256 while streaming and checks the private file again.
 
 The per-user store is `~/.local/share/GameSirNativeLinux/ControlCenter/updates`.
 It holds content-addressed AppImages, signed history and a distinct receipt
-for the last activated version. The original starter and menu entry remain
+for the last activated version. Through alpha27 the original starter and menu entry remain
 unchanged. A fresh signed catalog is required for a new activation. For
 offline reuse the installed receipt is verified as history and the bytes
 are checked again. Catalog expiry does not uninstall a working version.
@@ -173,6 +205,21 @@ signalling readiness and checks the new one under the lock after ACK.
 An offline reopen or a fallback after a failed handoff does not rotate
 the pair. Cleanup errors do not reverse activation. The handoff confirms
 the app and embedded payload before the separate driver authorization.
+
+The alpha28 preview only migrates an existing user entry at
+`~/.local/share/applications/gamesir-control-center.desktop`. It accepts a
+direct command or the two fixed project launch forms. The desktop ID,
+icon and unrelated fields survive the first path change. A stable path
+then needs only a verified file replacement. Preserve the signed launcher
+catalogs from revision 9 onward when packaging later versions. Archived
+receipts identify original files and cannot authorize new downloads.
+The child handles older starters after acknowledgement. An alpha28 parent
+can perform the change itself when it has a previous installed receipt.
+A private, per-image marker allows retries after a partial switch.
+Verify the predecessor before publishing, sync the new file and menu,
+and recheck identities before retiring the original and the extra copy.
+The remaining predecessor is a recovery copy. Its presence does not
+authorize a downgrade.
 
 The new process must load the GUI and verify its embedded payload. It reports
 its release identity and driver digest before the previous process confirms

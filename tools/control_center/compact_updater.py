@@ -11,13 +11,15 @@ import time
 
 from artifacts import BackendError
 import compact_catalog as feed
+import compact_launcher as launcher
 from compact_store import UpdateStore, checkpoint
 from desktop_plan import REVIEW
 from desktop_steam import _environment
 from release_download import ReleaseDownloader
 
 HANDOFF = 'GAMESIR_CONTROL_CENTER_HANDOFF'
-PARENT_CLEANUP = 'GAMESIR_CONTROL_CENTER_PARENT_CLEANUP'
+# Alpha27's parent only prunes cached downloads. It cannot update a menu.
+PARENT_CLEANUP = 'GAMESIR_CONTROL_CENTER_PARENT_MENU'
 READY = b'GameSir-ready-v1 '
 ACK = b'continue\n'
 
@@ -38,13 +40,17 @@ def accept_handoff():
         return False
 
 
-def launch(path, record, commit, cancelled):
+def launch(path, record, commit, cancelled, *, parent_cleanup=True):
     """The child waits for ACK before the ordinary, locally guarded setup can run."""
     driver = record['driver']
     expected = identity(record['app']['version'], record['tag'], driver['version'],
                         driver['size'], driver['sha256'])
     env = _environment()
-    env.update({HANDOFF: '1', PARENT_CLEANUP: '1', 'APPIMAGE_EXTRACT_AND_RUN': '1'})
+    for key in ('TARGET_APPIMAGE', 'GAMESIR_CONTROL_CENTER_PARENT_CLEANUP', PARENT_CLEANUP):
+        env.pop(key, None)
+    if parent_cleanup:
+        env[PARENT_CLEANUP] = '1'
+    env.update({HANDOFF: '1', 'APPIMAGE_EXTRACT_AND_RUN': '1'})
     # All arguments and environment come from the local application. The
     # signed path is under our own private directory. No shell, sudo or pkexec.
     checkpoint(cancelled)
@@ -101,8 +107,7 @@ class AppUpdater:
     """One startup check, or a handoff after an explicit signed metadata check."""
     def __init__(self, base, directory=None, *, transport=ReleaseDownloader, start=launch, clock=time.time):
         self.base = Path(base)
-        self.store = UpdateStore(directory if directory is not None else
-                                 Path.home() / '.local/share/GameSirNativeLinux/ControlCenter/updates')
+        self.store = UpdateStore(directory if directory is not None else launcher.default_store())
         self.transport, self.start, self.clock = transport, start, clock
 
     def _read(self, raw, *, previous=None, historical=False):
@@ -112,6 +117,7 @@ class AppUpdater:
 
     def accept(self):
         """Older starters wait for READY with the previous receipt still in place."""
+        os.environ.pop('GAMESIR_CONTROL_CENTER_PARENT_CLEANUP', None)
         legacy = os.environ.pop(PARENT_CLEANUP, None) != '1'
         if legacy:
             try:
@@ -125,24 +131,28 @@ class AppUpdater:
             # GUI responsive and use a separate descriptor from manual checks.
             with suppress(RuntimeError, OSError):
                 worker = AppUpdater(self.base, self.store.directory)
-                threading.Thread(target=worker._legacy_cleanup, args=(previous,), daemon=True).start()
+                threading.Thread(target=worker._legacy_cleanup, args=(previous,), daemon=False).start()
         return True
 
     def _legacy_cleanup(self, previous):
-        for _ in range(20):
+        # Alpha27 may still be hashing both downloads while holding its lock.
+        for _ in range(200):
             try:
                 with self.store.locked():
                     raw = self.store.installed()
-                    if raw is None or raw == previous:
+                    if raw is None:
                         return
                     current = self._read(raw, historical=True)
                     if (current['app']['version'] != feed.APP_VERSION or current['tag'] != feed.TAG
                             or current['driver']['version'] != REVIEW.version):
                         return
                     path = self.store.directory / (current['app']['sha256'] + '.AppImage')
-                    if os.environ.get('APPIMAGE') and Path(os.environ['APPIMAGE']) != path:
+                    if Path(os.environ.get('APPIMAGE', '')) != path:
                         return
-                    self._cleanup(current, raw, previous)
+                    if raw == previous:
+                        self._retry_menu(current, raw)
+                    else:
+                        self._cleanup(current, raw, previous)
                     return
             except BackendError as error:
                 if error.code != 'update_store_busy':
@@ -150,6 +160,15 @@ class AppUpdater:
                 time.sleep(.025)
             except (OSError, ValueError, subprocess.SubprocessError):
                 return
+
+    def _retry_menu(self, current, raw):
+        """Retry only an acknowledged, unfinished promotion of this exact image."""
+        if self.store.directory != launcher.default_store():
+            return
+        with suppress(OSError, ValueError, subprocess.SubprocessError):
+            marker = self.store.pending_menu(current)
+            if marker is not None:
+                self._cleanup(current, raw, launcher.pending_previous(marker))
 
     def _cleanup(self, current, raw, previous):
         """Run under the store lock, strictly after a successful new launch.
@@ -160,18 +179,27 @@ class AppUpdater:
         if previous == raw or self.store.installed() != raw:
             return
         keep = {current['app']['sha256']}
-        old = None
-        if previous is not None:
-            old = self._read(previous, historical=True)
-            if old['app']['sha256'] in keep or self.store.find(old) is None:
+        old = self._read(previous, historical=True) if previous is not None else None
+        if (old and old['app']['sha256'] in keep) or self._read(
+                raw, previous=old, historical=True) != current or self.store.find(current) is None:
+            return
+        self.store.track(current, raw)
+        try:
+            fallback = launcher.promote(self, current, raw, previous)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            # Portable or custom starters keep the normal download policy.
+            # A pending migration must preserve its verified rollback file.
+            if self.store.pending_menu(current) is not None:
+                return
+            fallback = None
+        if fallback is not None:
+            old = self._read(fallback, historical=True)
+            previous = fallback
+        if old is not None:
+            if self.store.find(old) is None:
                 return
             keep.add(old['app']['sha256'])
-        if (self._read(raw, previous=old, historical=True) != current
-                or self.store.find(current) is None):
-            return
-        if previous is not None:
             self.store.track(old, previous)
-        self.store.track(current, raw)
         for digest in self.store.downloads():
             if digest in keep or Path(os.environ.get('APPIMAGE', '')).name == digest + '.AppImage':
                 continue
@@ -252,6 +280,12 @@ class AppUpdater:
     def _run(self, previous, automatic, manual, cancelled, progress):
         checkpoint(cancelled)
         active = self._active()
+        if active is None and self.store.directory == launcher.default_store():
+            raw = self.store.installed()
+            if raw is not None:
+                current = self._read(raw, historical=True)
+                if current['app']['version'] == feed.APP_VERSION and current['tag'] == feed.TAG:
+                    self._retry_menu(current, raw)
         candidate = None
         if manual is not None:
             record = self._read(manual, previous=self._history(previous))
@@ -326,12 +360,17 @@ class AppUpdater:
                 if previous != raw:
                     self.store.activate(raw)
         try:
-            self.start(path, record, commit, cancelled)
+            # A fresh starter cannot contain its own signed release receipt.
+            # The incoming app has it in its archived launcher receipts.
+            if self.start is launch and (previous is None or previous == raw or not installing):
+                launch(path, record, commit, cancelled, parent_cleanup=False)
+            else:
+                self.start(path, record, commit, cancelled)
         except (OSError, ValueError, subprocess.SubprocessError):
             if installing and previous != raw and self.store.installed() == raw:
                 self.store.undo_activation(raw, previous)
             raise
-        if installing and previous != raw:
+        if installing and previous != raw and (previous is not None or self.start is not launch):
             # Never translate a maintenance problem into a failed handoff.
             with suppress(OSError, ValueError, subprocess.SubprocessError):
                 self._cleanup(record, raw, previous)

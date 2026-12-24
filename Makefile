@@ -33,6 +33,7 @@ test-control-center:
 	$(PYTHON) -B tests/test_compact_catalog.py
 	$(PYTHON) -B tests/test_compact_store.py
 	$(PYTHON) -B tests/test_compact_updater.py
+	$(PYTHON) -B tests/test_compact_launcher.py
 	$(PYTHON) -B tests/test_control_center_signed_updates.py
 	$(PYTHON) -B tests/test_release_key_backup.py
 	$(PYTHON) -B tests/test_control_center_helper_migration.py
