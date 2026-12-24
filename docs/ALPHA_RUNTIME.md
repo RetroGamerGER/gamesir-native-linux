@@ -15,7 +15,15 @@ Der Empfänger meldete sich mit `bcdDevice=0153`, Schnittstellenklasse
 separat. Das Startprotokoll für `0924`, die Sensorwerte, die tatsächliche
 Zuordnung der Zusatztasten und Motoren und die Kalibrierung benötigen
 noch Bestätigung an der Hardware. Die erste Messung verwendete `xpad`
-und den HID-Treiber aus Revision -31.
+für die Xbox-Eingaben. Auf dem System war GameSir Revision -31 installiert.
+
+Bei einem bestätigten Dienstneustart kann der Dienst eine gesunde
+Einzelsitzung für `0924` oder `105e` nach erfolgreichem END und kontrollierter
+Rückgabe an `xpad` erneut starten. Dafür muss die erste Beobachtung der
+unveränderten USB-Instanz binnen 30 Sekunden im selben Systemstart erfolgen.
+Die Ausnahme gilt einmalig. Die Begrenzung der Startversuche bleibt bestehen.
+Pausieren, ein reiner Stopp und eine unsichere Rückgabe erlauben diese
+Ausnahme nicht.
 
 ## Lokale Revision -31 · Rückgabe und Status
 

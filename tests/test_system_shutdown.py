@@ -267,24 +267,122 @@ class Shutdown(unittest.TestCase):
         self.h.complete('shutdown-end', output=self.receipt() if receipt is None else receipt)
         self.assertIsNone(self.result(.1))
 
-    def test_sunset_stop_always_restores_xpad_on_exact_instance(self):
-        for action, standby in product(('poweroff.target', 'reboot.target', 'stop', 'restart'), (True, False)):
-            with self.subTest(action=action, standby=standby):
-                self.query.side_effect = lambda *, service_only=False: (
-                    action if service_only == (not action.endswith('.target')) else None)
-                self.boot(standby=standby, pid='0924')
-                original = self.entry.device
-                self.stop()
-                self.assertEqual(self.h.calls, [('end', '2-1')])
-                self.h.complete('end')
-                # Finish END, restore the binding, then observe xpad in a fresh scan.
-                for _ in range(3):
-                    self.assertIsNone(self.result(.1))
+    def direct_return(self, pid='0924', standby=False, action='restart'):
+        self.query.side_effect = lambda *, service_only=False: (
+            action if service_only == (not action.endswith('.target')) else None)
+        self.boot(standby=standby, pid=pid)
+        self.m.attempted.add('other-instance')
+        original = self.entry.device
+        self.stop()
+        self.assertEqual(self.h.calls, [('end', '2-1')])
+        self.h.complete('end')
+        # Finish END, restore the binding, then observe xpad in a fresh scan.
+        for _ in range(3):
+            self.assertIsNone(self.result(.1))
+        self.assertNotIn('restart_xpad', self.h.saved)
+        self.assertEqual(self.h.devices['2-1'], replace(original, driver='xpad'))
+
+    def test_same_pid_only_verified_service_restart_can_reclaim_exact_xpad(self):
+        for pid, action, standby in product(('0924', '105e'),
+                ('poweroff.target', 'reboot.target', 'stop', 'restart'), (True, False)):
+            with self.subTest(pid=pid, action=action, standby=standby):
+                self.direct_return(pid, standby, action)
                 self.assertEqual(self.result(1.1), 0)
                 self.assertTrue(self.m.returned())
                 self.assertFalse(self.h.saved['leases'])
                 self.assertEqual(self.h.calls, [('end', '2-1'), ('restore', '2-1')])
-                self.assertEqual(self.h.devices['2-1'], replace(original, driver='xpad'))
+                self.assertEqual(set(self.h.saved['attempted']), {self.entry.device.token, 'other-instance'})
+                self.assertEqual(self.h.saved['budgets'], {'2-1': [0]})
+                self.assertEqual('restart_xpad' in self.h.saved, action == 'restart')
+                manager = s.Manager(self.h, lambda: self.h.now)
+                manager.tick()
+                self.assertNotIn('restart_xpad', self.h.saved)
+                if action != 'restart':
+                    self.assertEqual(len(self.h.calls), 2)
+                    continue
+                self.assertEqual(self.h.calls[-2:], [('claim', '2-1'), ('bootstrap', '2-1')])
+                self.assertEqual(self.h.saved['budgets'], {'2-1': [0, self.h.now]})
+                self.h.complete('bootstrap', output=self.h.attest['2-1'][1])
+                manager.tick()
+                manager.tick()
+                self.assertEqual(manager.entries['2-1'].phase, 'receiver_wait' if standby else 'active')
+
+    def test_same_pid_service_restart_requires_healthy_session_and_verified_return(self):
+        self.query.side_effect = lambda *, service_only=False: 'restart' if service_only else None
+        for reason in ('paused', 'error', 'signal', 'late_end', 'failed_end', 'observed_only',
+                       'replacement', 'restore_failed', 'budget', 'scan_gap', 'cancelled', 'busy'):
+            with self.subTest(reason=reason):
+                self.boot(pid='0924')
+                original = self.entry.device
+                if reason == 'paused':
+                    self.m.paused = True
+                elif reason == 'error':
+                    self.entry.error = 'input unavailable'
+                elif reason == 'budget':
+                    self.m.budgets[original.port].extend([0, 0])
+                self.stop(signal.SIGINT if reason == 'signal' else signal.SIGTERM)
+                self.h.complete('end', rc=1 if reason == 'failed_end' else 0)
+                self.assertIsNone(self.result(s.JOB_SECONDS['end'] if reason == 'late_end' else .1))
+                if reason == 'observed_only':
+                    self.h.devices['2-1'] = replace(original, driver='xpad')
+                elif reason == 'replacement':
+                    self.h.devices['2-1'] = device('2-1', '0924', 2, 'xpad')
+                elif reason == 'restore_failed':
+                    self.h.block.add('2-1')
+                self.assertIsNone(self.result(.1))
+                if reason in ('failed_end', 'restore_failed'):
+                    self.assertEqual(self.result(76), 1)
+                    self.assertIn('2-1', self.h.saved['leases'])
+                else:
+                    if reason == 'scan_gap':
+                        self.h.scan_failure = True
+                        self.assertIsNone(self.result(.1))
+                        self.h.scan_failure = False
+                    self.assertIsNone(self.result(.1))
+                    if reason == 'busy':
+                        self.h.block.add('2-1')
+                    with patch.object(s, 'system_shutdown_target',
+                                      return_value=None if reason == 'cancelled' else 'restart'):
+                        self.assertEqual(self.result(1.1), 0)
+                self.assertNotIn('restart_xpad', self.h.saved)
+                self.assertIn(original.token, self.h.saved['attempted'])
+                self.assertNotIn(('claim', '2-1'), self.h.calls)
+
+    def test_same_pid_restart_first_scan_is_one_shot_and_still_requires_exact_xpad(self):
+        for case in ('unbound', 'foreign', 'changed_pid', 'changed_parent', 'changed_inode',
+                     'scan_gap', 'pause', 'elapsed', 'future', 'boot_missing', 'another_port', 'budget'):
+            with self.subTest(case=case):
+                self.direct_return()
+                self.assertEqual(self.result(1.1), 0)
+                self.assertIn('restart_xpad', self.h.saved)
+                exact = self.h.devices['2-1']
+                changes = {'unbound': {'driver': None}, 'foreign': {'driver': 'foreign'},
+                           'changed_pid': {'pid': '105e'}, 'changed_parent': {'parent': 'other'},
+                           'changed_inode': {'sysfs_inode': 99}}
+                if case in changes:
+                    self.h.devices['2-1'] = replace(exact, **changes[case])
+                elif case == 'scan_gap':
+                    self.h.scan_failure = True
+                elif case == 'pause':
+                    self.h.saved['paused'] = True
+                elif case == 'elapsed':
+                    self.h.now += s.RETURN_SECONDS + 1
+                elif case == 'future':
+                    self.h.saved['restart_xpad']['at'] += 1
+                elif case == 'boot_missing':
+                    self.h.saved.pop('boot_id')
+                elif case == 'another_port':
+                    self.h.devices['2-2'] = device('2-2', '109c', 2, 'gs_native')
+                elif case == 'budget':
+                    self.h.saved['budgets']['2-1'].extend([0, 0])
+                manager = s.Manager(self.h, lambda: self.h.now)
+                manager.tick()
+                self.assertNotIn('restart_xpad', self.h.saved)
+                self.h.scan_failure = False
+                self.h.devices = {'2-1': exact}
+                manager.tick()
+                s.Manager(self.h, lambda: self.h.now).tick()
+                self.assertEqual(self.h.calls, [('end', '2-1'), ('restore', '2-1')])
 
     def test_106b_system_shutdown_direct_and_stock_transition(self):
         for target in ('poweroff.target', 'reboot.target'):

@@ -309,6 +309,7 @@ class Manager:
         # These proofs never survive daemon restart or authorize a stock return.
         self.shutdown_target = None
         self.service_job = None
+        self.direct_stop = None
         self.shutdown_proofs = {}
         self.shutdown_since = None
         self.blocked_at_stop = None
@@ -320,6 +321,7 @@ class Manager:
         self.upgrade_targets = None
         self.upgrade_since = None
         self.discovery_deferred = set()
+        self.restart_xpad = saved.get('restart_xpad')
         for port, record in self.leases.items():
             # Historical records contain only Device metadata. They have no
             # kernel attestation and must never authorize a new receiver END.
@@ -402,12 +404,15 @@ class Manager:
                 'Check gamesir-native status and USB bindings. Resume explicitly only '
                 'after resolving any blocked return and if native play is wanted.'))
 
-    def save(self):
-        self.host.save({"paused": self.paused, "leases": self.leases,
-                        "recent_failures": self.recent_failures,
-                        "attempted": sorted(self.attempted),
-                        "budgets": {p: list(v) for p, v in self.budgets.items()},
-                        "boot_id": getattr(self.host, "boot_id", None) or self.budget_boot})
+    def save(self, *, restart_xpad=None):
+        state = {"paused": self.paused, "leases": self.leases,
+                 "recent_failures": self.recent_failures,
+                 "attempted": sorted(self.attempted),
+                 "budgets": {p: list(v) for p, v in self.budgets.items()},
+                 "boot_id": getattr(self.host, "boot_id", None) or self.budget_boot}
+        if restart_xpad is not None:
+            state['restart_xpad'] = {'device': asdict(restart_xpad), 'at': self.clock()}
+        self.host.save(state)
 
     @property
     def inhibited(self):
@@ -739,17 +744,31 @@ class Manager:
             owner = self.entries.get(next(iter(self.leases)))
             if owner and owner.device.pid in RECEIVER_PIDS:
                 self.service_job = system_shutdown_target(service_only=True)
+            elif (owner and owner.device.pid in SAME_INSTANCE_PIDS and not self.paused
+                  and owner.origin_pid == owner.device.pid and self.entries.keys() == self.leases.keys()
+                  and self.observed == {owner.device.port: owner.device}
+                  and system_shutdown_target(service_only=True) == 'restart'):
+                self.service_job = 'restart'
+                if (self.healthy_stop(owner, owner.device) and not owner.publication_failure
+                        and not owner.acquisition_failure and not getattr(self.host, 'input_error', '')
+                        and self.budget_boot and self.budget_boot == getattr(self.host, 'boot_id', None)
+                        and owner.device.token in self.attempted
+                        and self.leases[owner.device.port].get('origin_pid') == owner.origin_pid):
+                    self.direct_stop = (owner.device, tuple(owner.kernel_tokens))
         if blocked and (self.shutdown_target or self.service_job):
             self.blocked_at_stop = (blocked, self.clock(), self.paused)
 
     def can_shutdown_end(self, entry, current):
         # Restrict the alternative completion criterion to healthy, live
         # sessions. A failed operation or a recovery lease still needs stock.
+        return current.pid in RECEIVER_PIDS and self.healthy_stop(entry, current)
+
+    def healthy_stop(self, entry, current):
         record = self.leases[current.port]
         permitted = self.shutdown_target or self.service_job
         return (bool(permitted) and self.stopping and not self.paused
                 and self.upgrade_targets is None and not self.tmr.runs and not self.port_errors
-                and current == entry.device and current.pid in RECEIVER_PIDS and current.driver == 'gs_native'
+                and current == entry.device and current.driver == 'gs_native'
                 and entry.phase in ('active', 'receiver_wait') and not entry.error
                 and not entry.status_conflict and not entry.candidate and not entry.cleanup_attempted
                 and entry.bootstrap_started and not entry.end_attempted and not entry.end_succeeded
@@ -882,8 +901,30 @@ class Manager:
             return False
         return not getattr(fresh, 'errors', {}) and fresh == self.observed
 
+    def finish_direct_restart(self):
+        """Pass one verified same-instance return to the next daemon's first scan."""
+        proof, self.direct_stop = self.direct_stop, None
+        if not proof:
+            return
+        device, tokens = proof
+        entry = self.entries.get(device.port)
+        if (device.driver == 'xpad' and self.stopping and not self.paused and not self.tmr.runs
+                and self.upgrade_targets is None and not self.shutdown_target and self.service_job == 'restart'
+                and self.budget_boot and self.budget_boot == getattr(self.host, 'boot_id', None)
+                and not self.start_retry_in(device.port) and not self.port_errors
+                and not getattr(self.host, 'input_error', '') and entry and entry.device == device
+                and entry.phase == 'released' and not entry.error and not entry.status_conflict
+                and entry.end_attempted and entry.end_succeeded and entry.cleanup_attempted
+                and entry.kernel_tokens == list(tokens) and self.observed == {device.port: device}
+                and system_shutdown_target(service_only=True) == 'restart'
+                and self.unchanged_ended_receiver(device)):
+            self.save(restart_xpad=device)
+
     def stop_result(self, deadline):
-        if self.returned() or self.upgrade_ready() or self.shutdown_quiesced():
+        if self.returned():
+            self.finish_direct_restart()
+            return 0
+        if self.upgrade_ready() or self.shutdown_quiesced():
             return 0
         if self.blocked_at_stop:
             observed, since, paused = self.blocked_at_stop
@@ -1292,6 +1333,9 @@ class Manager:
                 entry.next_check = self.clock()
         elif operation in ("end", "shutdown-end"):
             entry.end_succeeded = rc == 0 and not entry.timed_out
+            if self.direct_stop and (not entry.end_succeeded or self.clock() >= entry.deadline
+                                     or entry.phase != 'ending' or current != entry.device):
+                self.direct_stop = None
             if operation == "shutdown-end":
                 # Both the post-END read and close must have succeeded on the
                 # same FD. A receipt is local to this process and this boot.
@@ -1520,6 +1564,8 @@ class Manager:
                 self.fail(entry, "Direct startup lacks native ownership proof; manual return required", "blocked")
                 return
             if not entry.end_attempted:
+                if self.direct_stop and not self.healthy_stop(entry, current):
+                    self.direct_stop = None
                 self.start(entry, "end")
                 entry.phase = "ending"
                 self.remember(entry)
@@ -1546,6 +1592,11 @@ class Manager:
                 restored.pid != pid or restored.driver != "xpad"):
             self.fail(entry, f"{pid} xpad return not verified", "blocked")
             return
+        if (self.direct_stop == (current, tuple(entry.kernel_tokens))
+                and entry.end_succeeded and not entry.cancel_requested and not entry.timed_out
+                and self.clock() < entry.deadline and not self.port_errors
+                and fresh == {current.port: replace(current, driver='xpad')}):
+            self.direct_stop = (restored, tuple(entry.kernel_tokens))
         entry.phase = "released"
         self.record_failure(entry, f"verified_{pid}_xpad")
         entry.device = restored
@@ -1554,6 +1605,11 @@ class Manager:
         self.save()
 
     def tick(self):
+        # Consume before any scan or claim. An interrupted or uncertain first
+        # observation cannot be retried. Never remove the attempted token.
+        restart, self.restart_xpad = self.restart_xpad, None
+        if restart is not None:
+            self.save()
         self.discovery_deferred.clear()
         try:
             fresh = self.host.scan()
@@ -1566,6 +1622,7 @@ class Manager:
             self.scan_error = ""
         except (OSError, Unsafe) as error:
             self.scan_error = str(error)
+            self.direct_stop = None
             self.normal_since = None
             self.upgrade_since = None
             for entry in self.entries.values():
@@ -1576,9 +1633,15 @@ class Manager:
             self.tmr.tick()
             return
         self.observed = devices
+        if self.direct_stop:
+            expected = self.direct_stop[0]
+            if (devices.errors or devices != {expected.port: expected} or live_boot != self.budget_boot
+                    or getattr(self.host, 'input_error', '')):
+                self.direct_stop = None
         # Compare before processing any free interface. A reboot retires
         # the previous boot's record, it cannot authorize a same-boot claim.
         if self.budget_boot != live_boot:
+            restart = None
             self.budgets.clear()
             if self.budget_boot is not None and live_boot is not None:
                 # A proven host reboot destroys old kernel objects. This is
@@ -1753,7 +1816,16 @@ class Manager:
         for port, device in devices.items():
             if port in self.entries or port in self.discovery_deferred or port in self.port_errors:
                 continue
-            if self.inhibited or device.pid not in START_PIDS or device.token in self.attempted:
+            if self.inhibited or device.pid not in START_PIDS:
+                continue
+            if device.token in self.attempted and not (
+                    isinstance(restart, dict) and live_boot and self.budget_boot == live_boot
+                    and device.pid in SAME_INSTANCE_PIDS and device.driver == 'xpad'
+                    and not self.port_errors and len(devices) == 1 and not self.leases
+                    and not self.entries and not self.tmr.runs and not self.start_retry_in(port)
+                    and restart.get('device') == asdict(device)
+                    and type(restart.get('at')) in (int, float)
+                    and 0 <= now - restart['at'] <= RETURN_SECONDS):
                 continue
             if getattr(self.host, 'input_error', ''):
                 continue  # Failed monitor must not authorize another takeover.
