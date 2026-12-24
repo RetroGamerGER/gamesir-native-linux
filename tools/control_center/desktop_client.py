@@ -8,14 +8,18 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import threading
+import time
 import zipfile
 
 from artifacts import BackendError
+from desktop_inputs import NATIVE_PIDS
 from desktop_plan import (STEPS, TARGET, check_core, fault, inspect_plan, require_action, view)
 from desktop_tmr import ARCHIVES, INTEGRATIONS, STEAM, check_archive
 from package_host import protected
+from package_wire import decode
 
 POLKIT = '/usr/bin/pkexec'
 INTERPRETER = '/usr/bin/python3'
@@ -124,11 +128,74 @@ def receive(child, progress):
     return outcome
 
 
+STATUS_PATH = Path('/run/gamesir-native-status.json')
+STATUS_KEYS = {'schema', 'daemon', 'stamp', 'phase', 'paused', 'pid', 'driver', 'remaining'}
+MANAGED = ('ready', 'waiting', 'active', 'missing', 'paused')
+MUTABLE = ('active', 'receiver_wait', 'paused', 'idle')
+
+
+def _validate_status(data, unit, now):
+    if (type(data) is not dict or data.keys() != STATUS_KEYS
+            or any(type(data[k]) is not int for k in ('schema', 'daemon', 'stamp', 'remaining'))
+            or type(data['paused']) is not bool or data['schema'] != 1
+            or data['daemon'] <= 0 or str(data['daemon']) != unit['MainPID']
+            or data['stamp'] < 0 or not 0 <= now - data['stamp'] <= 3_000_000_000):
+        raise ValueError('Invalid or expired status')
+    phase, paused = data['phase'], data['paused']
+    pid, driver, remaining = data['pid'], data['driver'], data['remaining']
+    if (phase not in (*MUTABLE, 'returning', 'blocked', 'unknown', 'cooldown')
+            or pid not in ('', '100a', *NATIVE_PIDS) or driver not in ('', 'gs_native', 'xpad', 'free', 'other')
+            or bool(pid) != bool(driver) or not 0 <= remaining <= 600
+            or (remaining and phase not in ('returning', 'cooldown'))
+            or (phase in ('paused', 'returning') and not paused)
+            or (phase in ('active', 'receiver_wait', 'idle', 'cooldown') and paused)
+            or (phase in ('idle', 'paused', 'unknown') and pid)
+            or (phase in ('active', 'receiver_wait') and pid and
+                (pid not in NATIVE_PIDS or driver != 'gs_native'))):
+        raise ValueError('Inconsistent status')
+    return dict(phase=phase, paused=paused, pid=pid, driver=driver, remaining=remaining)
+
+
+def read_manager_status(state):
+    """Read only the daemon's public summary. This is never proof for a privileged action."""
+    from desktop_runtime import _service
+    try:
+        unit = _service()
+        if unit['ActiveState'] != 'active' or unit['UnitFileState'] != 'enabled':
+            if state == 'repair' and unit['ActiveState'] != 'active':
+                return None  # Offline repair has its own authenticated checks.
+            raise ValueError('Service unavailable')
+        path = protected(STATUS_PATH)
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o644
+                    or info.st_uid != 0 or info.st_gid != 0 or info.st_nlink != 1):
+                raise ValueError('Unsafe status')
+            raw = stream.read(513)
+        if len(raw) > 512:
+            raise ValueError('Oversized status')
+        return _validate_status(decode(raw), unit, time.clock_gettime_ns(time.CLOCK_BOOTTIME))
+    except (OSError, ValueError, BackendError, subprocess.SubprocessError):
+        return dict(phase='unknown', paused=False, pid='', driver='', remaining=0)
+
+
+def with_manager(result, manager):
+    # Only narrow the plan. Keep its original fingerprint for the root worker,
+    # which independently rechecks the host, private socket, and device leases.
+    phase = manager['phase']
+    if phase not in MUTABLE:
+        return dict(result, manager=manager, actions=[], auto_update=False)
+    hidden = 'pause' if phase == 'paused' else 'resume'
+    state = 'paused' if phase == 'paused' and result['state'] in MANAGED else result['state']
+    return dict(result, state=state, manager=manager, actions=[a for a in result['actions'] if a != hidden])
+
+
 class DesktopController:
-    def __init__(self, payload, *, inspect=inspect_plan, uid=None):
+    def __init__(self, payload, *, inspect=inspect_plan, uid=None, status_reader=None):
         self.payload = payload
         self.uid = os.getuid() if uid is None else uid
         self.inspect_plan = inspect
+        self.status_reader = status_reader
         self.lock = threading.Lock()
         self.pending = None
         self.pause_token = None
@@ -146,6 +213,11 @@ class DesktopController:
                 except (BackendError, OSError, subprocess.SubprocessError):
                     return dict(result, state='blocked', error='unsupported_runtime', actions=[], fingerprint='')
                 self.probed = True
+            if (self.status_reader and result.get('installed') == TARGET
+                    and result['state'] in (*MANAGED, 'repair')):
+                manager = self.status_reader(result['state'])
+                if manager is not None:
+                    return with_manager(result, manager)
             if result['fingerprint'] == self.pause_token and result['state'] in ('active', 'waiting', 'missing'):
                 result = dict(result, state='paused')
             return result
@@ -171,6 +243,8 @@ class DesktopController:
             try:
                 require_action(current, action, fingerprint)
             except BackendError:
+                if current.get('manager', {}).get('phase') in ('blocked', 'returning', 'unknown', 'cooldown'):
+                    return current
                 return fault(current['error'] or 'host_changed')
             try:
                 state, code, step = self.payload.invoke(action, fingerprint, progress)
@@ -178,6 +252,10 @@ class DesktopController:
                 return view('failed', 'authorization_failed')
             except Exception:
                 state, code, step = 'uncertain', 'unknown_state', 'checking'
+            if action == 'pause' and code == 'receiver_blocked':
+                fresh = self._inspect()
+                if fresh.get('manager', {}).get('phase') == 'blocked':
+                    return fresh
             if state in ('failed', 'cancelled'):
                 return view(state, code, step=step)
             # Even a lost result must be followed by a passive fresh inventory.
@@ -208,6 +286,13 @@ class DesktopController:
                             actions=[], fingerprint='', step=step)
             self.pause_token = result['fingerprint'] if state == 'paused' else None
             self.pending = result['fingerprint'] if result['actions'] else None
+            if state == 'paused' and 'manager' in result:
+                # A transition can still be visible on the public side.
+                # Never turn an old snapshot into permission to resume.
+                if result['manager']['phase'] in ('active', 'receiver_wait', 'idle'):
+                    self.pending = None
+                    return with_manager(result, dict(phase='unknown', paused=False, pid='', driver='', remaining=0))
+                return result
             if state in ('paused', 'restart', 'removed'):
                 return dict(result, state=state)
             return result

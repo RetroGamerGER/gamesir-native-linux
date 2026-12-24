@@ -175,7 +175,7 @@ class Migration(unittest.TestCase):
         self.apply.assert_called_once()
 
     def test_previous_pending_job_blocks_a_second_approval(self):
-        for revision in (24, 25, 26, 27, 28, 29):
+        for revision in (24, 25, 26, 27, 28, 29, 30):
             job = f'gamesir-native-update-{revision}'
             for path in (r.UNIT.with_name(job + '.service'), r.LINK.with_name(job + '.service'),
                          r.ROOT.with_name(job)):
@@ -186,7 +186,8 @@ class Migration(unittest.TestCase):
         self.apply.assert_not_called()
 
     def test_handover_revisions_never_enter_boot_path(self):
-        for revision in (plan.PUBLIC_25, plan.PUBLIC_26, plan.LOCAL_27, plan.PUBLIC_28, plan.LOCAL_29, plan.TARGET):
+        for revision in (plan.PUBLIC_25, plan.PUBLIC_26, plan.LOCAL_27, plan.PUBLIC_28, plan.LOCAL_29,
+                         plan.PUBLIC_30, plan.TARGET):
             self.host['inventory'][r.CORE] = revision
             with self.assertRaisesRegex(BackendError, r.FAILED):
                 r.schedule(self.host, self.plan, False, 'old', self.progress)

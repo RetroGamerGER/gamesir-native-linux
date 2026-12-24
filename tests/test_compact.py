@@ -85,7 +85,7 @@ class Compact(unittest.TestCase):
                                               error='', gyro=[1, 0, -.5], buttons=['L4'], lt=.5)
         self.vibrate = Mock(return_value='ok')
         self.calibrate = Mock()
-        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha23'},
+        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha24'},
                                           'driver': {'version': TARGET}}, b'fixture'))
 
     def open(self, initial=None, auto=True):
@@ -139,7 +139,7 @@ class Compact(unittest.TestCase):
     def test_unverified_or_wrong_version_never_prompts(self):
         self.open(fixture('repair', installed=PREVIOUS, auto_update=False))
         self.assertFalse(self.controller.writes)
-        for changes in (dict(installed=TARGET), dict(installed='0.1.0.alpha3-31'),
+        for changes in (dict(installed=TARGET), dict(installed='0.1.0.alpha3-32'),
                         dict(installed='0.1.0.alpha3-20.2'), dict(distribution='arch'),
                         dict(error='host_changed'), dict(actions=[]), dict(fingerprint='')):
             self.model.auto_install = True
@@ -196,7 +196,7 @@ class Compact(unittest.TestCase):
         self.assertFalse(self.model.view['canInstall'])
 
     def test_newer_is_read_only_even_with_bogus_actions(self):
-        self.open(fixture('newer', installed='0.1.0.alpha3-31', tmr=True, actions=['remove', 'repair', 'pause']))
+        self.open(fixture('newer', installed='0.1.0.alpha3-32', tmr=True, actions=['remove', 'repair', 'pause']))
         self.wait(lambda: self.panel.view['connected'])
         for action in ('calibrate', 'vibration', 'pause', 'resume', 'steam', 'gamescope'):
             self.panel.action(action)
@@ -464,6 +464,69 @@ class Compact(unittest.TestCase):
             self.assertEqual(client.execute(command, plan['fingerprint'], Mock())['state'], expected)
         self.assertEqual(client.inspect()['state'], 'active')
 
+    def test_return_and_wait_stop_live_samples_and_do_not_auto_resume(self):
+        manager = dict(phase='active', paused=False, pid='109c', driver='gs_native', remaining=0)
+        current = fixture('ready', actions=['pause', 'resume', 'repair', 'steam_on'],
+                          tmr=True, manager=manager)
+        self.open(current)
+        self.wait(lambda: self.panel.view['connected'])
+        self.assertTrue(self.panel.view['canCalibrate'] and self.panel.view['canVibrate'])
+        self.panel.action('resume')
+        self.assertIsNone(self.model.job)
+        for phase in ('receiver_wait', 'returning', 'blocked', 'unknown', 'cooldown', 'paused'):
+            paused = phase in ('returning', 'blocked', 'paused')
+            self.model.receive(dict(current, manager=dict(manager, phase=phase, paused=paused)))
+            self.assertFalse(self.panel.timer.isActive())
+            self.assertFalse(self.panel.view['connected'] or self.panel.view['canVibrate']
+                             or self.panel.view['canCalibrate'])
+            self.assertEqual(self.panel.view['paused'], phase == 'paused')
+            self.assertEqual(self.panel.view['canPause'], phase in ('receiver_wait', 'paused'))
+            if phase == 'blocked':
+                self.assertIn('abziehen', self.panel.view['hint'])
+            for name in ('calibrate', 'vibration', 'inputs', 'gyro'):
+                self.panel.action(name)
+            if phase not in ('receiver_wait', 'paused'):
+                for name in ('pause', 'resume', 'steam', 'gamescope', 'inputs', 'gyro', 'paddles'):
+                    self.panel.action(name)
+            self.assertFalse(self.panel.reserved() or self.model.job)
+        self.model.receive(current)
+        self.wait(lambda: self.panel.view['connected'])
+        self.assertFalse(self.controller.writes or self.calibrate.called or self.vibrate.called)
+
+    def test_ambiguous_or_unpaused_receiver_never_recommends_unplugging(self):
+        manager = dict(phase='active', pid='109c', driver='gs_native', paused=False, remaining=0)
+        self.open(fixture('ready', actions=['pause', 'resume'], manager=manager))
+        self.wait(lambda: self.panel.view['connected'])
+        for row in (None, {}, dict(manager, phase='blocked'), dict(manager, phase='blocked', paused=True,
+                                                                   driver='other'),
+                    dict(manager, phase='blocked', paused=True, pid='', driver=''),
+                    dict(manager, phase='paused'), dict(manager, driver='xpad'),
+                    dict(manager, phase='unknown', pid='private-value', driver='private-value')):
+            self.model.receive(fixture('waiting', actions=['pause', 'resume'], manager=row))
+            self.assertTrue(self.panel.view['checkOnly'])
+            self.assertNotIn('private-value', self.panel.view['receiverDetail'])
+            self.assertNotIn('abziehen', self.panel.view['hint'])
+            self.assertFalse(self.panel.view['connected'])
+            self.panel.action('resume')
+            self.assertIsNone(self.model.job)
+        self.assertFalse(self.controller.writes)
+
+    def test_live_pid_must_agree_with_manager_except_explicit_multi_selection(self):
+        manager = dict(phase='active', pid='106b', driver='gs_native', paused=False, remaining=0)
+        current = fixture('ready', tmr=True, manager=manager)
+        self.open(current)
+        self.wait(lambda: self.panel.sample['connected'])
+        self.assertEqual(self.panel.view['managerPhase'], 'unknown')
+        self.assertFalse(self.panel.view['connected'] or self.panel.view['canCalibrate']
+                         or self.panel.view['canVibrate'])
+        self.reader.sample.return_value = dict(EMPTY, pid='106b', error='offline')
+        self.wait(lambda: self.panel.view['status'] == 'Controller einschalten')
+        self.reader.sample.return_value = dict(EMPTY, error='multiple', selection_available=True)
+        self.model.receive(dict(current, manager=dict(manager, pid='', driver='')))
+        self.wait(lambda: self.panel.view['canCalibrate'])
+        self.assertFalse(self.panel.view['connected'] or self.panel.view['canVibrate'])
+        self.assertFalse(self.controller.writes or self.calibrate.called or self.vibrate.called)
+
     def test_toggle_requires_fresh_package_result(self):
         current = fixture('active', actions=['steam_on'], steam=False)
         payload = Mock()
@@ -479,7 +542,7 @@ class Compact(unittest.TestCase):
         def slow(cancelled, *, previous):
             started.set()
             unblock.wait(3)
-            return {'app': {'version': '0.1.0.alpha24'}, 'driver': {'version': TARGET}}, b'late'
+            return {'app': {'version': '0.1.0.alpha25'}, 'driver': {'version': TARGET}}, b'late'
         self.update.side_effect = slow
         self.open()
         self.addCleanup(unblock.set)
@@ -497,13 +560,13 @@ class Compact(unittest.TestCase):
 
     def test_signed_app_update_with_unchanged_driver_and_failed_recheck(self):
         self.open()
-        self.update.return_value = ({'app': {'version': '0.1.0.alpha24'},
+        self.update.return_value = ({'app': {'version': '0.1.0.alpha25'},
                                      'driver': {'version': TARGET}}, b'fixture')
         self.panel.action('updates')
         self.wait(lambda: not self.panel.task)
         self.assertEqual(self.panel.view['updateStatus'], 'published')
-        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha24')
-        self.assertIn('0.1.0.alpha24', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
+        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha25')
+        self.assertIn('0.1.0.alpha25', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
         self.window.findChild(QObject, 'compactDialog').close()
         self.wait(lambda: not self.panel.reserved())
         self.update.side_effect = ValueError('untrusted')

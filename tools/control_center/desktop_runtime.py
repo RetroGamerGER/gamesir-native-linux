@@ -17,7 +17,7 @@ import subprocess
 import time
 
 from artifacts import BackendError
-from desktop_plan import HISTORY, LOCAL_27, LOCAL_29, PUBLIC_28
+from desktop_plan import HISTORY, LOCAL_27, LOCAL_29, PUBLIC_28, PUBLIC_30, TARGET
 from desktop_tmr import INTEGRATIONS
 from package_host import ENV, MODINFO, checked_executable, command, protected, read
 
@@ -108,7 +108,7 @@ def _loaded():
 
 def _matches(loaded, base, source, version):
     # Older packages use the same DKMS version but predate acquire_106b.
-    required = LEGACY_PIDS if version in HISTORY and version not in (LOCAL_27, PUBLIC_28, LOCAL_29) else PIDS
+    required = LEGACY_PIDS if version in HISTORY and version not in (LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30) else PIDS
     return (bool(source) and loaded == (base, source) and
             all((DRIVER / ('acquire_' + pid)).is_file() for pid in required))
 
@@ -296,7 +296,7 @@ def pre_change(action, installed):
         if unit['ActiveState'] == 'active':
             reply = _manager(int(unit['MainPID']))
             _require(not saved or saved['paused'] == reply['paused'])
-            _require(not reply.get('tmr', {}).get('busy_ports'))
+            _require(type(reply.get('tmr', {})) is dict and not reply.get('tmr', {}).get('busy_ports'))
             if action == 'repair':
                 # The installed manager still owns the handover. An older
                 # failed END cannot be recovered by replacing its package.
@@ -314,6 +314,46 @@ def pre_change(action, installed):
         raise BackendError('unknown_state') from None
 
 
+def _pause_return(reply, version=TARGET):
+    """Only classify a complete, idle scan from the authenticated manager."""
+    if version != TARGET:
+        return 'returned' if reply.get('returned') is True else None
+    if (reply['paused'] is not True or reply.get('scan_error') != '' or reply.get('port_errors') != {}
+            or reply.get('upgrade_ready') is not False or type(reply.get('tmr')) is not dict
+            or reply['tmr'].get('busy_ports') != []):
+        return None
+    blocked = False
+    for port, entry in reply['devices'].items():
+        product = entry.get('pid')
+        if (not re.fullmatch(r'[0-9]+-[0-9]+(?:\.[0-9]+)*', port)
+                or entry.get('present') is not True or entry.get('busy') is not False
+                or entry.get('status_conflict') != '' or entry.get('observed_pid') != product):
+            return None
+        if (entry.get('phase') == 'blocked' and product in HANDOVER_PIDS
+                and entry.get('observed_driver', '') in ('gs_native', 'xpad', None)):
+            blocked = True
+        elif (entry.get('phase') != 'released' or product not in ('100a', '105e')
+              or entry.get('observed_driver') != 'xpad'):
+            return None
+    if blocked:
+        return 'blocked' if reply.get('returned') is False else None
+    return 'returned' if reply.get('returned') is True else None
+
+
+def _verify_resume(reply, unit):
+    """An explicit resume must never erase the budget during unresolved recovery."""
+    status = _pause_return(reply)
+    _require(status != 'blocked', 'receiver_blocked')
+    _require(status == 'returned')
+    saved = _saved()
+    boot = read(BOOT_ID, 64)
+    # A reboot may leave a deliberate pause with no managed ports. Require
+    # this boot's persisted decision and no unexplained native USB binding.
+    _require(saved and saved['paused'] and not saved['leases'] and BOOT_FORMAT.fullmatch(boot)
+             and saved.get('boot_id') == boot and not any(':' in path.name for path in DRIVER.iterdir())
+             and _service() == unit)
+
+
 def manager_change(action, kernel, version, progress, *, prior_paused):
     """Verify an integration or explicitly change ownership via the private manager.
 
@@ -328,22 +368,28 @@ def manager_change(action, kernel, version, progress, *, prior_paused):
         _require(unit['ActiveState'] == 'active' and unit['UnitFileState'] == 'enabled')
         pid = int(unit['MainPID'])
         reply = _manager(pid)
-        _require(reply['paused'] is prior_paused and not reply.get('tmr', {}).get('busy_ports'))
+        _require(reply['paused'] is prior_paused and type(reply.get('tmr', {})) is dict
+                 and not reply.get('tmr', {}).get('busy_ports'))
         desired = action == 'pause' if action in ('pause', 'resume') else prior_paused
         if desired != prior_paused:
+            if action == 'resume' and version == TARGET:
+                _verify_resume(reply, unit)
             progress('activating')
             reply = _manager(pid, 'release' if desired else 'resume')
             _require(reply['paused'] is desired, 'activation_failed')
         progress('verifying')
         if action == 'pause':
             deadline = time.monotonic() + 60
-            while reply.get('returned') is not True:
+            while (status := _pause_return(reply, version)) != 'returned':
+                if status == 'blocked':
+                    _require(_service() == unit, 'activation_failed')
+                    raise BackendError('receiver_blocked')
                 _require(reply['paused'] and time.monotonic() < deadline, 'activation_failed')
                 time.sleep(0.25)
                 reply = _manager(pid)
         reply = _manager(pid)
         _require(reply['paused'] is desired and _service()['MainPID'] == str(pid)
-                 and (action != 'pause' or reply.get('returned') is True), 'verification_failed')
+                 and (action != 'pause' or _pause_return(reply, version) == 'returned'), 'verification_failed')
         result = _health(kernel, version, reply)
         _require(result['state'] in ('ready', 'waiting', 'missing', 'active', 'paused'), 'verification_failed')
         return result
@@ -502,7 +548,10 @@ def finish_change(action, kernel, version, progress, *, prior_paused, replaced,
         if (verified_from, version) in (('0.1.0.alpha3-25', '0.1.0.alpha3-26'),
                                         ('0.1.0.alpha3-28', '0.1.0.alpha3-29'),
                                         ('0.1.0.alpha3-28', '0.1.0.alpha3-30'),
-                                        ('0.1.0.alpha3-29', '0.1.0.alpha3-30')):
+                                        ('0.1.0.alpha3-29', '0.1.0.alpha3-30'),
+                                        ('0.1.0.alpha3-28', '0.1.0.alpha3-31'),
+                                        ('0.1.0.alpha3-29', '0.1.0.alpha3-31'),
+                                        ('0.1.0.alpha3-30', '0.1.0.alpha3-31')):
             return action == 'repair' and replaced and bool(source) and source == previous_source
         return bool(source) and source != previous_source
 

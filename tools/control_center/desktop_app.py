@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import time
 
-from desktop_client import DesktopController, Payload
+from desktop_client import DesktopController, Payload, read_manager_status
 
 
 def load_payload(base):
@@ -36,7 +36,8 @@ def run(app, base):
         # The manual check is read-only. Installation uses the pinned local archives.
         return CompactModel(model, LiveReader(), calibration, vibrate=pulse, update=partial(check, base))
 
-    engine = create_desktop(DesktopController(payload), compact_factory=dashboard, auto_install=True)
+    engine = create_desktop(DesktopController(payload, status_reader=read_manager_status),
+                            compact_factory=dashboard, auto_install=True)
     try:
         return app.exec()
     finally:
@@ -51,6 +52,7 @@ def smoke(base):
     from PySide6.QtCore import QCoreApplication, QEvent, QObject
     from PySide6.QtGui import QGuiApplication
     from compact import CompactModel, EMPTY
+    from desktop_client import _validate_status, with_manager
     from desktop_plan import TARGET, PREDECESSORS, CORE, PLATFORMS, plan, require_action
     from desktop_tmr import TMR, VERSIONS, HELPER_FILES
     from desktop_ui import create_desktop
@@ -159,6 +161,25 @@ def smoke(base):
                     raise RuntimeError('Unexpected initial state')
                 if not engine.window.findChild(QObject, 'compactCalibrate') or engine.window.grabWindow().isNull():
                     raise RuntimeError('Dashboard missing')
+                if previous == PREDECESSORS[-1] and pid == '106b':
+                    for phase, paused, owner in (('receiver_wait', False, 'gs_native'),
+                                                 ('returning', True, 'gs_native'),
+                                                 ('blocked', True, 'xpad'), ('paused', True, ''),
+                                                 ('unknown', False, ''), ('active', False, 'gs_native')):
+                        data = dict(schema=1, daemon=123, stamp=1000, pid=pid if owner else '',
+                                    driver=owner, phase=phase, paused=paused, remaining=0)
+                        manager = _validate_status(data, {'MainPID': '123'}, 2000)
+                        model.receive(with_manager(controller.inspect(), manager))
+                        app.processEvents()
+                        view = panel.view
+                        if (view['managerPhase'] != phase or view['paused'] != (phase == 'paused')
+                                or view['checkOnly'] != (phase in ('returning', 'blocked', 'unknown'))
+                                or (phase == 'blocked' and (model.snapshot['actions']
+                                    or '106b · xpad' not in view['receiverDetail']))
+                                or (phase != 'active' and (view['canTest'] or view['canCalibrate']
+                                    or view['canVibrate'])) or controller.calls != [first] or engine.qml_errors):
+                            raise RuntimeError('Unexpected packaged receiver status ' + phase)
+                    wait(lambda: panel.view['canCalibrate'], 'active after simulated status sequence')
                 if not previous:
                     panel.action('gyro')
                     wait(lambda: len(panel.gyroAxes) == 9 and panel.gyroAxes[6] > .01, 'gyro rotation')
@@ -212,6 +233,6 @@ def smoke(base):
                 engine.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     print(f'PASS: CachyOS and Garuda auto-install, upgrades from {PREDECESSORS} to {TARGET}, '
-          'live sticks, calibration and vibration on 109c/105e/106b, repair and removal '
+          'receiver status and pause, live sticks, calibration and vibration on 109c/105e/106b, repair and removal '
           '(synthetic), isolated payload probe, 0 system changes')
     return 0

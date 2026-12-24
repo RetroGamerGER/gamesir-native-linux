@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Unprivileged read-only status, using real serialized data and a synthetic system."""
+import json
+import os
+from pathlib import Path
+import stat
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import test_desktop_plan as plan
+import test_receiver_wait as standby
+
+client, d, service = plan.client, plan.d, standby.s
+
+
+class DesktopStatus(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / 'status'
+        self.wait = standby.ReceiverWait()
+        self.device = self.wait.boot('106b')
+        self.host, self.manager = self.wait.h, self.wait.m
+        self.writer = service.DesktopStatus(self.path)
+        self.unit = dict(ActiveState='active', UnitFileState='enabled', MainPID=str(os.getpid()))
+        self.info = Mock(st_mode=stat.S_IFREG | 0o644, st_uid=0, st_gid=0, st_nlink=1)
+        self.now = 10_000_000_000
+        self.clock = self.enterContext(patch.object(client.time, 'clock_gettime_ns', return_value=self.now))
+        self.enterContext(patch('desktop_runtime._service', return_value=self.unit))
+        self.protected = self.enterContext(patch.object(client, 'protected', return_value=self.path))
+        self.writer.publish(self.manager)
+        self.row = json.loads(self.path.read_bytes())
+        self.public = plan.snapshot(d.TARGET, state='waiting')
+        self.payload = Mock(spec=['invoke'])
+        self.app = client.DesktopController(self.payload, inspect=lambda uid: self.public,
+                                            status_reader=self.read, uid=1000)
+
+    def read(self, state='waiting'):
+        with patch.object(client.os, 'fstat', return_value=self.info):
+            return client.read_manager_status(state)
+
+    def show(self, phase):
+        self.writer.publish(self.manager)
+        data = self.app.inspect()
+        self.assertEqual(data['manager']['phase'], phase)
+        self.assertEqual(set(data['manager']), {'phase', 'paused', 'pid', 'driver', 'remaining'})
+        self.assertEqual(data['fingerprint'], self.public[0]['fingerprint'])
+        return data
+
+    def test_writer_to_desktop_wait_return_failure_then_absence_and_saved_pause(self):
+        state = self.show('receiver_wait')
+        self.protected.assert_called_with(Path('/run/gamesir-native-status.json'))
+        self.assertIn('pause', state['actions'])
+        self.assertNotIn('resume', state['actions'])
+        self.manager.command('release')
+        self.wait.tick()
+        self.host.complete('end')
+        self.wait.tick()
+        state = self.show('returning')
+        self.assertFalse(state['actions'])
+        self.assertEqual(state['manager']['remaining'], 30)
+        self.host.now += 30.1
+        self.wait.tick()
+        self.host.devices[self.device.port] = standby.device(self.device.port, '106b', 8, 'xpad')
+        self.wait.tick()
+        state = self.show('blocked')
+        self.assertFalse(state['actions'])
+        self.assertEqual(state['manager']['driver'], 'xpad')
+        self.assertNotEqual(state['state'], 'paused')
+        self.host.devices.clear()
+        self.wait.tick()
+        self.assertFalse(self.show('blocked')['actions'])
+        self.host.now += 10.1
+        self.wait.tick(2)  # Removal, then first clean observation.
+        self.assertFalse(self.show('unknown')['actions'])
+        self.host.now += 1.1
+        self.wait.tick()
+        state = self.show('paused')
+        self.assertEqual(state['state'], 'paused')
+        self.assertIn('resume', state['actions'])
+        self.assertNotIn('pause', state['actions'])
+        self.assertTrue(self.manager.paused)
+        self.payload.invoke.assert_not_called()
+
+    def test_saved_pause_read_by_new_app_without_pause_token_or_devices(self):
+        self.manager.command('release')
+        self.host.devices.clear()
+        self.host.boot_id = 'next-boot'
+        self.manager = service.Manager(self.host, lambda: self.host.now)
+        self.manager.tick()
+        self.host.now += 2
+        self.manager.tick()
+        self.assertFalse(self.manager.entries)
+        self.assertIsNone(self.app.pause_token)
+        self.assertEqual(self.show('paused')['state'], 'paused')
+        self.payload.invoke.assert_not_called()
+
+    def test_denies_invalid_schema_types_ages_driver_and_private_fields(self):
+        for delta in (dict(daemon=True), dict(daemon=0), dict(schema=True), dict(schema=2),
+                      dict(stamp=self.now + 1), dict(stamp=self.now - 3_000_000_001),
+                      dict(phase='paused'), dict(phase='active', driver='xpad'), dict(phase=[]),
+                      dict(phase='returning', remaining=1), dict(pid='100a'), dict(pid='zzzz'),
+                      dict(paused=0), dict(driver=''), dict(driver='other'), dict(remaining=False),
+                      dict(remaining=1), dict(remaining=-1), dict(secret='never display')):
+            with self.subTest(delta=delta):
+                self.path.write_text(json.dumps(dict(self.row, **delta)))
+                self.assertFalse(self.show('unknown')['actions'])
+        for raw in (b'{', b'{}', b'\xff', b'[]', b'{"pid":"106b",' + json.dumps(self.row).encode()[1:],
+                    json.dumps(self.row).encode().ljust(513)):
+            self.path.write_bytes(raw)
+            self.assertFalse(self.show('unknown')['actions'])
+
+    def test_metadata_safety_absent_or_inactive_service(self):
+        for field, value in (('st_uid', 1000), ('st_gid', 1000), ('st_nlink', 2),
+                             ('st_mode', stat.S_IFREG | 0o666), ('st_mode', stat.S_IFDIR | 0o644)):
+            with patch.object(self.info, field, value):
+                self.assertFalse(self.show('unknown')['actions'])
+        self.unit['MainPID'] = '99999999'
+        self.assertFalse(self.show('unknown')['actions'])
+        self.unit['MainPID'] = str(os.getpid())
+        self.unit['ActiveState'] = 'inactive'
+        self.assertIsNone(self.read('repair'))
+        self.assertFalse(self.show('unknown')['actions'])
+        self.unit['ActiveState'] = 'active'
+        self.path.unlink()
+        self.assertFalse(self.show('unknown')['actions'])
+        self.protected.side_effect = client.BackendError('unsafe_package_helper_installation')
+        self.assertFalse(self.show('unknown')['actions'])
+
+    def test_expired_after_preview_prevents_authorization_even_with_same_plan(self):
+        state = self.show('receiver_wait')
+        self.clock.return_value += 3_000_000_001
+        fresh = self.app.execute('pause', state['fingerprint'], Mock())
+        self.assertEqual(fresh['manager']['phase'], 'unknown')
+        self.assertFalse(fresh['actions'])
+        self.payload.invoke.assert_not_called()
+
+    def test_failed_pause_returns_live_block_without_generic_repair(self):
+        state = self.show('receiver_wait')
+        def invoke(*args):
+            self.path.write_text(json.dumps(dict(self.row, phase='blocked', paused=True)))
+            return 'uncertain', 'receiver_blocked', 'verifying'
+        self.payload.invoke.side_effect = invoke
+        after = self.app.execute('pause', state['fingerprint'], Mock())
+        self.assertEqual(after['manager']['phase'], 'blocked')
+        self.assertFalse(after['actions'])
+        self.assertIsNone(self.app.pending)
+        self.app.execute('resume', state['fingerprint'], Mock())
+        self.payload.invoke.assert_called_once()
+
+    def test_lagging_snapshot_does_not_invent_pause_or_offer_resume(self):
+        state = self.show('receiver_wait')
+        self.payload.invoke.return_value = ('paused', '', 'verifying')
+        after = self.app.execute('pause', state['fingerprint'], Mock())
+        self.assertEqual(after['manager']['phase'], 'unknown')
+        self.assertFalse(after['actions'])
+        self.assertIsNone(self.app.pending)
+
+    def test_public_predecessor_cannot_be_blocked_by_absent_new_status(self):
+        self.path.unlink()
+        self.public = plan.snapshot(d.PUBLIC_30, state='waiting', verified_previous=True)
+        data = self.app.inspect()
+        self.assertNotIn('manager', data)
+        self.assertTrue(data['auto_update'])
+        self.assertIn('repair', data['actions'])
+        self.protected.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

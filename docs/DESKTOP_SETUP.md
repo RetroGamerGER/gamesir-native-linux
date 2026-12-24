@@ -16,6 +16,38 @@ The cube estimates relative rotation from the three gyro axes. The scale is
 experimental and the view can drift. **Recenter** resets the view only.
 This test requires the native motion sensor and does not change calibration.
 
+## Lokaler Teststand alpha24 mit Treiber -31
+
+Die folgenden Hinweise zur neuen Statusanzeige gelten für den lokalen
+Teststand. Die Download- und Installationsanleitung darunter beschreibt
+weiterhin die veröffentlichte alpha23. Die lokale alpha24 prüft auch
+`-30` als Vorgänger. Schließe Spiele vor dem Öffnen. Bei geprüftem
+Vorgänger kann die Systemfreigabe für `-31` direkt erscheinen.
+
+* **Warte auf Controller** — Der Empfänger ist bereit. Schalte den
+  Controller ein. Die App prüft die Verbindung selbst.
+* **Rückgabe läuft** — Lass den Empfänger eingesteckt. Der Dienst wartet
+  nach dem Sitzungsende bis zu 30 Sekunden auf die Rückgabe.
+* **Rückgabe fehlgeschlagen** — Die angezeigte Kennung und der Treiber
+  gehören zusammen. `106b` oder `109c` mit `xpad` bestätigt keine Rückkehr
+  zu `100a`. Wähle **Status prüfen**. Nur wenn die App bei einer gespeicherten
+  Pause ausdrücklich dazu auffordert und du den Empfänger eindeutig zuordnen
+  kannst, ziehe diesen einen Empfänger ab. Warte auf **Pausiert**. Stecke ihn
+  wieder ein und wähle **Fortsetzen**, wenn du spielen möchtest.
+* **Pausiert** — Die Pause bleibt auch nach einem Neustart gespeichert.
+  Nur **Fortsetzen** hebt sie auf. Der Dienst kann dabei aktiv sein.
+* **Empfängerstatus unklar** — Warte auf eine frische Meldung und wähle
+  **Status prüfen**. Lösche keine Zustandsdateien. Bleibt die Sperre
+  bestehen, prüfe das Dienstprotokoll.
+
+The local alpha24 build reads the [redacted service summary](ALPHA_RUNTIME.md)
+from driver `-31`. The app checks file ownership, the running service
+process and an age limit of three seconds. Display data can restrict
+actions. The privileged helper independently verifies the private service
+state before attempting to resume. A saved pause survives restarts.
+An expired return can still fail, including when the receiver is bound to
+`xpad` under its native product ID. Refreshing status sends no command.
+
 ## Bedienung
 
 **Versionshinweis** · [Prüfe die AppImage vor dem ersten Start](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md#deutsch).

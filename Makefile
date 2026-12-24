@@ -9,6 +9,7 @@ test: test-licensing test-public-readme test-parser test-sensor test-imu-diagnos
 .PHONY: test-control-center test-control-center-ui test-control-center-package test-control-center-auth control-center-demo control-center-status control-center-rehearsal control-center-calibration
 test-control-center:
 	$(PYTHON) -B tests/test_desktop_plan.py
+	$(PYTHON) -B tests/test_desktop_status.py
 	$(PYTHON) -B tests/test_desktop_haptics.py
 	$(PYTHON) -B tests/test_desktop_runtime.py
 	$(PYTHON) -B tests/test_desktop_receiver.py

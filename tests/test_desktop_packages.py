@@ -91,7 +91,7 @@ class Inspection(unittest.TestCase):
         self.db.assert_not_called()
 
     def test_unrecognized_downgrade_and_changed_guards_block_every_action(self):
-        self.inv[pkg.CORE] = '0.1.0.alpha3-31'
+        self.inv[pkg.CORE] = '0.1.0.alpha3-32'
         self.assertEqual(self.inspect()['install_error'], 'unsupported_version')
         self.assertEqual(self.inspect()['remove_error'], 'unsupported_version')
         self._check_guards.assert_not_called()
@@ -162,7 +162,12 @@ class Inspection(unittest.TestCase):
         self.db.assert_not_called()
 
     def test_public_upgrade_checks_replacement_mtree_even_when_payload_is_intact(self):
-        self.inv.update({pkg.CORE: pkg.PUBLIC_25, pkg.TMR: pkg.VERSIONS[pkg.TMR]})
+        for version in (pkg.PUBLIC_25, pkg.PUBLIC_30):
+            with self.subTest(version=version):
+                self.check_replacement_mtree(version)
+
+    def check_replacement_mtree(self, version):
+        self.inv.update({pkg.CORE: version, pkg.TMR: pkg.VERSIONS[pkg.TMR]})
         self.helper_installed.return_value = True
         self.db.side_effect = None
         with (tempfile.TemporaryDirectory() as cache,
@@ -408,14 +413,15 @@ class Evidence(unittest.TestCase):
                 intact.assert_not_called()
 
     def test_local_activation_hook_and_helper_require_extra_ownership_and_hash_checks(self):
-        for version in (pkg.LEGACY, PREVIOUS, pkg.PUBLIC_25, pkg.PUBLIC_26, pkg.LOCAL_27, pkg.PUBLIC_28, pkg.LOCAL_29, TARGET):
+        handovers = (pkg.PUBLIC_25, pkg.PUBLIC_26, pkg.LOCAL_27, pkg.PUBLIC_28, pkg.LOCAL_29, pkg.PUBLIC_30, TARGET)
+        for version in (pkg.LEGACY, PREVIOUS, *handovers):
             with (patch.object(pkg.SystemPackages, 'attest_core_guard') as attest,
                   patch.object(pkg.os.path, 'lexists', return_value=False)):
                 pkg._check_guards(CONFIG, GUARDS, version)
                 checked = dict(attest.call_args.args[1].guards)
                 self.assertTrue(ACTIVATION_FILES.items() <= checked.items())
                 self.assertEqual(checked, GUARDS[version])
-                self.assertEqual(checked == GUARDS[pkg.PUBLIC_25], version in (pkg.PUBLIC_25, pkg.PUBLIC_26, pkg.LOCAL_27, pkg.PUBLIC_28, pkg.LOCAL_29, TARGET))
+                self.assertEqual(checked == GUARDS[pkg.PUBLIC_25], version in handovers)
                 self.assertEqual(len(checked), 5)
                 for name in ACTIVATION_FILES:
                     forged = dict(GUARDS[version])
@@ -462,7 +468,8 @@ class Evidence(unittest.TestCase):
         for version, digest in (
                 (pkg.LOCAL_27, 'dee3b8f61ab28a0dedcbc1cea8784a43a6c10fa5355c0b3a3cc19aec4e6c584a'),
                 (pkg.PUBLIC_28, 'b1da8918708ce5106bdb24c179141560629295c6e3991f5bb07b9d887403df4b'),
-                (pkg.LOCAL_29, 'dc902fbdf7278ea83e9ee655ca1fe5fa7cc81d3c913bfc4e21e54d2d35551624')):
+                (pkg.LOCAL_29, 'dc902fbdf7278ea83e9ee655ca1fe5fa7cc81d3c913bfc4e21e54d2d35551624'),
+                (pkg.PUBLIC_30, '2a19e2bf8455bf7964802883d1feb9fc9fe63ff0915875806331708a625219a6')):
             with (patch.object(pkg, '_matches_mtree', return_value=True) as matches,
                   patch.object(pkg, '_intact', return_value=True) as intact):
                 self.assertTrue(pkg._verified_previous(version))

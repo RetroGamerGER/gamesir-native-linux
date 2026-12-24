@@ -9,6 +9,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 
 from i18n import choose_language
+from desktop_client import MUTABLE
 from desktop_plan import PLATFORMS, PREDECESSORS, TARGET
 
 
@@ -92,10 +93,10 @@ ERRORS = {
                             'Package verification failed. Use a verified package for your system.'),
     'package_failed': ('Der Paketvorgang konnte nicht abgeschlossen werden. Prüfe den aktuellen Zustand.',
                        'The package operation could not finish. Check the current state.'),
-    'receiver_blocked': ('Der GameSir-Dienst hat den Empfänger gesperrt. Lass ihn eingesteckt, '
-                         'starte den PC neu und öffne die App erneut.',
-                         'The GameSir service has blocked the receiver. Leave it plugged in, '
-                         'restart your computer and reopen the app.'),
+    'receiver_blocked': ('Die Rückgabe ist nicht bestätigt. Prüfe den Status erneut. '
+                         'Eine gespeicherte Pause bleibt auch nach einem Neustart bestehen.',
+                         'Receiver return is unconfirmed. Check the status again. '
+                         'A saved pause persists across restarts.'),
     'receiver_update_failed': ('Die App konnte die Vorbereitung für den nächsten Neustart nicht bestätigen. '
                                'Wähle „Aktualisieren“, um den Status zu prüfen.',
                                'The app could not confirm that the update is scheduled for your next restart. '
@@ -165,6 +166,17 @@ ACTIONS = {
 POLL = {'busy': 3000, 'active': 5000, 'ready': 5000, 'missing': 3500, 'waiting': 3500}
 LOCKED = frozenset(('checking', 'busy', 'cancelled', 'failed', 'uncertain', 'scheduled', 'restart', 'newer'))
 TOKEN = re.compile(r'[A-Za-z0-9._+@:-]{1,160}')
+
+
+def manager_allows(data, action=''):
+    if 'manager' not in data:
+        return True
+    manager = data['manager']
+    if not isinstance(manager, dict) or manager.get('phase') not in MUTABLE:
+        return False
+    paused = manager['phase'] == 'paused'
+    return (manager.get('paused') is paused and (action != 'resume' or paused)
+            and (action != 'pause' or not paused))
 
 
 def token(value):
@@ -258,7 +270,7 @@ class DesktopModel(QObject):
     def auxiliary(self, action):
         if (self.closed or self.job or self.review or self.reserved()
                 or action not in ACTIONS or action in ('install', 'repair', 'remove')
-                or action not in self.snapshot.get('actions', ())
+                or not manager_allows(self.snapshot, action) or action not in self.snapshot.get('actions', ())
                 or self.snapshot['state'] in LOCKED | {'blocked', 'repair'}
                 or not re.fullmatch('[0-9a-f]{64}', token(self.snapshot.get('fingerprint')))):
             return
@@ -266,7 +278,7 @@ class DesktopModel(QObject):
 
     def actions(self):
         data = self.snapshot
-        if (self.closed or data['state'] in LOCKED
+        if (self.closed or data['state'] in LOCKED or not manager_allows(data)
                 or not re.fullmatch('[0-9a-f]{64}', token(data.get('fingerprint')))):
             return ()
         offered = data.get('actions', ())
@@ -308,8 +320,14 @@ class DesktopModel(QObject):
 
     def schedule(self):
         state = self.snapshot['state']
-        if state in POLL and not self.closed and not self.reserved() and not self.job and not self.review:
-            self.timer.start(POLL[state])
+        delay = POLL.get(state)
+        if 'manager' in self.snapshot and state not in LOCKED:
+            if not manager_allows(self.snapshot):
+                delay = 1000
+            elif state == 'paused':
+                delay = 3500
+        if delay and not self.closed and not self.reserved() and not self.job and not self.review:
+            self.timer.start(delay)
 
     @Slot(object)
     def receive(self, result):
@@ -420,6 +438,12 @@ class DesktopModel(QObject):
             if self.step == 'authorizing':
                 body = tr('Bestätige die Freigabe nur im Systemdialog. Die App führt die weiteren Schritte automatisch aus.',
                           'Approve only in the system dialog. The app will complete the remaining steps automatically.')
+            elif action == 'pause' and self.step in ('activating', 'verifying'):
+                title = tr('Rückgabe läuft', 'Returning receiver')
+                body = tr('Lass den Empfänger eingesteckt. Nach Sitzungsende prüft der Dienst '
+                          'die Rückgabe bis zu 30 Sekunden lang.',
+                          'Keep the receiver plugged in. After the session ends, the service '
+                          'checks the return for up to 30 seconds.')
             elif self.step in ('receiver_update', 'receiver_handover'):
                 body = tr('Lass den USB-Empfänger eingesteckt und die App geöffnet.',
                           'Leave the USB receiver plugged in and keep the app open.')

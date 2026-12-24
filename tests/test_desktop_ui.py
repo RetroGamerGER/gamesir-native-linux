@@ -21,7 +21,7 @@ from desktop_client import DesktopController
 from desktop_ui import ERRORS, create_desktop
 
 
-VERSION = '0.1.0.alpha3-30'
+VERSION = '0.1.0.alpha3-31'
 CORE = 'gamesir-native-dkms'
 REMOVALS = ['gamesir-native-trigger-bridge', 'gamesir-native-steam-gamescope',
             'gamesir-native-steam', 'gamesir-native-tmr-helper', CORE]
@@ -192,10 +192,37 @@ class Desktop(unittest.TestCase):
 
     def test_blocked_receiver_explains_recovery_in_both_languages(self):
         self.open(fixture('failed', error='receiver_blocked', actions=[]))
-        self.assertIn('starte den PC neu', self.item('Body').property('text'))
+        self.assertIn('Prüfe den Status erneut', self.item('Body').property('text'))
         self.click('En')
-        self.assertIn('restart your computer', self.item('Body').property('text'))
+        self.assertIn('Check the status again', self.item('Body').property('text'))
         self.assertFalse(self.controller.writes)
+
+    def test_pause_progress_explains_actual_return_window(self):
+        self.controller.hold_step = 'verifying'
+        self.controller.proceed.clear()
+        self.controller.result = fixture('paused')
+        self.open(fixture('ready', actions=['pause']))
+        self.model.auxiliary('pause')
+        self.wait(lambda: self.model.step == 'verifying')
+        self.assertIn('Rückgabe läuft', self.model.view['title'])
+        self.assertIn('30 Sekunden', self.model.view['body'])
+        self.model.setLanguage('en')
+        self.assertIn('Returning receiver', self.model.view['title'])
+        self.assertIn('30 seconds', self.model.view['body'])
+        self.controller.proceed.set()
+        self.wait(lambda: self.model.job is None)
+        self.check_only_write('pause')
+
+    def test_unresolved_return_only_polls_without_allowing_changes(self):
+        self.open(fixture('waiting', actions=['pause', 'resume', 'remove', 'repair'],
+                          manager=dict(phase='blocked', paused=True)))
+        self.assertEqual(self.model.timer.interval(), 1000)
+        self.assertTrue(self.model.timer.isActive())
+        for action in ('pause', 'resume'):
+            self.model.auxiliary(action)
+        self.model.request('repair')
+        self.model.request('remove')
+        self.assertFalse(self.model.job or self.model.review or self.controller.writes)
 
     def test_receiver_preparation_and_error_in_manual_upgrade(self):
         self.controller.hold_step = 'receiver_update'

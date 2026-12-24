@@ -30,13 +30,19 @@ Rectangle {
     readonly property color ok: light ? "#0c7252" : "#78e4b7"
     readonly property color alert: light ? "#b43638" : "#ff9f9b"
     readonly property color onAccent: light ? "#ffffff" : "#102e29"
+    readonly property string phase: info.managerPhase
+    readonly property color statusInk: phase === "blocked" ? alert
+        : info.paused ? (light ? "#2158ad" : "#94caff")
+        : phase === "returning" ? (light ? "#91420b" : "#ffb279")
+        : phase === "receiver_wait" || phase === "cooldown" ? (light ? "#775000" : "#ffda85")
+        : info.connected ? ok : muted
     color: light ? "#f7f9fa" : "#15191d"
 
     function integrationLabel(steam, active, available) {
         const status = active ? (de ? "Aktiv" : "On") : (de ? "Aus" : "Off")
         if (available)
             return status
-        if (setup.state === "newer" || setup.state === "repair")
+        if (info.checkOnly || setup.state === "newer" || setup.state === "repair")
             return status + (de ? " · gesperrt" : " · locked")
         if (steam && info.gamescope)
             return de ? "Erst Gamescope ausschalten" : "Disable Gamescope first"
@@ -218,7 +224,7 @@ Rectangle {
                         id: stateDot
                         anchors.centerIn: parent
                         width: 8; height: 8; radius: 4
-                        color: screen.info.connected ? screen.ok : screen.muted
+                        color: screen.statusInk
                     }
                 }
                 Caption {
@@ -241,6 +247,7 @@ Rectangle {
                 font.letterSpacing: -titleSize * 0.043
             }
             Grid {
+                visible: !screen.info.receiverDetail && !screen.info.checkOnly
                 columns: screen.phone ? 1 : 2
                 columnSpacing: screen.small ? 7 : 16
                 rowSpacing: 6
@@ -279,6 +286,15 @@ Rectangle {
                         font.pixelSize: screen.small ? 12 : 13
                     }
                 }
+            }
+            Caption {
+                objectName: "compactReceiverDetail"
+                visible: !!text
+                width: hero.width * 0.53
+                text: screen.info.receiverDetail
+                color: screen.muted
+                font.pixelSize: screen.small ? 12 : 13
+                wrapMode: Text.Wrap
             }
             Item { width: 1; height: screen.phone ? 0 : 3 }
             ControlButton {
@@ -428,11 +444,13 @@ Rectangle {
         columns: screen.stacked ? 2 : 3
         Feature {
             command: "inputs"; symbol: "keys"
+            available: screen.info.canTest
             text: screen.de ? "Eingaben testen" : "Test inputs"
             detail: screen.de ? "Tasten, Sticks, Trigger" : "Buttons, sticks, triggers"
         }
         Feature {
             command: "paddles"; symbol: "paddles"
+            available: !screen.info.checkOnly
             text: screen.de ? "Zusatztasten belegen" : "Assign extra buttons"
             detail: screen.info.pid === "106b" ? "L4, R4, L5, R5, M1"
                     : screen.de ? "L4, R4, L5 und R5" : "L4, R4, L5 and R5"
@@ -445,6 +463,7 @@ Rectangle {
         }
         Feature {
             command: "gyro"; symbol: "gyro"
+            available: screen.info.canTest
             text: screen.de ? "Gyro testen" : "Test gyro"
             detail: screen.de ? "Steam & Eden · Testphase" : "Steam & Eden · Preview"
         }
@@ -472,7 +491,7 @@ Rectangle {
         x: screen.inset
         width: screen.width - 2 * x
         y: features.y + features.height + 10
-        color: screen.muted
+        color: screen.phase === "blocked" ? screen.alert : screen.muted
         wrapMode: Text.Wrap
     }
 
@@ -480,9 +499,9 @@ Rectangle {
         id: footer
         visible: !screen.installing
         width: parent.width
-        readonly property bool offerResume: screen.info.canPause && !screen.info.connected && !screen.info.paused
+        readonly property bool offerResume: !screen.phase && screen.info.canPause && !screen.info.connected && !screen.info.paused
         readonly property bool vertical: screen.stacked || (offerResume && screen.width < 881)
-        height: vertical ? controls.height + 64 : screen.wide ? 77 : 75
+        height: vertical ? controls.height + 60 : screen.wide ? 77 : hint.visible ? 65 : 75
         y: Math.max(screen.Window.height - height, features.y + features.height
                     + (hint.visible ? hint.height + 20 : screen.inset))
         color: screen.flat
@@ -494,8 +513,10 @@ Rectangle {
             DesktopGlyph {
                 anchors.verticalCenter: parent.verticalCenter
                 width: footer.vertical ? 20 : 24
-                kind: screen.info.paused ? "pause" : screen.setup.state === "repair" ? "wrench" : "tick"
-                ink: screen.info.paused || screen.setup.state === "repair" ? screen.muted : screen.ok
+                kind: screen.info.checkOnly ? (screen.phase === "returning" ? "refresh" : "lock")
+                    : screen.info.paused ? "pause" : screen.setup.state === "repair" ? "wrench" : "tick"
+                ink: screen.info.checkOnly || screen.info.paused ? screen.statusInk
+                    : screen.setup.state === "repair" ? screen.muted : screen.ok
             }
             Grid {
                 anchors.verticalCenter: parent.verticalCenter
@@ -503,7 +524,10 @@ Rectangle {
                 spacing: footer.vertical ? 6 : 3
                 verticalItemAlignment: Grid.AlignVCenter
                 Caption {
-                    text: screen.info.paused ? (screen.de ? "Treiber pausiert" : "Driver paused")
+                    objectName: "compactDriverState"
+                    text: screen.phase === "blocked" ? (screen.de ? "Empfänger gesperrt" : "Receiver locked")
+                        : screen.info.checkOnly ? (screen.de ? "Treiber installiert" : "Driver installed")
+                        : screen.info.paused ? (screen.de ? "Treiber pausiert" : "Driver paused")
                         : screen.setup.state === "repair" || screen.setup.state === "newer"
                         ? (screen.de ? "Treiber installiert" : "Driver installed")
                         : (screen.de ? "Treiber aktiv" : "Driver active")
@@ -532,10 +556,18 @@ Rectangle {
             }
             Tool {
                 objectName: "compactPause"
+                visible: !screen.info.checkOnly
                 symbol: screen.info.paused ? "play" : "pause"
                 text: screen.info.paused ? (screen.de ? "Fortsetzen" : "Resume") : (screen.de ? "Pausieren" : "Pause")
                 enabled: screen.info.canPause
                 onClicked: compact.action(screen.info.paused ? "resume" : "pause")
+            }
+            Tool {
+                objectName: "compactCheckStatus"
+                visible: screen.info.checkOnly
+                symbol: "scan"
+                text: screen.de ? "Status prüfen" : "Check status"
+                onClicked: desktopModel.refresh()
             }
             Tool {
                 objectName: "compactResume"
@@ -551,14 +583,14 @@ Rectangle {
             Tool {
                 objectName: "compactRepair"
                 symbol: "wrench"; text: screen.de ? "Reparieren" : "Repair"
-                enabled: screen.setup.canRepair && !screen.setup.busy
+                enabled: !screen.info.checkOnly && screen.setup.canRepair && !screen.setup.busy
                 onClicked: desktopModel.request("repair")
             }
             Tool {
                 objectName: "compactRemove"
                 destructive: true; symbol: "delete"
                 text: screen.de ? "Deinstallieren" : "Uninstall"
-                enabled: screen.setup.canRemove && !screen.setup.busy
+                enabled: !screen.info.checkOnly && screen.setup.canRemove && !screen.setup.busy
                 onClicked: desktopModel.request("remove")
             }
         }

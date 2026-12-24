@@ -37,6 +37,7 @@ class Task(QRunnable):
 EMPTY = dict(connected=False, lx=0., ly=0., rx=0., ry=0., lt=0., rt=0., buttons=[],
              gyro=[], error='absent', battery=-1, port='', pid='')
 PANELS = ('active', 'ready', 'waiting', 'missing', 'repair', 'paused', 'newer')
+CHECK_ONLY = ('blocked', 'returning', 'unknown', 'cooldown')
 
 
 class CompactModel(QObject):
@@ -90,11 +91,29 @@ class CompactModel(QObject):
                 and not (self.setup.job and self.setup.job.action)
                 and self.setup.snapshot['state'] in PANELS and bool(self.setup.snapshot.get('installed')))
 
+    def manager_phase(self):
+        data = self.setup.snapshot
+        if 'manager' not in data:
+            return ''  # Older drivers have no public session status.
+        manager = data['manager']
+        phase = manager.get('phase') if isinstance(manager, dict) else None
+        if phase not in (*CHECK_ONLY, 'active', 'paused', 'receiver_wait', 'idle'):
+            return 'unknown'
+        if phase == 'active' and (manager.get('pid') or manager.get('driver')) and (
+                manager.get('driver') != 'gs_native' or manager.get('pid') not in NATIVE_PIDS):
+            return 'unknown'
+        if phase == 'paused' and manager.get('paused') is not True:
+            return 'unknown'
+        if phase in ('active', 'receiver_wait', 'idle', 'cooldown') and manager.get('paused'):
+            return 'unknown'
+        return phase
+
     @Slot()
     def sync(self):
         if self.setup.closed:
             return
-        if self.panel() and self.setup.snapshot['state'] != 'paused' and not self.live.inUse:
+        if (self.panel() and self.setup.snapshot['state'] != 'paused' and not self.live.inUse
+                and self.manager_phase() in ('', 'active')):
             if not self.timer.isActive():
                 self.timer.start()
                 self.sample_once()
@@ -175,18 +194,87 @@ class CompactModel(QObject):
                     and self.dialog in ('', 'calibrate') and not self.task
                     and data.get('tmr') and self.live.factory
                     and data['state'] in ('active', 'ready', 'waiting', 'missing')
-                    and eligible)
+                    and eligible and self.session_matches())
+
+    def session_matches(self):
+        phase = self.manager_phase()
+        if not phase:
+            return True
+        if phase != 'active':
+            return False
+        pid = self.setup.snapshot['manager'].get('pid')
+        # With multiple native devices the manager intentionally omits the
+        # single-device fields. Keep the helper's explicit selection flow.
+        return (self.sample.get('pid') == pid if pid else self.sample['error'] == 'multiple')
+
+    def session_message(self, phase, manager):
+        tr = self.tr
+        pid = manager.get('pid')
+        driver = manager.get('driver')
+        detail = ''
+        if pid in (*NATIVE_PIDS, '100a'):
+            detail = 'USB 3537:' + pid
+            if driver in ('gs_native', 'xpad'):
+                detail += ' · ' + driver
+            elif driver == 'free':
+                detail += tr(' · ungebunden', ' · unbound')
+            elif driver == 'other':
+                detail += tr(' · anderer Treiber', ' · other driver')
+        remaining = manager.get('remaining', 0)
+        if phase == 'blocked':
+            status = tr('Rückgabe fehlgeschlagen', 'Receiver return failed')
+            if manager.get('paused') is not True:
+                hint = tr('Verwaltung nicht pausiert. Prüfe den Status und das Dienstprotokoll.',
+                          'Management is not paused. Check the status and service log.')
+            elif detail and driver in ('gs_native', 'xpad') and pid in NATIVE_PIDS:
+                hint = tr('Nur den betroffenen Empfänger abziehen. Warte, bis die Sperre aufgehoben ist.',
+                          'Unplug only the affected receiver. Wait for the lock to clear.')
+            else:
+                hint = tr('Warte, bis die Sperre aufgehoben ist. Prüfe dann den Status.',
+                          'Wait for the lock to clear, then check the status.')
+        elif phase == 'returning':
+            status = tr('Rückgabe läuft', 'Returning receiver')
+            hint = tr('Lass den Empfänger eingesteckt. Der Dienst prüft die Rückgabe.',
+                      'Keep the receiver plugged in. The service is checking the return.')
+        elif phase == 'cooldown':
+            status = tr('Startpause', 'Startup delay')
+            hint = tr('Zu viele Starts in kurzer Zeit. Der Dienst wartet vor dem nächsten Versuch.',
+                      'Too many recent starts. The service will wait before trying again.')
+        elif phase == 'unknown':
+            status = tr('Empfängerstatus unklar', 'Receiver status unknown')
+            hint = tr('Prüfe den Status erneut. Änderungen sind vorerst gesperrt.',
+                      'Check the status again. Changes are temporarily disabled.')
+        elif phase == 'receiver_wait':
+            status = tr('Warte auf Controller', 'Waiting for controller')
+            hint = tr('Empfänger erkannt. Schalte den Controller ein.',
+                      'Receiver detected. Turn on the controller.')
+        else:
+            status = tr('Pausiert', 'Paused')
+            hint = tr('Die Pause bleibt nach einem Neustart erhalten.',
+                      'The pause stays in effect after a restart.')
+            if 'resume' in self.setup.snapshot.get('actions', ()):
+                hint += tr(' Wähle zum Spielen „Fortsetzen“.', ' Choose Resume to play.')
+        if phase in ('returning', 'cooldown') and type(remaining) is int and remaining > 0:
+            status += f' · {remaining} s'
+        return status, hint, detail
 
     @Property('QVariantMap', notify=changed)
     def view(self):
         tr, data = self.tr, self.setup.snapshot
         state = data['state']
-        paused = state == 'paused'
-        sample = self.sample
+        phase = self.manager_phase()
+        manager = data.get('manager')
+        manager = manager if isinstance(manager, dict) else {}
+        if phase == 'active' and (self.sample['connected'] or self.sample.get('pid')) and not self.session_matches():
+            phase = 'unknown'
+        paused = phase == 'paused' if phase else state == 'paused'
+        check_only = phase in CHECK_ONLY
+        sample = EMPTY if paused or phase not in ('', 'active') else self.sample
         connected = sample['connected']
         dd2 = sample.get('pid') == '106b'
-        if paused:
-            status = tr('Pausiert', 'Paused')
+        hint = detail = ''
+        if paused or check_only or phase == 'receiver_wait':
+            status, hint, detail = self.session_message(phase, manager)
         elif connected and dd2:
             status = tr('Verbunden · Testphase', 'Connected · Preview')
         elif connected:
@@ -195,24 +283,18 @@ class CompactModel(QObject):
             status = tr('Mehrere Empfänger', 'Multiple receivers')
         elif sample['error'] == 'permission':
             status = tr('Zugriff fehlt', 'Access denied')
-        elif state == 'waiting' or sample['error'] == 'offline':
+        elif (not phase and state == 'waiting') or sample['error'] == 'offline':
             status = tr('Controller einschalten', 'Turn on controller')
         else:
             status = tr('Nicht verbunden', 'Disconnected')
-        hint = ''
-        if self.live.blocked:
-            hint = tr('Kalibrierung unklar. Prüfe den Controller, bevor du die App erneut öffnest.',
-                      'Calibration uncertain. Check your controller before reopening the app.')
-        elif state == 'newer':
+        if state == 'newer' and not check_only:
             hint = tr('Neuere Treiberversion. Änderungen sind gesperrt.', 'Newer driver. Changes are disabled.')
-        elif state == 'repair' and data.get('installed') != TARGET:
+        elif state == 'repair' and not check_only and data.get('installed') != TARGET:
             hint = tr('Update verfügbar. Wähle Reparieren, um den Wechsel zu prüfen.',
                       'Update available. Choose Repair to review the change.')
-        elif state == 'repair':
+        elif state == 'repair' and not check_only:
             hint = tr('Einrichtung unvollständig. Wähle Reparieren.', 'Setup incomplete. Choose Repair.')
-        elif paused:
-            hint = tr('Zum Spielen den Treiber fortsetzen.', 'Resume the driver to play.')
-        elif self.setup.integration_changed:
+        elif not hint and self.setup.integration_changed:
             hint = tr('Zum Übernehmen einmal ab- und wieder anmelden.', 'Sign out and back in to apply the change.')
         elif sample['error'] == 'multiple':
             hint = tr('Für die Live-Anzeige nur einen Empfänger anschließen.',
@@ -221,15 +303,20 @@ class CompactModel(QObject):
             hint = tr('Prüfe den Gerätezugriff deiner Sitzung.', 'Check device permissions for this session.')
         elif sample['error'] == 'unavailable':
             hint = tr('Eingaben nicht lesbar. Empfänger erneut anschließen.', 'Cannot read inputs. Reconnect receiver.')
-        if dd2:
+        if self.live.blocked:
+            hint = tr('Kalibrierung unklar. Prüfe den Controller, bevor du die App erneut öffnest.',
+                      'Calibration uncertain. Check your controller before reopening the app.')
+        elif dd2:
             hint = (hint + ' ' + self.texts['dd2_notice']).strip()
         steam = bool(data.get('steam'))
         gamescope = bool(data.get('gamescope'))
-        actions = data.get('actions', ())
+        actions = () if check_only else data.get('actions', ())
         return dict(sample, appVersion=APP_VERSION, remoteApp=self.remote_app, bundled=TARGET, installed=token(data.get('installed')), paused=paused, steam=steam, gamescope=gamescope,
                     distro={'garuda': 'Garuda', 'cachyos': 'CachyOS'}.get(data.get('distribution'), ''),
                     busy=bool(self.setup.job or self.live.session_active or self.task), blocked=self.live.blocked,
-                    status=status, hint=hint, canCalibrate=self.allow_calibration(),
+                    status=status, hint=hint, managerPhase=phase, receiverDetail=detail,
+                    checkOnly=check_only, canTest=phase in ('', 'active') and not paused,
+                    canCalibrate=self.allow_calibration(),
                     canVibrate=bool(connected and sample.get('pid') in NATIVE_PIDS
                                     and self.vibrate and state not in ('repair', 'newer', 'paused')),
                     canSteam=('steam_off' if steam else 'steam_on') in actions and not self.live.blocked,
@@ -239,7 +326,13 @@ class CompactModel(QObject):
 
     @Slot(str)
     def action(self, name):
-        if self.reserved() or not self.panel() or self.setup.job:
+        if self.reserved() or not self.panel() or self.setup.job or self.live.blocked:
+            return
+        info = self.view
+        if info['checkOnly'] and name != 'updates':
+            return
+        if (name in ('pause', 'resume') and info['managerPhase']
+                and (not info['canPause'] or (name == 'resume') != info['paused'])):
             return
         if name in ('steam', 'gamescope', 'pause', 'resume'):
             if name in ('steam', 'gamescope'):
@@ -247,6 +340,8 @@ class CompactModel(QObject):
             self.setup.auxiliary(name)
             return
         if name not in ('calibrate', 'inputs', 'gyro', 'paddles', 'vibration', 'updates'):
+            return
+        if name in ('inputs', 'gyro') and not info['canTest']:
             return
         if name == 'vibration' and not self.view['canVibrate']:
             return
