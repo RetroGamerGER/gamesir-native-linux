@@ -6,6 +6,7 @@ from pathlib import Path
 import select
 import subprocess
 import sys
+import threading
 import time
 
 from artifacts import BackendError
@@ -16,6 +17,7 @@ from desktop_steam import _environment
 from release_download import ReleaseDownloader
 
 HANDOFF = 'GAMESIR_CONTROL_CENTER_HANDOFF'
+PARENT_CLEANUP = 'GAMESIR_CONTROL_CENTER_PARENT_CLEANUP'
 READY = b'GameSir-ready-v1 '
 ACK = b'continue\n'
 
@@ -42,7 +44,7 @@ def launch(path, record, commit, cancelled):
     expected = identity(record['app']['version'], record['tag'], driver['version'],
                         driver['size'], driver['sha256'])
     env = _environment()
-    env.update({HANDOFF: '1', 'APPIMAGE_EXTRACT_AND_RUN': '1'})
+    env.update({HANDOFF: '1', PARENT_CLEANUP: '1', 'APPIMAGE_EXTRACT_AND_RUN': '1'})
     # All arguments and environment come from the local application. The
     # signed path is under our own private directory. No shell, sudo or pkexec.
     checkpoint(cancelled)
@@ -107,6 +109,81 @@ class AppUpdater:
         trust = feed.policy((self.base / feed.POLICY_NAME).read_bytes())
         return feed.validate(feed.verified_envelope(raw, trust), now=self.clock(),
                              previous=previous, historical=historical)
+
+    def accept(self):
+        """Older starters wait for READY with the previous receipt still in place."""
+        legacy = os.environ.pop(PARENT_CLEANUP, None) != '1'
+        if legacy:
+            try:
+                previous = self.store.before_handoff()
+            except (OSError, ValueError):
+                legacy = False
+        if not accept_handoff():
+            return False
+        if legacy:
+            # The launcher releases its lock just after sending ACK. Keep the
+            # GUI responsive and use a separate descriptor from manual checks.
+            with suppress(RuntimeError, OSError):
+                worker = AppUpdater(self.base, self.store.directory)
+                threading.Thread(target=worker._legacy_cleanup, args=(previous,), daemon=True).start()
+        return True
+
+    def _legacy_cleanup(self, previous):
+        for _ in range(20):
+            try:
+                with self.store.locked():
+                    raw = self.store.installed()
+                    if raw is None or raw == previous:
+                        return
+                    current = self._read(raw, historical=True)
+                    if (current['app']['version'] != feed.APP_VERSION or current['tag'] != feed.TAG
+                            or current['driver']['version'] != REVIEW.version):
+                        return
+                    path = self.store.directory / (current['app']['sha256'] + '.AppImage')
+                    if os.environ.get('APPIMAGE') and Path(os.environ['APPIMAGE']) != path:
+                        return
+                    self._cleanup(current, raw, previous)
+                    return
+            except BackendError as error:
+                if error.code != 'update_store_busy':
+                    return
+                time.sleep(.025)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return
+
+    def _cleanup(self, current, raw, previous):
+        """Run under the store lock, strictly after a successful new launch.
+
+        history.json may describe a failed update. Only the pre-commit
+        installed receipt identifies the last working download.
+        """
+        if previous == raw or self.store.installed() != raw:
+            return
+        keep = {current['app']['sha256']}
+        old = None
+        if previous is not None:
+            old = self._read(previous, historical=True)
+            if old['app']['sha256'] in keep or self.store.find(old) is None:
+                return
+            keep.add(old['app']['sha256'])
+        if (self._read(raw, previous=old, historical=True) != current
+                or self.store.find(current) is None):
+            return
+        if previous is not None:
+            self.store.track(old, previous)
+        self.store.track(current, raw)
+        for digest in self.store.downloads():
+            if digest in keep or Path(os.environ.get('APPIMAGE', '')).name == digest + '.AppImage':
+                continue
+            with suppress(OSError, ValueError, subprocess.SubprocessError):
+                evidence = self.store.download_receipt(digest)
+                if evidence is None:
+                    continue
+                candidate = self._read(evidence, historical=True)
+                if (candidate['app']['sha256'] != digest or candidate['revision'] >= current['revision']):
+                    continue
+                self._read(raw, previous=candidate, historical=True)
+                self.store.discard(candidate, evidence, raw)
 
     def _history(self, preference_bytes):
         # Both the older desktop preferences and newer store are untrusted
@@ -236,6 +313,11 @@ class AppUpdater:
             self._read(raw, previous=record)
         show('starting')
         previous = self.store.installed()
+        if installing and previous != raw:
+            # A complete but unsuccessful candidate may be reused on retry or
+            # retired later. Recording its provenance never changes activation.
+            with suppress(OSError, ValueError):
+                self.store.track(record, raw)
 
         def commit():
             checkpoint(cancelled)
@@ -249,4 +331,8 @@ class AppUpdater:
             if installing and previous != raw and self.store.installed() == raw:
                 self.store.undo_activation(raw, previous)
             raise
+        if installing and previous != raw:
+            # Never translate a maintenance problem into a failed handoff.
+            with suppress(OSError, ValueError, subprocess.SubprocessError):
+                self._cleanup(record, raw, previous)
         return 'launched'

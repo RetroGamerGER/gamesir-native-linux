@@ -16,6 +16,7 @@ from artifacts import BackendError, HEX
 
 CATALOG_LIMIT = 16384
 DIRECTORY = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
+RECEIPT = 'download-'
 MAGIC = b'\x7fELF\x02\x01\x01\x00AI\x02'
 
 
@@ -108,6 +109,26 @@ class UpdateStore:
     def __init__(self, directory):
         self.directory = Path(directory)
         self._fd = None
+
+    def before_handoff(self):
+        """Snapshot installed.json before READY while a legacy launcher owns the lock.
+
+        Never wait for the parent here. It cannot release the lock until we reply.
+        No directory is created and this read-only descriptor is closed before READY.
+        """
+        require(self._fd is None)
+        with local_io():
+            fd = private_directory(self.directory)
+            try:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    self._fd = fd
+                    return self.installed()
+                raise BackendError('update_store_unavailable')
+            finally:
+                self._fd = None
+                os.close(fd)
 
     @contextmanager
     def locked(self):
@@ -238,3 +259,46 @@ class UpdateStore:
         name, size, digest = image_identity(record)
         self._publish(name, 0o700, write, image=(size, digest), cancelled=cancelled)
         return self.directory / name
+
+    def track(self, record, raw):
+        """Retain the signed download evidence, never use it to authorize a launch."""
+        _, _, digest = image_identity(record)
+        name = RECEIPT + digest + '.json'
+        if self._stat(name, 0o600) is None:
+            self._save(name, raw)
+
+    def downloads(self):
+        require(self._fd is not None)
+        for name in os.listdir(self._fd):
+            if name.startswith(RECEIPT) and name.endswith('.json'):
+                digest = name[len(RECEIPT):-5]
+                if HEX.fullmatch(digest):
+                    yield digest
+
+    def download_receipt(self, digest):
+        require(HEX.fullmatch(digest))
+        return self._catalog(RECEIPT + digest + '.json')
+
+    def discard(self, record, raw, active):
+        """Remove only an authenticated, unchanged pair of private files."""
+        name, size, digest = image_identity(record)
+        receipt = RECEIPT + digest + '.json'
+        with local_io():
+            old = self._stat(receipt, 0o600)
+            require(old and self.download_receipt(digest) == raw)
+            with self._read(name, 0o700) as stream:
+                info = None
+                if stream is not None:
+                    info = os.fstat(stream.fileno())
+                    require(verify(stream, size, digest, lambda: False))
+            require(active is not None and active != raw and self.installed() == active)
+            current = self._stat(receipt, 0o600)
+            require(current and os.path.samestat(old, current) and old.st_ctime_ns == current.st_ctime_ns)
+            if info is not None:
+                current = self._stat(name, 0o700)
+                require(current and os.path.samestat(info, current) and info.st_ctime_ns == current.st_ctime_ns)
+                os.unlink(name, dir_fd=self._fd)
+                current = self._stat(receipt, 0o600)
+                require(current and os.path.samestat(old, current) and old.st_ctime_ns == current.st_ctime_ns)
+            os.unlink(receipt, dir_fd=self._fd)
+            os.fsync(self._fd)

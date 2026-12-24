@@ -19,13 +19,13 @@ from package_wire import encode
 from release_download import COMPACT_URL, PREFIX, ReleaseDownloader
 
 
-def future(n=27, same_driver=False):
+def future(n=28, same_driver=False):
     item = catalog.example()
-    item['revision'] += n - 26
+    item['revision'] += n - 27
     item['tag'] = 'v0.1.0-pre-alpha.' + str(n - 15)
     item['app'].update(version=f'0.1.0.alpha{n}', size=len(DATA), sha256=hashlib.sha256(DATA).hexdigest())
     if not same_driver:
-        item['driver'].update(version=f'0.1.0.alpha3-{n + 6}', sha256='5' * 64)
+        item['driver'].update(version=f'0.1.0.alpha3-{n + 5}', sha256='5' * 64)
     for k, name in u.feed.filenames(item['app']['version'], item['driver']['version']).items():
         item[k]['filename'] = name
     return item
@@ -71,7 +71,7 @@ class Update(unittest.TestCase):
                          [COMPACT_URL, PREFIX + self.item['tag'] + '/' + self.item['app']['filename']])
         self.assertLessEqual(self.client.calls[0][1], 5)
         self.assertEqual(self.launched, [self.item])
-        self.assertIn(('downloading', '0.1.0.alpha27', '0.1.0.alpha3-33', 100), self.events)
+        self.assertIn(('downloading', '0.1.0.alpha28', '0.1.0.alpha3-33', 100), self.events)
         self.assertEqual([e[0] for e in self.events[-2:]], ['verifying', 'starting'])
         self.assertEqual(self.simulate(Reply(self.raw)), 'launched')  # No repeat image download.
         self.now += 4000
@@ -129,7 +129,7 @@ class Update(unittest.TestCase):
             self.updater.check(lambda: False)
 
     def test_previous_preference_and_downloaded_history_enforce_rollback(self):
-        self.assertEqual(self.simulate(Reply(self.raw), previous=encode(future(28)).hex()), 'local')
+        self.assertEqual(self.simulate(Reply(self.raw), previous=encode(future(29)).hex()), 'local')
         self.assertEqual(self.simulate(Reply(self.raw), Reply(DATA[:-1] + b'X')), 'failed')
         self.assertEqual(self.simulate(Reply(encode(catalog.example()))), 'local')
         self.assertEqual(self.simulate(manual=encode(catalog.example())), 'failed')
@@ -171,7 +171,7 @@ class Update(unittest.TestCase):
     def test_failed_launch_preserves_prior_activation_and_detects_local_corruption(self):
         self.assertEqual(self.simulate(Reply(self.raw), Reply(DATA)), 'launched')
         self.updater.start = Mock(side_effect=OSError('noexec'))
-        self.assertEqual(self.simulate(Reply(encode(future(28)))), 'failed')
+        self.assertEqual(self.simulate(Reply(encode(future(29)))), 'failed')
         with self.store.locked():
             self.assertEqual(self.store.installed(), self.raw)
             self.store.find(self.item).write_bytes(b'changed')
@@ -180,7 +180,7 @@ class Update(unittest.TestCase):
 
     def test_bad_next_download_opens_last_working_version_not_obsolete_starter(self):
         self.assertEqual(self.simulate(Reply(self.raw), Reply(DATA)), 'launched')
-        next_app = future(28)
+        next_app = future(29)
         next_app['app']['sha256'] = '8' * 64
         self.assertEqual(self.simulate(Reply(encode(next_app)), Reply(DATA)), 'launched')
         self.assertEqual(self.launched, [self.item, self.item])
@@ -199,13 +199,13 @@ class Update(unittest.TestCase):
         self.updater.start = self.start
         self.assertEqual(self.simulate(Reply(self.raw)), 'launched')
         self.updater.start = dead
-        self.assertEqual(self.simulate(Reply(encode(future(28)))), 'failed')
+        self.assertEqual(self.simulate(Reply(encode(future(29)))), 'failed')
         with self.store.locked():
             self.assertEqual(self.store.installed(), self.raw)
-            self.assertEqual(self.store.history(), encode(future(28)))
+            self.assertEqual(self.store.history(), encode(future(29)))
 
     def test_changed_metadata_rejected_in_gap_before_manual_activation(self):
-        self.assertEqual(self.simulate(Reply(encode(future(28))), Reply(status=404)), 'failed')
+        self.assertEqual(self.simulate(Reply(encode(future(29))), Reply(status=404)), 'failed')
         self.assertEqual(self.simulate(manual=self.raw), 'failed')
         self.assertFalse(self.launched)
 
@@ -213,6 +213,189 @@ class Update(unittest.TestCase):
         with self.store.locked():
             self.assertEqual(self.simulate(), 'failed')
         self.assertFalse(self.launched or self.client.calls)
+
+
+class Retention(unittest.TestCase):
+    """Use different bytes per release. No network, real signer or privilege prompts."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = Path(temp.name) / 'updates'
+        self.client = Client([])
+        self.events = []
+        self.updater = u.AppUpdater(catalog.ASSETS, self.directory, clock=lambda: catalog.NOW,
+                                    transport=lambda **kw: ReleaseDownloader(self.client, **kw),
+                                    start=self.start)
+        self.store = self.updater.store
+        self.enterContext(patch.object(u.feed, 'verified_envelope', side_effect=lambda raw, policy: raw))
+        self.enterContext(patch.dict(os.environ, {'APPIMAGE': '/outside/starter.AppImage'}))
+
+    def asset(self, n):
+        data = DATA[:100] + str(n).encode()
+        record = future(n, same_driver=True)
+        record['app'].update(sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+        return record, encode(record), data
+
+    def path(self, n):
+        return self.directory / (self.asset(n)[0]['app']['sha256'] + '.AppImage')
+
+    def start(self, path, item, commit, cancelled):
+        self.events.append(item['app']['version'])
+        commit()
+
+    def update(self, n, *, manual=False, data=None, cancelled=lambda: False):
+        item, raw, original = self.asset(n)
+        if not manual:
+            self.client.replies.append(Reply(raw))
+        if not self.path(n).exists():
+            self.client.replies.append(Reply(original if data is None else data))
+        result = self.updater.run(previous=None, automatic=not manual, manual=raw if manual else None,
+                                  cancelled=cancelled, progress=lambda *args: None)
+        self.assertFalse(self.client.replies)
+        return result
+
+    def seed(self, n):
+        item, raw, data = self.asset(n)
+        with self.store.locked():
+            self.store.install(item, lambda s: s.write(data), cancelled=lambda: False)
+            self.store.track(item, raw)
+            self.store.activate(raw)
+        return raw
+
+    def pair(self):
+        for n in (28, 29):
+            self.assertEqual(self.update(n), 'launched')
+
+    def assert_images(self, *versions):
+        self.assertEqual(set(self.directory.glob('*.AppImage')), {self.path(n) for n in versions})
+        for n in versions:
+            self.assertEqual(self.path(n).read_bytes(), self.asset(n)[2])
+
+    def test_rotate_only_after_ready_commit_and_ack_not_mtime(self):
+        self.pair()
+        os.utime(self.path(28), (2100000000, 2100000000))
+        def ready(path, record, commit, cancelled):
+            self.assert_images(28, 29, 30)
+            commit()
+            self.assert_images(28, 29, 30)
+        self.updater.start = ready
+        self.assertEqual(self.update(30, manual=True), 'launched')
+        self.assert_images(29, 30)
+        self.updater.start = self.start
+        self.assertEqual(self.update(31), 'launched')
+        self.assert_images(30, 31)
+        with self.store.locked():
+            self.assertEqual(self.store.installed(), self.asset(31)[1])
+            self.assertEqual(set(self.store.downloads()), {self.path(n).stem for n in (30, 31)})
+
+    def test_broken_ack_rolls_back_no_pruning_during_fallback_and_next_update_recovers(self):
+        self.pair()
+        def fail(path, record, commit, cancelled):
+            commit()
+            if path == self.path(30):
+                raise BrokenPipeError()
+        self.updater.start = fail
+        self.assertEqual(self.update(30), 'launched')
+        self.assert_images(28, 29, 30)
+        with self.store.locked():
+            self.assertEqual(self.store.installed(), self.asset(29)[1])
+            self.assertEqual(self.store.history(), self.asset(30)[1])
+        self.assertEqual(self.update(31), 'launched')
+        self.assert_images(29, 31)
+
+    def test_corrupt_download_and_launcher_failure_preserve_pair(self):
+        self.pair()
+        self.assertEqual(self.update(30, data=b'bad'), 'launched')
+        self.assertEqual(self.events[-1], '0.1.0.alpha29')
+        self.assert_images(28, 29)
+        self.updater.start = Mock(side_effect=OSError('noexec'))
+        self.assertEqual(self.update(30), 'failed')
+        self.assert_images(28, 29, 30)
+        self.updater.start = self.start
+        self.assertEqual(self.update(30), 'launched')
+        self.assert_images(29, 30)
+
+    def test_cancel_after_download_never_rotates(self):
+        self.pair()
+        self.updater.start = Mock(side_effect=BackendError('release_download_cancelled'))
+        self.assertEqual(self.update(30, cancelled=lambda: self.updater.start.called), 'cancelled')
+        self.assert_images(28, 29, 30)
+        with self.store.locked():
+            self.assertEqual(self.store.installed(), self.asset(29)[1])
+
+    def test_renewal_offline_and_same_version_do_not_rotate(self):
+        self.pair()
+        renewal = encode(dict(self.asset(29)[0], revision=99))
+        with patch.object(self.store, 'discard', side_effect=AssertionError):
+            for manual in (renewal, None):
+                self.assertEqual(self.updater.run(previous=None, automatic=False, manual=manual,
+                                                   cancelled=lambda: False, progress=lambda *a: None), 'launched')
+                self.assert_images(28, 29)
+
+    def test_untracked_modified_and_mismatched_images_survive(self):
+        self.pair()
+        self.path(28).write_bytes(b'changed')
+        stray = self.path(21)
+        stray.write_bytes(self.asset(21)[2])
+        stray.chmod(0o700)
+        self.assertEqual(self.update(30), 'launched')
+        receipt = self.directory / ('download-' + self.path(29).stem + '.json')
+        receipt.write_bytes(self.asset(22)[1])
+        self.assertEqual(self.update(31), 'launched')
+        self.assertEqual(self.path(28).read_bytes(), b'changed')
+        self.assertTrue(stray.exists())
+        self.assertTrue(self.path(29).exists())
+
+    def test_cleanup_error_never_undoes_a_confirmed_activation(self):
+        self.pair()
+        with patch('compact_store.os.unlink', side_effect=PermissionError()):
+            self.assertEqual(self.update(30), 'launched')
+        self.assert_images(28, 29, 30)
+        with self.store.locked():
+            self.assertEqual(self.store.installed(), self.asset(30)[1])
+        self.assertEqual(self.update(31), 'launched')
+        self.assert_images(30, 31)
+
+    def test_legacy_ack_and_original_launcher_without_new_protocol(self):
+        self.seed(25)
+        before = self.seed(26)
+        worker = u.AppUpdater(catalog.ASSETS, self.directory)
+        with self.store.locked():
+            self.assertEqual(worker.store.before_handoff(), before)
+            self.assert_images(25, 26)
+        self.seed(27)
+        with patch.dict(os.environ, {'APPIMAGE': str(self.path(27))}):
+            worker._legacy_cleanup(before)
+        self.assert_images(26, 27)
+
+    def test_legacy_wrong_receipt_wrong_path_or_repeat_no_deletion(self):
+        self.seed(25)
+        before = self.seed(26)
+        active = self.seed(27)
+        self.updater._legacy_cleanup(before)  # Different APPIMAGE path.
+        with patch.dict(os.environ, {'APPIMAGE': str(self.path(27))}):
+            self.updater._legacy_cleanup(active)
+            self.updater._legacy_cleanup(b'invalid')
+            self.seed(28)  # Another starter advanced before our cleanup could run.
+            self.updater._legacy_cleanup(before)
+        self.assert_images(25, 26, 27, 28)
+
+    def test_legacy_handshake_schedules_only_after_ack_and_only_for_legacy(self):
+        prior = self.seed(26)
+        other = u.AppUpdater(catalog.ASSETS, self.directory)
+        with self.store.locked(), patch.object(u, 'accept_handoff', return_value=False) as ack, \
+                patch.object(u.threading, 'Thread') as thread:
+            os.environ.pop(u.PARENT_CLEANUP, None)
+            self.assertFalse(other.accept())
+            thread.assert_not_called()
+            ack.return_value = True
+            with patch.dict(os.environ, {u.PARENT_CLEANUP: '1'}):
+                self.assertTrue(other.accept())
+                thread.assert_not_called()
+            self.assertTrue(other.accept())
+            self.assertEqual(thread.call_args.kwargs['args'], (prior,))
+            thread.return_value.start.assert_called_once_with()
 
 
 class Handoff(unittest.TestCase):

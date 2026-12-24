@@ -21,6 +21,12 @@ can start offline after local verification. No background service checks
 for updates while the app is closed. Linux loads the installed driver
 independently of the app.
 
+Starting with alpha27, a successful handoff keeps the active download
+and its last working predecessor. The original starter stays in place.
+Failed or cancelled updates do not retire a working copy. A verified
+candidate that failed to start can be reused or removed after a later
+successful upgrade. Files without verifiable download records are left alone.
+
 ### Driver included with alpha26
 
 Close games and controller tools. Finish any previously scheduled driver
@@ -68,6 +74,14 @@ Die ursprüngliche Datei bleibt unverändert. Offline kann die zuletzt
 erfolgreich übernommene Version nach einer lokalen Prüfung starten. Bei
 geschlossener App läuft keine Suche im Hintergrund. Linux lädt den
 installierten Treiber selbstständig.
+
+Ab alpha27 behält die App nach erfolgreicher Übergabe den aktuellen
+Download und seinen letzten funktionierenden Vorgänger. Die ursprüngliche
+Starterdatei bleibt erhalten. Bei einem Fehler oder Abbruch wird keine
+funktionierende Version entfernt. Ein vollständig geladener, aber nicht
+gestarteter Download kann beim nächsten Versuch wiederverwendet oder
+nach einem späteren erfolgreichen Update entfernt werden. Dateien ohne
+prüfbaren Downloadbeleg bleiben erhalten.
 
 ### Treiber in alpha26
 
@@ -147,6 +161,18 @@ offline reuse the installed receipt is verified as history and the bytes
 are checked again. Catalog expiry does not uninstall a working version.
 Removing this directory while the app is closed also removes local update
 history and managed images. It does not remove the driver.
+
+Alpha27 stores a copy of the signed catalog per managed download as
+`download-<sha256>.json`. These receipts are solely evidence for cleanup.
+They cannot authorize a launch, installation or downgrade. Cleanup checks
+the signature, release order, file identity, permissions and contents
+inside the locked private directory. The previous installed receipt,
+not the latest fetched catalog, identifies the working predecessor.
+For alpha25 and alpha26 starters, the child reads that receipt before
+signalling readiness and checks the new one under the lock after ACK.
+An offline reopen or a fallback after a failed handoff does not rotate
+the pair. Cleanup errors do not reverse activation. The handoff confirms
+the app and embedded payload before the separate driver authorization.
 
 The new process must load the GUI and verify its embedded payload. It reports
 its release identity and driver digest before the previous process confirms
