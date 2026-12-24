@@ -22,20 +22,23 @@ PUBLIC_30 = '0.1.0.alpha3-30'
 PUBLIC_31 = '0.1.0.alpha3-31'
 PUBLIC_32 = '0.1.0.alpha3-32'
 LOCAL_33 = '0.1.0.alpha3-33'
+LOCAL_34 = '0.1.0.alpha3-34'
 BOOT_PREDECESSORS = (LEGACY, PREVIOUS)
-HANDOVER_PREDECESSORS = (PUBLIC_25, PUBLIC_26, LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31, PUBLIC_32, LOCAL_33)
+HANDOVER_PREDECESSORS = (PUBLIC_25, PUBLIC_26, LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31, PUBLIC_32, LOCAL_33, LOCAL_34)
 PREDECESSORS = (*BOOT_PREDECESSORS, *HANDOVER_PREDECESSORS)
-TARGET = '0.1.0.alpha3-34'
+TARGET = '0.1.0.alpha3-35'
 HANDOVER_VERSIONS = (*HANDOVER_PREDECESSORS, TARGET)
-SOURCE = '4869af6fbec6d16402599c57876f7e872c8d8b95'
+SOURCE = '738272e5786e7b0c58d91d9ad70ca2eda719ec92'
 # Revision 25 introduced in-place handover for managed receivers.
 OLD_GUARDS = {
     'usr/lib/gamesir-native/prepare_remove.py': 'e0409e421cea644f1db05947cd16afbdd30bf4e51c2d141c6bc2d3d92f02547f',
     'usr/share/libalpm/hooks/60-gamesir-native-release.hook': '4a478c84c0bc347c0bc76968ac918e1063e374f49b1040381f343adf6769b44b',
     'usr/share/libalpm/hooks/60-gamesir-native-upgrade.hook': '1eaa0750b04e6edced4730e624b858df51387996ddea2f151727f8d3f8eccff9',
 }
-GUARD_FILES = {**OLD_GUARDS, 'usr/lib/gamesir-native/prepare_remove.py':
+HANDOVER_GUARDS = {**OLD_GUARDS, 'usr/lib/gamesir-native/prepare_remove.py':
                '00fe61b615a93b8df2ec132d782916aad2d417fefaea0e65c304296c1b195b5c'}
+GUARD_FILES = {**HANDOVER_GUARDS, 'usr/lib/gamesir-native/prepare_remove.py':
+               '198088e0d3eaec00458e01f1b32ab3dce32229ff5fdbd3876119b4fcee515bff'}
 ACTIVATION_FILES = {
     'usr/lib/gamesir-native/activate_first_install.py': '8629bfdc89f34fc9c0cd28495703472cfa2b66754ffebb9aae47348f28f0d803',
     'usr/share/libalpm/hooks/99-gamesir-native-first-install.hook': '4302198e402eee7bfeb15f75f2bd0d084bdd25dcae4bacd20141c056f4b08e42',
@@ -44,10 +47,11 @@ HISTORY = (*(f'0.1.0.alpha3-{n}' for n in ('16', '17', '18', '19', '20', '20.1',
 GUARDS = {version: OLD_GUARDS for version in HISTORY}
 for version in BOOT_PREDECESSORS:
     GUARDS[version] = {**OLD_GUARDS, **ACTIVATION_FILES}
-for version in HANDOVER_VERSIONS:
-    GUARDS[version] = {**GUARD_FILES, **ACTIVATION_FILES}
-REVIEW = Review('core', TARGET, '30c2bd757a08cc497bf6211c25ddd002b692820946d8d50ac5c94998a1941fcf',
-                2072849, SOURCE, 'vlocal-34', DEPENDENCIES, HISTORY, tuple(GUARD_FILES.items()))
+for version in HANDOVER_PREDECESSORS:
+    GUARDS[version] = {**HANDOVER_GUARDS, **ACTIVATION_FILES}
+GUARDS[TARGET] = {**GUARD_FILES, **ACTIVATION_FILES}
+REVIEW = Review('core', TARGET, 'acd1cd405cdc03d4d4800faf73823b48e9d1095275f2640054043459b2368f99',
+                2076870, SOURCE, 'vlocal-35', DEPENDENCIES, HISTORY, tuple(GUARD_FILES.items()))
 CORE_ACTIONS = ('install', 'repair', 'remove')
 MANAGER_ACTIONS = ('pause', 'resume', 'recover')
 ACTIONS = (*CORE_ACTIONS, *MANAGER_ACTIONS, *INTEGRATIONS)

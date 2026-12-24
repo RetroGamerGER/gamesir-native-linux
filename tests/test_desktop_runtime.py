@@ -18,7 +18,7 @@ import desktop_runtime as rt
 from artifacts import BackendError
 
 KERNEL = '7.3.8-1-cachyos'
-VERSION = '0.1.0.alpha3-34'
+VERSION = '0.1.0.alpha3-35'
 PUBLIC_26 = '0.1.0.alpha3-26'
 BASE = '0.1.0.alpha3'
 SOURCE = '8AF4202815708402A51EAB3'
@@ -111,7 +111,7 @@ class RuntimeTests(unittest.TestCase):
         self.received.append(request)
         if request == 'resume':
             self.reply['paused'] = False
-        elif request == 'release':
+        elif request in ('pause', 'release'):
             self.reply.update(paused=True, returned=True)
         return dict(self.reply)
 
@@ -130,6 +130,7 @@ class RuntimeTests(unittest.TestCase):
             self.write(rt.MODULE / 'parameters' / name, 'Y')
         for pid in rt.PIDS:
             self.write(rt.DRIVER / ('acquire_' + pid), '')
+            self.write(rt.DRIVER / ('return_xpad_' + pid), '')
 
     def running(self):
         self.package()
@@ -397,9 +398,22 @@ class RuntimeTests(unittest.TestCase):
             rt.upgrade_source(KERNEL, rt.PUBLIC_32)
         with self.assertRaisesRegex(BackendError, 'host_changed'):
             rt.upgrade_source(KERNEL, rt.LOCAL_33)
+        with self.assertRaisesRegex(BackendError, 'host_changed'):
+            rt.upgrade_source(KERNEL, rt.LOCAL_34)
         self.assertEqual(rt.inspect_runtime(KERNEL, VERSION)['state'], 'restart')
         with self.assertRaisesRegex(BackendError, 'host_changed'):
             rt.upgrade_source(KERNEL, VERSION)
+
+    def test_35_requires_every_xpad_endpoint_while_34_remains_upgradable(self):
+        self.running()
+        for pid in rt.PIDS:
+            path = rt.DRIVER / ('return_xpad_' + pid)
+            path.unlink()
+            with self.subTest(pid=pid):
+                self.assertEqual(self.inspect()['state'], 'restart')
+                self.assertEqual(rt.upgrade_source(KERNEL, rt.LOCAL_34), SOURCE)
+            self.write(path, '')
+        self.assertEqual(self.inspect()['state'], 'missing')
 
     def test_sunset_pause_requires_same_identity_and_xpad(self):
         row = dict(phase='released', pid='0924', present=True, busy=False,
@@ -413,10 +427,12 @@ class RuntimeTests(unittest.TestCase):
     def test_upgrade_26_requires_existing_features_then_the_new_106b_interface(self):
         self.running()
         self.receiver()
-        for revision in (rt.LOCAL_27, rt.PUBLIC_28, rt.LOCAL_29, rt.PUBLIC_30, rt.PUBLIC_31, rt.PUBLIC_32, rt.LOCAL_33):
+        for revision in (rt.LOCAL_27, rt.PUBLIC_28, rt.LOCAL_29, rt.PUBLIC_30, rt.PUBLIC_31, rt.PUBLIC_32,
+                         rt.LOCAL_33, rt.LOCAL_34):
             self.assertEqual(rt.upgrade_source(KERNEL, revision), SOURCE)
         (rt.DRIVER / 'acquire_106b').unlink()
-        for revision in (rt.LOCAL_27, rt.PUBLIC_28, rt.LOCAL_29, rt.PUBLIC_30, rt.PUBLIC_31, rt.PUBLIC_32, rt.LOCAL_33):
+        for revision in (rt.LOCAL_27, rt.PUBLIC_28, rt.LOCAL_29, rt.PUBLIC_30, rt.PUBLIC_31, rt.PUBLIC_32,
+                         rt.LOCAL_33, rt.LOCAL_34):
             self.assertEqual(rt.inspect_runtime(KERNEL, revision)['state'], 'restart')
             with self.assertRaisesRegex(BackendError, 'host_changed'):
                 rt.upgrade_source(KERNEL, revision)
@@ -535,10 +551,13 @@ class RuntimeTests(unittest.TestCase):
                 (rt.LOCAL_29, '0.1.0.alpha3-32', SOURCE),
                 (rt.PUBLIC_30, VERSION, SOURCE),
                 (rt.PUBLIC_31, VERSION, SOURCE),
-                (rt.PUBLIC_32, VERSION, 'unexpected'),
-                (rt.PUBLIC_32, VERSION, None),
-                (rt.LOCAL_33, VERSION, 'unexpected'),
-                (rt.LOCAL_33, VERSION, None),
+                (rt.PUBLIC_32, VERSION, SOURCE),
+                (rt.LOCAL_33, VERSION, SOURCE),
+                (rt.LOCAL_34, VERSION, SOURCE),
+                (rt.PUBLIC_32, rt.LOCAL_34, 'unexpected'),
+                (rt.PUBLIC_32, rt.LOCAL_34, None),
+                (rt.LOCAL_33, rt.LOCAL_34, 'unexpected'),
+                (rt.LOCAL_33, rt.LOCAL_34, None),
                 (rt.PUBLIC_30, rt.LOCAL_29, SOURCE),
                 (rt.LOCAL_29, rt.PUBLIC_28, SOURCE),
                 (rt.PUBLIC_28, rt.PUBLIC_31, 'unexpected'),
@@ -589,22 +608,29 @@ class RuntimeTests(unittest.TestCase):
         self.check_same_source_handover(rt.PUBLIC_30, '106b', waiting=True)
 
     def test_31_to_34_requires_changed_module_and_reacquires_109c(self):
-        self.check_same_source_handover(rt.PUBLIC_31, after=VERSION, previous='previous-build')
+        self.check_same_source_handover(rt.PUBLIC_31, after=rt.LOCAL_34, previous='previous-build')
 
     def test_31_to_34_reacquires_waiting_106b(self):
-        self.check_same_source_handover(rt.PUBLIC_31, '106b', waiting=True, after=VERSION, previous='previous-build')
+        self.check_same_source_handover(rt.PUBLIC_31, '106b', waiting=True, after=rt.LOCAL_34, previous='previous-build')
 
     def test_32_to_34_reacquires_active_106b(self):
-        self.check_same_source_handover(rt.PUBLIC_32, '106b', after=VERSION)
+        self.check_same_source_handover(rt.PUBLIC_32, '106b', after=rt.LOCAL_34)
 
     def test_32_to_34_reacquires_waiting_109c(self):
-        self.check_same_source_handover(rt.PUBLIC_32, '109c', waiting=True, after=VERSION)
+        self.check_same_source_handover(rt.PUBLIC_32, '109c', waiting=True, after=rt.LOCAL_34)
 
     def test_33_to_34_reacquires_active_109c(self):
-        self.check_same_source_handover(rt.LOCAL_33, '109c', after=VERSION)
+        self.check_same_source_handover(rt.LOCAL_33, '109c', after=rt.LOCAL_34)
 
     def test_33_to_34_reacquires_waiting_106b(self):
-        self.check_same_source_handover(rt.LOCAL_33, '106b', waiting=True, after=VERSION)
+        self.check_same_source_handover(rt.LOCAL_33, '106b', waiting=True, after=rt.LOCAL_34)
+
+    def test_34_to_35_reacquires_active_109c_with_changed_module(self):
+        self.check_same_source_handover(rt.LOCAL_34, after=VERSION, previous='previous-build')
+
+    def test_32_to_35_reacquires_waiting_106b_with_changed_module(self):
+        self.check_same_source_handover(rt.PUBLIC_32, '106b', waiting=True,
+                                        after=VERSION, previous='previous-build')
 
     def check_same_source_handover(self, before, product='109c', waiting=False, *,
                                    after=rt.PUBLIC_31, previous=SOURCE):
@@ -635,10 +661,13 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual([a[2] for a in self.changes], ['start', 'enable'])
 
     def test_driver_34_keeps_explicit_pause_when_upgrading_32(self):
-        self.check_paused_update(rt.PUBLIC_32, VERSION, SOURCE)
+        self.check_paused_update(rt.PUBLIC_32, rt.LOCAL_34, SOURCE)
 
     def test_driver_34_keeps_explicit_pause_when_upgrading_33(self):
-        self.check_paused_update(rt.LOCAL_33, VERSION, SOURCE)
+        self.check_paused_update(rt.LOCAL_33, rt.LOCAL_34, SOURCE)
+
+    def test_driver_35_keeps_explicit_pause_when_upgrading_34(self):
+        self.check_paused_update(rt.LOCAL_34, VERSION, 'previous-build')
 
     def test_unchanged_source_does_not_authorize_reusing_a_running_module(self):
         self.running()
@@ -646,7 +675,7 @@ class RuntimeTests(unittest.TestCase):
         for before, after in (('0.1.0.alpha3-25', PUBLIC_26), (rt.PUBLIC_28, rt.LOCAL_29),
                               (rt.PUBLIC_28, rt.PUBLIC_30), (rt.LOCAL_29, rt.PUBLIC_30),
                               (rt.PUBLIC_28, rt.PUBLIC_31), (rt.LOCAL_29, rt.PUBLIC_31), (rt.PUBLIC_30, rt.PUBLIC_31),
-                              (rt.PUBLIC_32, VERSION), (rt.LOCAL_33, VERSION)):
+                              (rt.PUBLIC_32, rt.LOCAL_34), (rt.LOCAL_33, rt.LOCAL_34)):
             args = dict(prior_paused=False, replaced=True, previous_source=SOURCE, verified_from=before)
             result = rt.finish_change('repair', self.release, after, self.steps.append, **args)
             self.assertEqual(result['state'], 'restart')
@@ -724,7 +753,7 @@ class RuntimeTests(unittest.TestCase):
         self.check_paused_update(rt.PUBLIC_30, rt.PUBLIC_31, SOURCE)
 
     def test_31_to_34_preserves_preexisting_pause_with_no_managed_devices(self):
-        self.check_paused_update(rt.PUBLIC_31, VERSION, 'previous-build')
+        self.check_paused_update(rt.PUBLIC_31, rt.LOCAL_34, 'previous-build')
 
     def check_paused_update(self, before, after, previous):
         self.package()
@@ -778,7 +807,8 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.request('pause'), 'paused')
         for action in rt.INTEGRATIONS:
             self.assertEqual(self.request(action), 'paused')
-        self.assertEqual(self.received.count('release'), 1)
+        self.assertEqual(self.received.count('pause'), 1)
+        self.assertNotIn('release', self.received)
         self.assertNotIn('resume', self.received)
         self.assertEqual(self.request('resume'), 'missing')
         self.save()
@@ -792,6 +822,7 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(BackendError, 'runtime_conflict'):
             self.request('pause')
         self.assertNotIn('release', self.received)
+        self.assertNotIn('pause', self.received)
         self.reply.update(paused=True, returned=False, tmr={'busy_ports': []})
         with patch.object(rt.time, 'monotonic', side_effect=[0, 61]):
             with self.assertRaisesRegex(BackendError, 'activation_failed'):
@@ -801,6 +832,143 @@ class RuntimeTests(unittest.TestCase):
     def paused_port(self, product, driver, phase='blocked'):
         return dict(pid=product, observed_pid=product, phase=phase, present=True,
                     observed_driver=driver, busy=False, status_conflict='')
+
+    def direct_pause(self, product):
+        port, row, device = self.recovery(product)
+        owner = port / (port.name + ':1.0/driver')
+        xpad = rt.DRIVER.with_name('xpad')
+        xpad.mkdir(exist_ok=True)
+        owner.unlink()
+        owner.symlink_to(xpad)
+        receipt = dict(device=dict(device, driver='xpad'), origin_pid=product)
+        self.save(paused=True, paused_xpad={port.name: receipt})
+        row.update(phase='released', observed_driver='xpad', origin_pid=product,
+                   error='', xpad_confirmed=True)
+        self.reply.update(return_state='xpad', returned=True)
+        return port, row, receipt
+
+    def test_explicit_direct_pause_rechecks_receipt_and_live_xpad_before_resume(self):
+        for product in ('109c', '106b'):
+            with self.subTest(product=product):
+                self.received.clear()
+                self.direct_pause(product)
+                self.assertEqual(self.request('pause'), 'paused')
+                self.assertEqual(self.request('resume'), 'waiting')
+                self.assertEqual(self.received.count('resume'), 1)
+                self.assertNotIn('release', self.received)
+        self.assertFalse(self.changes)
+
+    def test_manager_worker_dashboard_and_resume_after_same_id_xpad_pause(self):
+        import desktop_client
+        import test_desktop_plan as plan
+        import test_service_manager as f
+        from test_service_pause import Host
+
+        self.running()
+        xpad = rt.DRIVER.with_name('xpad')
+        xpad.mkdir()
+        for product in ('109c', '106b', '105e', '0924'):
+            interface = self.receiver(product)
+            port = interface.parent
+            owner = interface / 'driver'
+            self.write(port / 'busnum', '1')
+            self.write(port / 'devnum', '10')
+            st = port.stat()
+            token = f'{BOOT}:{port.resolve()}:{st.st_dev}:{st.st_ino}:1:10:{product}'
+            host = Host([f.service.Device(port.name, token, 'hub', product, 1, 10, 'xpad')])
+            host.boot_id = BOOT
+            manager = f.service.Manager(host, lambda: host.now)
+            manager.tick()
+            native = host.devices[port.name]
+            proof = f.proof(native)
+            host.attest[port.name] = (0, proof)
+            host.complete('bootstrap', output=proof)
+            manager.tick()
+            manager.tick()
+            self.assertEqual(manager.entries[port.name].phase, 'active')
+
+            def peer(daemon, request='status'):
+                self.assertEqual(daemon, 77)
+                self.assertIn(request, ('pause', 'resume', 'status'))
+                return manager.command(request)
+
+            def advance(dt):
+                host.now += dt
+                if manager.entries[port.name].phase == 'ending':
+                    host.complete('end')
+                manager.tick()
+                if host.devices[port.name].driver == 'xpad' and owner.resolve() != xpad:
+                    owner.unlink()
+                    owner.symlink_to(xpad)
+
+            with (self.subTest(product=product), patch.object(rt, '_manager', peer),
+                  patch.object(rt, '_saved', host.load), patch.object(rt.time, 'monotonic', lambda: host.now),
+                  patch.object(rt.time, 'sleep', advance)):
+                self.assertEqual(self.request('pause'), 'paused')
+                self.assertLess(host.now, 5)
+                self.assertEqual(host.calls.count(('end', port.name)), 1)
+                self.assertTrue(manager.status()['devices'][port.name]['xpad_confirmed'])
+                public = plan.snapshot(VERSION, state='waiting')[0]
+                result = desktop_client.with_manager(public, f.service.desktop_status(manager))
+                self.assertEqual(result['manager']['return_state'], 'xpad')
+                self.assertIn('resume', result['actions'])
+                self.assertEqual('remove' in result['actions'], product in ('105e', '0924'))
+                self.assertEqual(host.devices[port.name].token, token)
+                self.assertEqual(self.request('resume'), 'waiting')
+                manager.tick()
+                self.assertEqual(host.devices[port.name], native)
+                owner.unlink()
+                owner.symlink_to(rt.DRIVER)
+                host.complete('bootstrap', output=proof)
+                manager.tick()
+                manager.tick()
+                self.assertEqual(f.service.desktop_status(manager)['phase'], 'active')
+                self.assertFalse(host.saved.get('paused_xpad'))
+
+    def test_direct_pause_does_not_authorize_package_work(self):
+        self.direct_pause('109c')
+        for action in ('repair', 'remove', 'install'):
+            with self.subTest(action=action), self.assertRaisesRegex(BackendError, 'receiver_xpad'):
+                rt.pre_change(action, VERSION)
+        self.save(paused=True)
+        with self.assertRaisesRegex(BackendError, 'receiver_xpad'):
+            rt.pre_change('remove', VERSION)
+        self.assertEqual(self.received, ['status'])
+        self.assertFalse(self.changes)
+
+    def test_direct_pause_requires_matching_idle_management_and_usb_owner(self):
+        port, row, receipt = self.direct_pause('106b')
+        for changes in (dict(xpad_confirmed=False), dict(xpad_confirmed=1), dict(end_confirmed=False),
+                        dict(origin_pid='0924'), dict(error='stale'), dict(observed_driver='gs_native'),
+                        dict(phase='active'), dict(observed_pid='109c'), dict(busy=True)):
+            with self.subTest(changes=changes), patch.dict(row, changes), self.assertRaises(BackendError):
+                self.request('resume')
+        self.assertIsNone(rt._pause_return(self.reply, rt.LOCAL_34))
+        for saved in ({}, {'1-1': receipt}, {port.name: None}, {port.name: dict(receipt, origin_pid='109c')},
+                      *({port.name: dict(receipt, device=dict(receipt['device'], **fields))} for fields in (
+                          dict(token='wrong:106b'), dict(port='1-4'), dict(driver='gs_native'), dict(pid='109c')))):
+            self.save(paused=True, paused_xpad=saved)
+            with self.subTest(saved=saved), self.assertRaises(BackendError):
+                self.request('resume')
+        self.save(paused=True, paused_xpad={port.name: receipt})
+        self.write(port / 'devnum', '11')
+        with self.assertRaises(BackendError):
+            self.request('resume')
+        self.write(port / 'devnum', '10')
+        owner = port / (port.name + ':1.0/driver')
+        owner.unlink()
+        owner.symlink_to(rt.DRIVER)
+        for action in ('pause', 'resume'):
+            with self.subTest(action=action), self.assertRaises(BackendError):
+                self.request(action)
+        self.assertEqual(set(self.received), {'status'})
+
+    def test_legacy_manager_never_receives_pause_command(self):
+        self.running()
+        self.uid = 0
+        state = rt.manager_change('pause', KERNEL, rt.LOCAL_34, self.steps.append, prior_paused=False)
+        self.assertEqual(state['state'], 'paused')
+        self.assertEqual(self.received, ['status', 'release', 'status'])
 
     def test_explicit_pause_exits_on_confirmed_receiver_block_after_return_attempt(self):
         self.running()
@@ -813,7 +981,7 @@ class RuntimeTests(unittest.TestCase):
                     self.save()
 
                     def manager(pid, request='status'):
-                        if request == 'release':
+                        if request == 'pause':
                             self.received.append(request)
                             self.save(paused=True, leases={'1-2.3': {}})
                             self.reply.update(paused=True)
@@ -831,7 +999,7 @@ class RuntimeTests(unittest.TestCase):
                         with self.assertRaisesRegex(BackendError, 'receiver_blocked'):
                             self.request('pause')
                     wait.assert_called_once()
-                    self.assertEqual(self.received, ['status', 'status', 'release', 'status'])
+                    self.assertEqual(self.received, ['status', 'status', 'pause', 'status'])
                     self.assertTrue(rt._saved()['paused'])
                     self.assertIn('1-2.3', rt._saved()['leases'])
         self.assertFalse(self.changes)

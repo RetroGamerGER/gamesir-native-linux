@@ -40,6 +40,19 @@ This test requires the native motion sensor and does not change calibration.
 
 ## Empfängerstatus
 
+**Lokaler Teststand alpha31 mit Treiber -35.** Schließe Spiele und
+Controller-Programme. Wähle **Pausieren** und lass den Empfänger
+eingesteckt. „Xbox-Treiber aktiv“ bedeutet, dass `xpad` die bisherige
+USB-Kennung übernommen hat. Bei Dragon’s Dogma 2 (`106b`) zeigt die App
+weiterhin „Testphase“. Prüfe die Eingaben separat. „Xbox-Modus bestätigt“
+erscheint nur bei `100a/xpad`.
+
+Mit **Fortsetzen** wechselst du wieder zu GameSir. Für Updates und
+Reparaturen bei `109c/xpad` und `106b/xpad` zuerst fortsetzen. Für die
+Deinstallation warte bei diesen beiden Kennungen auf den Xbox-Modus oder
+ziehe nur den Empfänger ab, bis „Empfänger entfernt“ erscheint. Die App
+prüft den Status automatisch. Eine unbestätigte Übergabe bleibt gesperrt.
+
 **Lokaler Teststand alpha30 mit Treiber -34.** Zeigt die App bei
 „Xbox-Modus ausstehend“ die Schaltfläche **GameSir wieder verbinden**,
 kannst du den Empfänger eingesteckt lassen. Schließe Spiele und Steam.

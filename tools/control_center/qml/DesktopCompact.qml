@@ -31,7 +31,7 @@ Rectangle {
     readonly property color alert: light ? "#b43638" : "#ff9f9b"
     readonly property color onAccent: light ? "#ffffff" : "#102e29"
     readonly property string phase: info.managerPhase
-    readonly property color statusInk: info.returnState === "stock" ? ok
+    readonly property color statusInk: info.returnState === "stock" || info.returnState === "xpad" ? ok
         : info.returnState === "native" ? (light ? "#775000" : "#ffda85")
         : phase === "blocked" ? alert
         : info.paused ? (light ? "#2158ad" : "#94caff")

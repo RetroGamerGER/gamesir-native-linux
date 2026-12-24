@@ -33,7 +33,7 @@ class Launcher(unittest.TestCase):
         self.entry = self.home / '.local/share/applications' / menu.ENTRY
         self.entry.parent.mkdir()
         self.versions, self.raw, self.data, self.paths = {}, {}, {}, {}
-        for n in (25, 26, 27, 28, 30, 31):
+        for n in (25, 26, 27, 28, 31, 32):
             item = future(n, same_driver=True)
             data = DATA[:100] + str(n).encode()
             sha = hashlib.sha256(data).hexdigest()
@@ -86,7 +86,7 @@ class Launcher(unittest.TestCase):
         self.verify_pair(28, 27)
         os.environ['APPIMAGE'] = str(self.stable)
         inode = self.entry.stat().st_ino
-        for n, prior in ((30, 28), (31, 30)):
+        for n, prior in ((31, 28), (32, 31)):
             self.download(n)
             self.store.activate(self.raw[n])
             self.promote(n, prior)
@@ -225,24 +225,24 @@ class Launcher(unittest.TestCase):
 
     def test_newer_installation_wins(self):
         self.setup_menu()
-        self.store.activate(self.raw[30])
+        self.store.activate(self.raw[31])
         self.promote()
         self.assertFalse(self.stable.exists())
-        self.assertEqual(self.store.installed(), self.raw[30])
+        self.assertEqual(self.store.installed(), self.raw[31])
 
     def test_broken_ack_never_switches_menu(self):
         self.setup_menu()
-        self.download(30)
+        self.download(31)
         def broken(path, record, commit, cancelled):
             commit()
             raise BrokenPipeError()
         self.app.start = broken
         with self.assertRaises(BrokenPipeError):
-            self.app._open(self.versions[30], self.raw[30], True, lambda: False, lambda *args: None)
+            self.app._open(self.versions[31], self.raw[31], True, lambda: False, lambda *args: None)
         self.assertEqual(self.store.installed(), self.raw[28])
         self.assertEqual(self.start.read_bytes(), self.data[26])
         self.assertFalse(self.stable.exists())
-        self.assertIsNone(self.store.pending_menu(self.versions[30]))
+        self.assertIsNone(self.store.pending_menu(self.versions[31]))
 
     def retry_stable(self):
         os.environ['APPIMAGE'] = str(self.stable)
@@ -304,10 +304,10 @@ class Launcher(unittest.TestCase):
         self.setup_menu()
         self.promote()
         self.verify_pair(28, 27)
-        self.download(30)
-        self.store.activate(self.raw[30])
-        self.promote(30, 28)
-        self.verify_pair(30, 28)
+        self.download(31)
+        self.store.activate(self.raw[31])
+        self.promote(31, 28)
+        self.verify_pair(31, 28)
 
     def test_packaged_extraction_wrapper(self):
         self.setup_menu()

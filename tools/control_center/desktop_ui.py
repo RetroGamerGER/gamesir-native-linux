@@ -10,7 +10,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 
 from i18n import choose_language
-from desktop_client import MUTABLE, recoverable
+from desktop_client import MUTABLE, direct_pause, recoverable
 from desktop_plan import PLATFORMS, PREDECESSORS, TARGET
 
 
@@ -98,6 +98,10 @@ ERRORS = {
                          'Eine gespeicherte Pause bleibt auch nach einem Neustart bestehen.',
                          'Receiver return is unconfirmed. Check the status again. '
                          'A saved pause persists across restarts.'),
+    'receiver_xpad': ('Wähle für Updates und Reparaturen „Fortsetzen“. Warte zum Deinstallieren '
+                      'auf den Xbox-Modus oder ziehe den GameSir-Empfänger ab und prüfe den Status erneut.',
+                      'Choose Resume before updating or repairing. To uninstall, wait for Xbox mode '
+                      'or unplug the GameSir receiver and check the status again.'),
     'receiver_update_failed': ('Die App konnte die Vorbereitung für den nächsten Neustart nicht bestätigen. '
                                'Wähle „Aktualisieren“, um den Status zu prüfen.',
                                'The app could not confirm that the update is scheduled for your next restart. '
@@ -391,6 +395,7 @@ class DesktopModel(QObject):
     def actions(self):
         data = self.snapshot
         if (self.closed or data['state'] in LOCKED or not manager_allows(data)
+                or direct_pause(data.get('manager', {}))
                 or not re.fullmatch('[0-9a-f]{64}', token(data.get('fingerprint')))):
             return ()
         offered = data.get('actions', ())
@@ -436,7 +441,7 @@ class DesktopModel(QObject):
         if 'manager' in self.snapshot and state not in LOCKED:
             if not manager_allows(self.snapshot):
                 delay = 1000
-            elif state == 'paused':
+            elif state == 'paused' or direct_pause(self.snapshot['manager']):
                 delay = 3500
         if delay and not self.closed and not self.reserved() and not self.job and not self.review:
             self.timer.start(delay)
@@ -556,10 +561,10 @@ class DesktopModel(QObject):
                           'Leave the receiver plugged in. The app is checking the GameSir driver connection.')
             elif action == 'pause' and self.step in ('activating', 'verifying'):
                 title = tr('Rückgabe läuft', 'Returning receiver')
-                body = tr('Lass den Empfänger eingesteckt. Nach Sitzungsende prüft der Dienst '
-                          'die Rückgabe bis zu 30 Sekunden lang.',
-                          'Keep the receiver plugged in. After the session ends, the service '
-                          'checks the return for up to 30 seconds.')
+                body = tr('Lass den Empfänger eingesteckt. Der Dienst prüft, ob der Xbox-Treiber '
+                          'xpad übernimmt. Das kann bis zu 30 Sekunden dauern.',
+                          'Keep the receiver plugged in. The service checks whether the Xbox '
+                          'driver xpad takes over. This can take up to 30 seconds.')
             elif self.step in ('receiver_update', 'receiver_handover'):
                 body = tr('Lass den USB-Empfänger eingesteckt und die App geöffnet.',
                           'Leave the USB receiver plugged in and keep the app open.')

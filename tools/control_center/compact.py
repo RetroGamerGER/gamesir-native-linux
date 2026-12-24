@@ -5,7 +5,7 @@ import time
 
 from PySide6.QtCore import QObject, Property, QRunnable, QThreadPool, QTimer, Signal, Slot
 
-from desktop_client import recoverable, valid_return_status
+from desktop_client import direct_pause, recoverable, valid_return_status
 from desktop_ui import token
 from desktop_inputs import NATIVE_PIDS
 from gyro_pose import GyroPose
@@ -276,6 +276,17 @@ class CompactModel(QObject):
             status = tr('Empfänger entfernt', 'Receiver removed')
             hint = tr('GameSir bleibt pausiert. Stecke den Empfänger wieder ein, um den Modus zu prüfen.',
                       'GameSir stays paused. Plug the receiver back in to check its mode.')
+        elif phase == 'paused' and result == 'xpad':
+            status = tr('Xbox-Treiber aktiv', 'Xbox driver active')
+            if direct_pause(manager):
+                hint = tr('Für Reparaturen fortsetzen. Deinstallation erst mit 100a oder ohne Empfänger.',
+                          'Resume to repair. Uninstall only with USB ID 100a or the receiver unplugged.')
+                if pid == '106b':
+                    status = tr('xpad aktiv · Testphase', 'xpad active · Preview')
+            else:
+                hint = tr('xpad nutzt die bisherige USB-Kennung.', 'xpad uses the same USB ID.')
+                if 'resume' in self.setup.snapshot.get('actions', ()):
+                    hint += tr(' Mit „Fortsetzen“ wechselst du zu GameSir.', ' Choose Resume to switch to GameSir.')
         elif phase == 'paused' and result in ('stock', 'native'):
             if result == 'stock':
                 status = tr('Xbox-Modus bestätigt', 'Xbox mode confirmed')
@@ -330,7 +341,7 @@ class CompactModel(QObject):
         elif state == 'repair' and not check_only and data.get('installed') != TARGET:
             hint = tr('Update verfügbar. Wähle Reparieren, um den Wechsel zu prüfen.',
                       'Update available. Choose Repair to review the change.')
-        elif state == 'repair' and not check_only:
+        elif state == 'repair' and not check_only and not direct_pause(manager):
             hint = tr('Einrichtung unvollständig. Wähle Reparieren.', 'Setup incomplete. Choose Repair.')
         elif not hint and self.setup.integration_changed:
             hint = tr('Zum Übernehmen einmal ab- und wieder anmelden.', 'Sign out and back in to apply the change.')

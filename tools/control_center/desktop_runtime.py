@@ -17,7 +17,8 @@ import subprocess
 import time
 
 from artifacts import BackendError
-from desktop_plan import HISTORY, LOCAL_27, LOCAL_29, LOCAL_33, PUBLIC_28, PUBLIC_30, PUBLIC_31, PUBLIC_32, TARGET
+from desktop_plan import (HISTORY, LOCAL_27, LOCAL_29, LOCAL_33, LOCAL_34, PUBLIC_28, PUBLIC_30,
+                          PUBLIC_31, PUBLIC_32, TARGET)
 from desktop_tmr import INTEGRATIONS
 from package_host import ENV, MODINFO, checked_executable, command, protected, read
 
@@ -110,10 +111,11 @@ def _loaded():
 def _matches(loaded, base, source, version):
     # The DKMS version alone cannot distinguish the sets of exact claim endpoints.
     required = PIDS
-    if version in HISTORY and version not in (PUBLIC_32, LOCAL_33):
+    if version in HISTORY and version not in (PUBLIC_32, LOCAL_33, LOCAL_34):
         required = DD2_PIDS if version in (LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31) else LEGACY_PIDS
     return (bool(source) and loaded == (base, source) and
-            all((DRIVER / ('acquire_' + pid)).is_file() for pid in required))
+            all((DRIVER / ('acquire_' + pid)).is_file() for pid in required)
+            and (version != TARGET or all((DRIVER / ('return_xpad_' + pid)).is_file() for pid in PIDS)))
 
 
 def _receiver(manager=None):
@@ -253,7 +255,7 @@ def _restore_after_release(saved):
 
 def _manager(pid, request='status'):
     """Only trust a private socket owned by the exact process shown by systemd."""
-    _require(pid > 0 and request in ('status', 'release', 'resume', 'recover'))
+    _require(pid > 0 and request in ('status', 'release', 'pause', 'resume', 'recover'))
     protected(SOCKET.parent, directory=True)
     info = SOCKET.lstat()
     _require(stat.S_ISSOCK(info.st_mode) and not info.st_uid and not info.st_mode & 0o077)
@@ -294,12 +296,20 @@ def pre_change(action, installed):
         _require(action in ('install', 'repair', 'remove', 'pause', 'resume', 'recover', *INTEGRATIONS))
         _live()
         unit, saved = _service(), _saved()
+        package_change = action in ('install', 'repair', 'remove')
+        # A same-ID pause proves ownership by xpad, not return to 100a.
+        # Leave the guard's release and release-upgrade barriers intact.
+        if package_change and saved and saved.get('paused_xpad') and not _prior_boot(saved):
+            raise BackendError('receiver_xpad')
         if not installed:
             _require(unit['LoadState'] == 'not-found' and not MODULE.exists())
         if unit['ActiveState'] == 'active':
             reply = _manager(int(unit['MainPID']))
             _require(not saved or saved['paused'] == reply['paused'])
             _require(type(reply.get('tmr', {})) is dict and not reply.get('tmr', {}).get('busy_ports'))
+            if package_change and any(e.get('pid') in HANDOVER_PIDS and e.get('xpad_confirmed') is True
+                                      for e in reply['devices'].values()):
+                raise BackendError('receiver_xpad')
             if action == 'recover':
                 _require(installed == TARGET and reply.get('return_state') == 'recoverable'
                          and _pause_return(reply) == 'blocked', 'receiver_blocked')
@@ -324,7 +334,7 @@ def pre_change(action, installed):
 
 def _pause_return(reply, version=TARGET):
     """Only classify a complete, idle scan from the authenticated manager."""
-    if version != TARGET:
+    if version not in (TARGET, LOCAL_34):
         return 'returned' if reply.get('returned') is True else None
     if (reply['paused'] is not True or reply.get('scan_error') != '' or reply.get('port_errors') != {}
             or reply.get('upgrade_ready') is not False or type(reply.get('tmr')) is not dict
@@ -340,20 +350,49 @@ def _pause_return(reply, version=TARGET):
         if (entry.get('phase') == 'blocked' and product in HANDOVER_PIDS
                 and entry.get('observed_driver', '') in ('gs_native', 'xpad', None)):
             blocked = True
-        elif (entry.get('phase') != 'released' or product not in ('100a', '105e', '0924')
+        elif (entry.get('phase') != 'released' or product not in PIDS
               or entry.get('observed_driver') != 'xpad'):
+            return None
+        elif product in HANDOVER_PIDS and (
+                version != TARGET or entry.get('xpad_confirmed') is not True
+                or entry.get('end_confirmed') is not True or entry.get('error') != ''
+                or entry.get('origin_pid') not in (product, '100a')):
             return None
     if blocked:
         return 'blocked' if reply.get('returned') is False else None
     return 'returned' if reply.get('returned') is True else None
 
 
-def _verify_resume(reply, unit):
+def _verify_xpad(reply, saved):
+    """Recheck the manager's same-ID receipt against the live USB lifetime."""
+    devices = {p: e for p, e in reply['devices'].items() if e.get('pid') in HANDOVER_PIDS}
+    receipts = (saved or {}).get('paused_xpad', {})
+    _require(type(receipts) is dict and receipts.keys() == devices.keys(), 'verification_failed')
+    if not devices:
+        return
+    _require(saved['paused'] and not saved['leases'] and saved.get('boot_id') == read(BOOT_ID, 64),
+             'verification_failed')
+    targets = {}
+    for port, entry in devices.items():
+        receipt = receipts[port]
+        _require(type(receipt) is dict and receipt.get('origin_pid') == entry['origin_pid']
+                 and type(receipt.get('device')) is dict, 'verification_failed')
+        device = receipt['device']
+        token = device.get('token')
+        _require(device.get('port') == port and device.get('pid') == entry['pid']
+                 and device.get('driver') == 'xpad' and isinstance(token, str)
+                 and token.endswith(':' + entry['pid']), 'verification_failed')
+        targets[port] = token
+    _check_receivers(targets, xpad=True)
+
+
+def _verify_resume(reply, unit, version=TARGET):
     """An explicit resume must never erase the budget during unresolved recovery."""
-    status = _pause_return(reply)
+    status = _pause_return(reply, version)
     _require(status != 'blocked', 'receiver_blocked')
     _require(status == 'returned')
     saved = _saved()
+    _verify_xpad(reply, saved)
     boot = read(BOOT_ID, 64)
     # A reboot may leave a deliberate pause with no managed ports. Require
     # this boot's persisted decision and no unexplained native USB binding.
@@ -434,10 +473,11 @@ def manager_change(action, kernel, version, progress, *, prior_paused):
             return result
         desired = action == 'pause' if action in ('pause', 'resume') else prior_paused
         if desired != prior_paused:
-            if action == 'resume' and version == TARGET:
-                _verify_resume(reply, unit)
+            if action == 'resume' and version in (TARGET, LOCAL_34):
+                _verify_resume(reply, unit, version)
             progress('activating')
-            reply = _manager(pid, 'release' if desired else 'resume')
+            pause = 'pause' if version == TARGET else 'release'
+            reply = _manager(pid, pause if desired else 'resume')
             _require(reply['paused'] is desired, 'activation_failed')
         progress('verifying')
         if action == 'pause':
@@ -452,6 +492,8 @@ def manager_change(action, kernel, version, progress, *, prior_paused):
         reply = _manager(pid)
         _require(reply['paused'] is desired and _service()['MainPID'] == str(pid)
                  and (action != 'pause' or _pause_return(reply, version) == 'returned'), 'verification_failed')
+        if action == 'pause' and version == TARGET:
+            _verify_xpad(reply, _saved())
         result = _health(kernel, version, reply)
         _require(result['state'] in ('ready', 'waiting', 'missing', 'active', 'paused'), 'verification_failed')
         return result
@@ -548,23 +590,27 @@ def handover_snapshot(prior_paused):
     return (pid, targets) if targets else None
 
 
-def _check_receivers(targets, *, native=False):
-    """Verify USB lifetime and the expected owner for an upgrade or recovery."""
+def _check_receivers(targets, *, native=False, xpad=False):
+    """Verify the exact USB lifetime and owner for an upgrade, pause or recovery."""
+    _require(not (native and xpad), 'activation_failed')
     boot = read(BOOT_ID, 64)
     _require(BOOT_FORMAT.fullmatch(boot), 'activation_failed')
     for port, token in targets.items():
         _require(re.fullmatch(r'[0-9]+-[0-9]+(?:\.[0-9]+)*', port), 'activation_failed')
         product = token.rpartition(':')[2]
-        _require(product in HANDOVER_PIDS and (DRIVER / ('release_upgrade_' + product)).is_file(),
+        endpoint = 'return_xpad_' if xpad else 'release_upgrade_'
+        _require(product in HANDOVER_PIDS and (DRIVER / (endpoint + product)).is_file(),
                  'activation_failed')
         path = USB / port
         stamp = path.stat()
         bus, address = int(read(path / 'busnum', 16)), int(read(path / 'devnum', 16))
         observed = f'{boot}:{path.resolve()}:{stamp.st_dev}:{stamp.st_ino}:{bus}:{address}:{product}'
         driver = path / (port + ':1.0') / 'driver'
+        expected = DRIVER.with_name('xpad') if xpad else DRIVER
         _require(observed == token and read(path / 'idVendor', 32).lower() == '3537'
                  and read(path / 'idProduct', 32).lower() == product
-                 and ((driver.is_symlink() and driver.resolve() == DRIVER) if native else not os.path.lexists(driver))
+                 and ((driver.is_symlink() and driver.resolve(strict=True) == expected)
+                      if native or xpad else not os.path.lexists(driver))
                  and os.path.samestat(stamp, path.stat()), 'activation_failed')
 
 

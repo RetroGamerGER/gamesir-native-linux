@@ -197,11 +197,38 @@ class DesktopStatus(unittest.TestCase):
                     self.assertFalse(data['actions'] or data['auto_update'])
         self.payload.invoke.assert_not_called()
 
+    def test_confirmed_xpad_distinguishes_direct_pause_from_stock_and_preserves_package_barrier(self):
+        row = dict(self.row, schema=2, phase='paused', paused=True, remaining=0,
+                   return_state='xpad', driver='xpad')
+        for pid in ('109c', '106b', '0924', '105e'):
+            with self.subTest(pid=pid):
+                self.path.write_text(json.dumps(dict(row, pid=pid)))
+                state = self.show('paused', 'xpad')
+                self.assertEqual(state['state'], 'paused')
+                self.assertIn('resume', state['actions'])
+                self.assertNotIn('pause', state['actions'])
+                self.assertNotIn('recover', state['actions'])
+                for action in ('repair', 'remove'):
+                    self.assertEqual(action in state['actions'], pid in ('105e', '0924'))
+        self.payload.invoke.assert_not_called()
+
+    def test_new_direct_pause_cancels_a_previous_removal_preview(self):
+        before = self.show('receiver_wait')
+        self.path.write_text(json.dumps(dict(self.row, schema=2, phase='paused', paused=True, remaining=0,
+                                             return_state='xpad', pid='106b', driver='xpad')))
+        self.app.execute('remove', before['fingerprint'], Mock())
+        self.payload.invoke.assert_not_called()
+
     def test_malformed_return_status_cannot_open_an_action_or_expose_private_fields(self):
         row = dict(self.row, schema=2, phase='paused', paused=True, return_state='stock', pid='100a', driver='xpad')
         for delta in (dict(schema=1), dict(schema=3), dict(paused=False), dict(paused=1), dict(phase='active'),
                       dict(return_state='absent'), dict(return_state=['stock']), dict(return_state='failed'),
                       dict(return_state='native'), dict(return_state='private value'), dict(origin_pid='106b'),
+                      dict(return_state='xpad'), dict(return_state='xpad', pid='1022'),
+                      dict(return_state='xpad', pid='109c', driver='gs_native'),
+                      dict(return_state='xpad', pid='106b', driver='free'),
+                      dict(return_state='xpad', pid='105e', phase='blocked'),
+                      dict(return_state='xpad', pid='0924', remaining=1),
                       dict(stamp=self.now - 3_000_000_001), dict(remaining=False), dict(remaining=1),
                       dict(pid='106b'), dict(driver='free'), dict(driver='gs_native'), dict(pid=[]),
                       dict(return_state='native', pid='105e'), dict(return_state='native', driver='gs_native', pid='106b'),

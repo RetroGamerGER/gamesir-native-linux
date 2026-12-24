@@ -100,7 +100,7 @@ def archive(destination, rows):
 
 
 DESKTOP_SOURCES = {
-    'driver-34': 'de1b1ecd567e89df84b84d002489e2b52cf8a2a9c8e54a134bd2f2c36439b17a',
+    'driver-35': 'bcc07462ca815617fbbda73a544e6ce99c4dcaef4a5e60b05c6f465da9f8edec',
     'companions': '1b16d85bb3bea7c9358ba84bf97c58c64c705c60fe9ae849b77611e0407d9706',
 }
 
@@ -203,7 +203,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('previous', 'sources', 'lock', 'current', 'dest'):
         parser.add_argument('--' + name, required=True, type=Path)
-    parser.add_argument('--desktop-sources', type=Path, help='reviewed driver-34 and companions directories')
+    parser.add_argument('--desktop-sources', type=Path, help='reviewed driver-35 and companions directories')
     args = parser.parse_args()
     if real_effective_uid() == 0:
         parser.error('Use the ordinary user; this tool never installs or publishes')

@@ -164,7 +164,7 @@ class CompactDashboard(unittest.TestCase):
             self.item('desktopConfirm')
             self.click('desktopCancel')
             self.item('compactDashboard')
-        self.model.receive(fixture('newer', installed='0.1.0.alpha3-35'))
+        self.model.receive(fixture('newer', installed='0.1.0.alpha3-36'))
         for name in ('Repair', 'Remove'):
             self.assertFalse(self.item('compact' + name).isEnabled())
         self.assertFalse(self.driver.writes)
@@ -199,7 +199,7 @@ class CompactDashboard(unittest.TestCase):
         self.wait(lambda: self.model.step == 'building')
         self.assertIn('aktualisieren', self.item('compactSetupTitle').property('text'))
         self.assertEqual(self.item('compactStep2').property('text'),
-                         '0.1.0.alpha3-26  →  0.1.0.alpha3-34')
+                         '0.1.0.alpha3-26  →  0.1.0.alpha3-35')
         self.assertFalse(self.model.review)
         self.assertIn('Neustart', self.item('compactInstallationNotice').property('text'))
         self.assertIn('Vibrationsmotoren', self.item('compactInstallationNotice').property('text'))
@@ -225,7 +225,7 @@ class CompactDashboard(unittest.TestCase):
             status = self.item('compactInstallationStatus')
             self.assertIn(keep, status.property('text'))
             self.assertIn(restart, status.property('text'))
-            self.assertEqual(self.item('compactStep2').property('text'), '0.1.0.alpha3-24  →  0.1.0.alpha3-34')
+            self.assertEqual(self.item('compactStep2').property('text'), '0.1.0.alpha3-24  →  0.1.0.alpha3-35')
             self.assertFalse(self.model.review)
         self.driver.result = fixture('scheduled', installed='0.1.0.alpha3-24', actions=[], auto_update=False,
                                      fingerprint='', step='', error='')
@@ -238,7 +238,7 @@ class CompactDashboard(unittest.TestCase):
             self.assertEqual(self.item('compactSetupTitle').property('text'), title)
             self.assertIn(close, self.item('compactInstallationStatus').property('text'))
             self.assertEqual(self.item('compactStep1').property('text'), installed + '  ·  0.1.0.alpha3-24')
-            self.assertEqual(self.item('compactStep2').property('text'), planned + '  ·  0.1.0.alpha3-34')
+            self.assertEqual(self.item('compactStep2').property('text'), planned + '  ·  0.1.0.alpha3-35')
             self.assertIn('kernel', self.item('compactInstallationStatus').property('text').lower())
         self.assertFalse(self.model.timer.isActive())
         self.assertFalse(self.model.view['busy'])
@@ -383,6 +383,9 @@ class CompactDashboard(unittest.TestCase):
             ('blocked', 'failed', '106b', 'xpad', 'Rückgabe fehlgeschlagen', 'Receiver return failed'),
             ('paused', 'absent', '', '', 'Empfänger entfernt', 'Receiver removed'),
             ('paused', 'native', '109c', 'free', 'Empfänger im nativen Modus', 'Receiver in native mode'),
+            ('paused', 'xpad', '106b', 'xpad', 'xpad aktiv · Testphase', 'xpad active · Preview'),
+            *(('paused', 'xpad', pid, 'xpad', 'Xbox-Treiber aktiv', 'Xbox driver active')
+              for pid in ('109c', '105e', '0924')),
             ('paused', 'stock', '100a', 'xpad', 'Xbox-Modus bestätigt', 'Xbox mode confirmed'))
         for width, height in ((938, 604), (660, 564), (320, 990)):
             self.window.resize(width, height)
@@ -409,6 +412,11 @@ class CompactDashboard(unittest.TestCase):
                         self.assertIn(pid, self.item('compactReceiverDetail').property('text'))
                     else:
                         self.assertFalse(self.window.findChild(QObject, 'compactReceiverDetail').isVisible())
+                    if result == 'xpad':
+                        self.assertIn('xpad', self.item('compactReceiverDetail').property('text'))
+                        self.assertEqual('100a' in hint, pid in ('109c', '106b'))
+                        for control in ('Repair', 'Remove'):
+                            self.assertEqual(self.item('compact' + control).isEnabled(), pid in ('105e', '0924'))
                     self.assertFalse(self.panel.view['connected'] or self.panel.view['canCalibrate']
                                      or self.panel.view['canTest'] or self.panel.view['canVibrate'])
                     label = (width, phase, result, code)
@@ -418,6 +426,14 @@ class CompactDashboard(unittest.TestCase):
                         point = item.mapToScene(QPointF(item.width(), item.height()))
                         self.assertTrue(0 < point.x() <= width and 0 < point.y() <= height, (label, name, point))
         self.assertFalse(self.driver.writes or self.panel.commands or self.engine.qml_errors)
+
+    def test_incomplete_installation_does_not_offer_repair_during_direct_pause(self):
+        self.open()
+        manager = dict(phase='paused', paused=True, remaining=0, return_state='xpad', pid='109c', driver='xpad')
+        self.model.receive(fixture('repair', manager=manager, actions=['repair', 'remove']))
+        self.assertIn('100a', self.item('compactHint').property('text'))
+        self.assertFalse(self.item('compactRepair').isEnabled() or self.item('compactRemove').isEnabled())
+        self.assertTrue(self.model.timer.isActive())
 
     def test_manager_status_and_buttons_fit_compact_view(self):
         self.open()

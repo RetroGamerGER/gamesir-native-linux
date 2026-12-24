@@ -21,7 +21,7 @@ from desktop_client import DesktopController
 from desktop_ui import ERRORS, create_desktop
 
 
-VERSION = '0.1.0.alpha3-34'
+VERSION = '0.1.0.alpha3-35'
 CORE = 'gamesir-native-dkms'
 REMOVALS = ['gamesir-native-trigger-bridge', 'gamesir-native-steam-gamescope',
             'gamesir-native-steam', 'gamesir-native-tmr-helper', CORE]
@@ -197,6 +197,13 @@ class Desktop(unittest.TestCase):
         self.assertIn('Check the status again', self.item('Body').property('text'))
         self.assertFalse(self.controller.writes)
 
+    def test_xpad_package_guard_is_explained_in_both_languages(self):
+        self.open(fixture('failed', error='receiver_xpad', actions=[]))
+        self.assertIn('GameSir-Empfänger ab', self.item('Body').property('text'))
+        self.click('En')
+        self.assertIn('unplug the GameSir receiver', self.item('Body').property('text'))
+        self.assertFalse(self.controller.writes)
+
     def test_pause_progress_explains_actual_return_window(self):
         self.controller.hold_step = 'verifying'
         self.controller.proceed.clear()
@@ -206,9 +213,11 @@ class Desktop(unittest.TestCase):
         self.wait(lambda: self.model.step == 'verifying')
         self.assertIn('Rückgabe läuft', self.model.view['title'])
         self.assertIn('30 Sekunden', self.model.view['body'])
+        self.assertIn('xpad', self.model.view['body'])
         self.model.setLanguage('en')
         self.assertIn('Returning receiver', self.model.view['title'])
         self.assertIn('30 seconds', self.model.view['body'])
+        self.assertIn('xpad', self.model.view['body'])
         self.controller.proceed.set()
         self.wait(lambda: self.model.job is None)
         self.check_only_write('pause')
@@ -319,7 +328,7 @@ class Desktop(unittest.TestCase):
         self.assertFalse(self.controller.writes)
 
     def test_newer_install_is_untouched_even_when_offered_an_action(self):
-        self.open(fixture('newer', installed='0.1.0.alpha3-35', error='unsupported_version'))
+        self.open(fixture('newer', installed='0.1.0.alpha3-36', error='unsupported_version'))
         self.assertIn('bleibt erhalten', self.model.view['body'])
         for action in ('install', 'repair', 'remove', 'resume', 'unexpected'):
             self.model.request(action)

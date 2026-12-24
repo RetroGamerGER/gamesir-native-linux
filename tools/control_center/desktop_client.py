@@ -143,6 +143,8 @@ def valid_return_status(data):
     if phase == 'paused':
         if result == 'stock':
             return pid == '100a' and driver == 'xpad'
+        if result == 'xpad':
+            return pid in NATIVE_PIDS and driver == 'xpad'
         if result == 'absent':
             return pid == driver == ''
         return result == 'native' and pid in ('106b', '109c') and driver in ('free', 'xpad')
@@ -211,6 +213,11 @@ def recoverable(result, manager):
             and manager.get('return_state') == 'recoverable' and valid_return_status(manager))
 
 
+def direct_pause(manager):
+    """These receivers need a separate stock return or absence for package work."""
+    return manager.get('return_state') == 'xpad' and manager.get('pid') in ('109c', '106b')
+
+
 def with_manager(result, manager):
     # Only narrow the plan. Keep its original fingerprint for the root worker,
     # which independently rechecks the host, private socket, and device leases.
@@ -218,10 +225,12 @@ def with_manager(result, manager):
     if phase not in MUTABLE:
         actions = ['recover'] if recoverable(result, manager) else []
         return dict(result, manager=manager, actions=actions, auto_update=False)
-    hidden = 'pause' if phase == 'paused' else 'resume'
+    hidden = {'pause' if phase == 'paused' else 'resume', 'recover'}
+    if direct_pause(manager):
+        hidden.update(('remove', 'repair'))
     state = 'paused' if phase == 'paused' and result['state'] in MANAGED else result['state']
     return dict(result, state=state, manager=manager,
-                actions=[a for a in result['actions'] if a not in (hidden, 'recover')])
+                actions=[a for a in result['actions'] if a not in hidden])
 
 
 class DesktopController:

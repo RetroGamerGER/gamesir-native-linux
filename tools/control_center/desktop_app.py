@@ -148,7 +148,7 @@ def smoke(base):
         # All native editions share the same explicit calibration and motor actions.
         cases = [(None, pid) for pid in desktop_inputs.NATIVE_PIDS]
         cases.extend((previous, '109c') for previous in PREDECESSORS)
-        cases.extend((PREDECESSORS[-1], pid) for pid in ('106b', '0924'))
+        cases.extend((PREDECESSORS[-1], pid) for pid in desktop_inputs.NATIVE_PIDS if pid != '109c')
         for distro, (previous, pid) in ((d, case) for d in PLATFORMS for case in cases):
             controller = Synthetic(distro, previous, pid)
             calls = []
@@ -166,12 +166,15 @@ def smoke(base):
                     raise RuntimeError('Unexpected initial state')
                 if not engine.window.findChild(QObject, 'compactCalibrate') or engine.window.grabWindow().isNull():
                     raise RuntimeError('Dashboard missing')
-                if previous == PREDECESSORS[-1] and pid in ('109c', '106b'):
-                    for phase, result, observed, owner in (
+                if previous == PREDECESSORS[-1]:
+                    returns = [('paused', 'xpad', pid, 'xpad')]
+                    if pid in ('109c', '106b'):
+                        returns.extend((
                             ('blocked', 'recoverable', pid, 'gs_native'),
                             ('blocked', 'native', pid, 'gs_native'), ('blocked', 'failed', pid, 'xpad'),
                             ('paused', 'absent', '', ''), ('paused', 'native', pid, 'free'),
-                            ('paused', 'stock', '100a', 'xpad')):
+                            ('paused', 'stock', '100a', 'xpad')))
+                    for phase, result, observed, owner in returns:
                         data = dict(schema=2, daemon=123, stamp=1000, pid=observed, driver=owner, phase=phase,
                                     paused=True, remaining=0, return_state=result)
                         manager = _validate_status(data, {'MainPID': '123'}, 2000)
@@ -181,11 +184,13 @@ def smoke(base):
                         if (view['returnState'] != result or view['managerPhase'] != phase
                                 or view['checkOnly'] != (phase == 'blocked') or not view['hint']
                                 or view['canPause'] != (phase == 'paused') or view['connected']
+                                or result == 'xpad' and (view['canTest'] or view['canCalibrate']
+                                    or view['canVibrate'] or f'{pid} · xpad' not in view['receiverDetail']
+                                    or model.view['canRemove'] != (pid in ('105e', '0924')))
                                 or view['canRecover'] != (result == 'recoverable')
                                 or engine.window.findChild(QObject, 'compactRecover').isVisible() != view['canRecover']
                                 or controller.calls != [first] or engine.qml_errors):
                             raise RuntimeError('Unexpected packaged return status ' + result)
-                if previous == PREDECESSORS[-1] and pid in ('109c', '106b', '0924'):
                     for phase, paused, owner in (('receiver_wait', False, 'gs_native'),
                                                  ('returning', True, 'gs_native'),
                                                  ('blocked', True, 'xpad'), ('paused', True, ''),
