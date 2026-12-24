@@ -8,7 +8,7 @@ die anfängliche USB-Kennung (`origin_pid`), die Bindung der Schnittstelle 0
 vor der Übernahme (`claim_driver`) und den Anlass (`claim_reason`). Der
 Anlass beschreibt den Scan bei Dienststart, neuem Systemstart, kontrollierter
 Wiederübernahme, manuellem Fortsetzen, Gerätewechsel oder regulärer Erkennung.
-Fehlende Angaben älterer Sitzungen erscheinen als `unknown`.
+Bei älteren Sitzungen können `claim_driver` und `claim_reason` den Wert `unknown` haben.
 
 Die aktuelle Übernahme kann direkt bei `106b` oder `109c` beginnen, auch
 nach einer früheren Sitzung aus `100a`. `handover=1` bezeichnet einen

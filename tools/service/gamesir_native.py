@@ -1876,7 +1876,9 @@ class Manager:
             if not self.budget_available(port):
                 self.entries[port] = Entry(device, "cooldown", origin_pid=device.pid)
                 continue  # Budget checked before acquisition, including free IF0.
-            why = ('service_restart' if restarts.get(port) == device else
+            # Only the checked one-shot xpad restart above can get this far
+            # with a previously attempted token (105e and 0924).
+            why = ('service_restart' if device.token in self.attempted or restarts.get(port) == device else
                    'replacement' if port in replacements else reason)
             entry = self.entries[port] = Entry(device, "checking_start", origin_pid=device.pid,
                                                claim_reason=why, claim_driver=device.driver or 'free')

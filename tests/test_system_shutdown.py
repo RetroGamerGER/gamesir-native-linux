@@ -305,6 +305,8 @@ class Shutdown(unittest.TestCase):
                     continue
                 self.assertEqual(self.h.calls[-2:], [('claim', '2-1'), ('bootstrap', '2-1')])
                 self.assertEqual(self.h.saved['budgets'], {'2-1': [0, self.h.now]})
+                self.assertEqual(manager.entries['2-1'].claim_reason, 'service_restart')
+                self.assertEqual(manager.entries['2-1'].claim_driver, 'xpad')
                 self.h.complete('bootstrap', output=self.h.attest['2-1'][1])
                 manager.tick()
                 manager.tick()
