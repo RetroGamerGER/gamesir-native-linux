@@ -133,7 +133,7 @@ Item {
                     Repeater {
                         model: tools.inputs ? ["A", "B", "X", "Y", "LB", "RB", "L3", "R3", "Select", "Start",
                             "Home", "Share", "M", "Up", "Down", "Left", "Right", "L4", "R4", "L5", "R5"]
-                            : screen.v.pid === "106b" ? ["L4", "R4", "L5", "R5", "M"] : ["L4", "R4", "L5", "R5"]
+                            : screen.v.hasM1 ? ["L4", "R4", "L5", "R5", "M"] : ["L4", "R4", "L5", "R5"]
                         Rectangle {
                             required property string modelData
                             readonly property bool down: screen.v.buttons.includes(modelData)
@@ -144,7 +144,7 @@ Item {
                             Text {
                                 id: key
                                 anchors.centerIn: parent
-                                text: parent.modelData === "M" && screen.v.pid === "106b" ? "M1"
+                                text: parent.modelData === "M" && screen.v.hasM1 ? "M1"
                                     : ({Up:"↑", Down:"↓", Left:"←", Right:"→"})[parent.modelData] || parent.modelData
                                 color: parent.down ? "#0f2924" : "#dce4e8"
                                 font.pixelSize: 14
@@ -155,7 +155,7 @@ Item {
                 LabelLine {
                     visible: tools.tool === "paddles"
                     text: (screen.v.steam ? "" : screen.t("Aktiviere zuerst Steam Input. ", "Enable Steam Input first. "))
-                        + (screen.v.pid === "106b" ? screen.t("M1 ist die vordere Taste „M“. ", "M1 is the front button marked “M”. ") : "")
+                        + (screen.v.hasM1 ? screen.t("M1 ist die vordere Taste „M“. ", "M1 is the front button marked “M”. ") : "")
                         + screen.t("Nach dem Aktivieren einmal ab- und wieder anmelden. Wähle dein Spiel in Steam und öffne das Controller-Layout. Unter „Layout bearbeiten“ kannst du jeder Zusatztaste eine Aktion zuweisen. Drücke die Tasten hier zum Testen.",
                                    "Sign out and back in after enabling. Select a game in Steam, open its controller layout and choose Edit Layout to assign actions to the extra buttons. Press them here to test.")
                 }
@@ -198,8 +198,8 @@ Item {
                                    "Choose a motor for a short pulse at 40% strength.")
                 }
                 LabelLine {
-                    visible: tools.tool === "vibration" && screen.v.connected && screen.v.pid === "106b"
-                    text: screen.panel.texts.dd2_notice
+                    visible: tools.tool === "vibration" && screen.v.connected && screen.v.hasM1
+                    text: screen.v.pid === "0924" ? screen.panel.texts.sunset_notice : screen.panel.texts.dd2_notice
                 }
                 GridLayout {
                     Layout.fillWidth: true

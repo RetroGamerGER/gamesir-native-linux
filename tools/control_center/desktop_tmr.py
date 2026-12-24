@@ -17,10 +17,10 @@ TMR = 'gamesir-native-tmr-helper'
 STEAM = 'gamesir-native-steam'
 GAMESCOPE = 'gamesir-native-steam-gamescope'
 ARCHIVES = {
-    'tmr.pkg.tar.gz': (TMR, '0.1.0.alpha1-5', 21276,
-                       '79a453afa08333f8441b4a038494c8321cd859eb26d383fd01e214e8d7191c38'),
-    'steam.pkg.tar.zst': (STEAM, '0.1.0.alpha3-1', 22553,
-                          'eb4a71424a9dd07b233337def6af6846e7f6b83c9bf26223f0614c047ec44d64'),
+    'tmr.pkg.tar.gz': (TMR, '0.1.0.alpha1-7', 21280,
+                       '3b935a2c46d62fc5edda08af4316bf5b6104a534bd155b294b2dfa0783ba87e0'),
+    'steam.pkg.tar.zst': (STEAM, '0.1.0.alpha3-2', 22627,
+                          'ba8156fd3c84015734e442f626a1968f12c51473e3b969f4cd12b65ff46139a1'),
     'gamescope.pkg.tar.zst': (GAMESCOPE, '0.1.0.alpha1-1', 41295,
                               '33a77a04c46c74220e42a5c84e777c4f3316fdf53f61387f0fde3d019b9f3058'),
 }
@@ -44,7 +44,7 @@ HELPER_FILES = {
     '/usr/lib/gamesir-control-center/tmr-maintenance/tmr_helper.py':
         'e7aa0310a75f09e8880241af78fd905c250ba82823556b209196445b55d93a77',
     '/usr/lib/gamesir-control-center/tmr-maintenance/tmr_wire.py':
-        '86d14ce0542da6e92681c960d00942ec485c6d371f9d8e97ff56e5fc87f54eb1',
+        '58f6b3cf653edce0ae439a2b7e849df6df3298ce13fd20bd0f40e0a1d67cc670',
     '/usr/share/polkit-1/actions/io.github.RetroGamerGER.gamesir_native.control_center.tmr.policy':
         '9b9684c68e56214398147f88b6658bb3b137e8e1440d05a0668aa813e8029341',
 }
@@ -86,7 +86,7 @@ def override_enabled():
 def helper_installed(inventory):
     """Report opt-in files only. The live option is private to the manager."""
     version = inventory.get(TMR)
-    if version not in ('0.1.0.alpha1-4', VERSIONS[TMR]):
+    if version not in ('0.1.0.alpha1-6', VERSIONS[TMR]):
         return False
     try:
         override = override_enabled()

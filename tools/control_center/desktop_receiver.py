@@ -16,19 +16,19 @@ import stat
 import sys
 
 
-ROOT = Path('/var/lib/gamesir-native-update-31')
-UNIT = Path('/etc/systemd/system/gamesir-native-update-31.service')
+ROOT = Path('/var/lib/gamesir-native-update-32')
+UNIT = Path('/etc/systemd/system/gamesir-native-update-32.service')
 OLDER_JOBS = ('gamesir-native-update-24', 'gamesir-native-update-25',
               'gamesir-native-update-26', 'gamesir-native-update-27',
               'gamesir-native-update-28', 'gamesir-native-update-29',
-              'gamesir-native-update-30')
+              'gamesir-native-update-30', 'gamesir-native-update-31')
 LINK = UNIT.parent / 'multi-user.target.wants' / UNIT.name
 FAILED = 'receiver_update_failed'
 
 
 def _unit(digest):
     return f"""[Unit]
-Description=GameSir G7 Pro driver update to revision 31
+Description=GameSir G7 Pro driver update to revision 32
 Before=gamesir-native.service
 RefuseManualStart=yes
 RequiresMountsFor=/var/lib /usr /boot

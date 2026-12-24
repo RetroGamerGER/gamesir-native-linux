@@ -25,7 +25,7 @@ PAD = 'GameSir G7 Pro'
 MOTION = PAD + ' Motion Sensors'
 # Only the native G7 Pro interfaces expose controls. Keep the small vibration
 # worker independent of the separately authorized calibration helper.
-NATIVE_PIDS = ('109c', '105e', '106b')
+NATIVE_PIDS = ('109c', '105e', '106b', '0924')
 ERRORS = (OSError, ValueError, RuntimeError, struct.error)
 KEYS = {
     304: 'A', 305: 'B', 307: 'X', 308: 'Y', 310: 'LB', 311: 'RB',

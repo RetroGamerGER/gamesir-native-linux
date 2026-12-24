@@ -271,11 +271,12 @@ class CompactModel(QObject):
         check_only = phase in CHECK_ONLY
         sample = EMPTY if paused or phase not in ('', 'active') else self.sample
         connected = sample['connected']
-        dd2 = sample.get('pid') == '106b'
+        edition = sample.get('pid')
+        preview = edition in ('106b', '0924')
         hint = detail = ''
         if paused or check_only or phase == 'receiver_wait':
             status, hint, detail = self.session_message(phase, manager)
-        elif connected and dd2:
+        elif connected and preview:
             status = tr('Verbunden · Testphase', 'Connected · Preview')
         elif connected:
             status = tr('Spielbereit', 'Ready to play')
@@ -306,12 +307,13 @@ class CompactModel(QObject):
         if self.live.blocked:
             hint = tr('Kalibrierung unklar. Prüfe den Controller, bevor du die App erneut öffnest.',
                       'Calibration uncertain. Check your controller before reopening the app.')
-        elif dd2:
-            hint = (hint + ' ' + self.texts['dd2_notice']).strip()
+        elif preview:
+            notice = self.texts['sunset_notice' if edition == '0924' else 'dd2_notice']
+            hint = (hint + ' ' + notice).strip()
         steam = bool(data.get('steam'))
         gamescope = bool(data.get('gamescope'))
         actions = () if check_only else data.get('actions', ())
-        return dict(sample, appVersion=APP_VERSION, remoteApp=self.remote_app, bundled=TARGET, installed=token(data.get('installed')), paused=paused, steam=steam, gamescope=gamescope,
+        return dict(sample, hasM1=edition in ('106b', '0924'), appVersion=APP_VERSION, remoteApp=self.remote_app, bundled=TARGET, installed=token(data.get('installed')), paused=paused, steam=steam, gamescope=gamescope,
                     distro={'garuda': 'Garuda', 'cachyos': 'CachyOS'}.get(data.get('distribution'), ''),
                     busy=bool(self.setup.job or self.live.session_active or self.task), blocked=self.live.blocked,
                     status=status, hint=hint, managerPhase=phase, receiverDetail=detail,

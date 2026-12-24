@@ -91,7 +91,7 @@ class Inspection(unittest.TestCase):
         self.db.assert_not_called()
 
     def test_unrecognized_downgrade_and_changed_guards_block_every_action(self):
-        self.inv[pkg.CORE] = '0.1.0.alpha3-32'
+        self.inv[pkg.CORE] = '0.1.0.alpha3-33'
         self.assertEqual(self.inspect()['install_error'], 'unsupported_version')
         self.assertEqual(self.inspect()['remove_error'], 'unsupported_version')
         self._check_guards.assert_not_called()
@@ -186,7 +186,7 @@ class Inspection(unittest.TestCase):
     def test_helper_fresh_upgrade_repair_and_guards(self):
         self.assertTrue(self.inspect()['add_helper'])
         self.inv[pkg.CORE] = TARGET
-        for version in ('0.1.0.alpha1-2', '0.1.0.alpha1-3', '0.1.0.alpha1-4', pkg.VERSIONS[pkg.TMR]):
+        for version in ('0.1.0.alpha1-2', '0.1.0.alpha1-3', '0.1.0.alpha1-4', '0.1.0.alpha1-5', '0.1.0.alpha1-6', pkg.VERSIONS[pkg.TMR]):
             self.inv[pkg.TMR] = version
             plan = self.inspect()
             self.assertTrue(plan['add_helper'])
@@ -199,7 +199,7 @@ class Inspection(unittest.TestCase):
         self.assertEqual(self.inspect()['install_error'], 'runtime_conflict')
         self.assertFalse(self.inspect()['remove_error'])
         self.override_enabled.return_value = None
-        self.inv[pkg.TMR] = '0.1.0.alpha1-6'
+        self.inv[pkg.TMR] = '0.1.0.alpha1-8'
         plan = self.inspect()
         self.assertEqual((plan['install_error'], plan['remove_error']), ('unsupported_version',) * 2)
 
@@ -469,7 +469,8 @@ class Evidence(unittest.TestCase):
                 (pkg.LOCAL_27, 'dee3b8f61ab28a0dedcbc1cea8784a43a6c10fa5355c0b3a3cc19aec4e6c584a'),
                 (pkg.PUBLIC_28, 'b1da8918708ce5106bdb24c179141560629295c6e3991f5bb07b9d887403df4b'),
                 (pkg.LOCAL_29, 'dc902fbdf7278ea83e9ee655ca1fe5fa7cc81d3c913bfc4e21e54d2d35551624'),
-                (pkg.PUBLIC_30, '2a19e2bf8455bf7964802883d1feb9fc9fe63ff0915875806331708a625219a6')):
+                (pkg.PUBLIC_30, '2a19e2bf8455bf7964802883d1feb9fc9fe63ff0915875806331708a625219a6'),
+                (pkg.PUBLIC_31, '479d45c512104224932295519095049ecdba54ac550977d0aa6eb443b89a5416')):
             with (patch.object(pkg, '_matches_mtree', return_value=True) as matches,
                   patch.object(pkg, '_intact', return_value=True) as intact):
                 self.assertTrue(pkg._verified_previous(version))

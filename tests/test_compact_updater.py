@@ -19,9 +19,9 @@ from package_wire import encode
 from release_download import COMPACT_URL, PREFIX, ReleaseDownloader
 
 
-def future(n=26, same_driver=False):
+def future(n=27, same_driver=False):
     item = catalog.example()
-    item['revision'] += n - 25
+    item['revision'] += n - 26
     item['tag'] = 'v0.1.0-pre-alpha.' + str(n - 15)
     item['app'].update(version=f'0.1.0.alpha{n}', size=len(DATA), sha256=hashlib.sha256(DATA).hexdigest())
     if not same_driver:
@@ -71,7 +71,7 @@ class Update(unittest.TestCase):
                          [COMPACT_URL, PREFIX + self.item['tag'] + '/' + self.item['app']['filename']])
         self.assertLessEqual(self.client.calls[0][1], 5)
         self.assertEqual(self.launched, [self.item])
-        self.assertIn(('downloading', '0.1.0.alpha26', '0.1.0.alpha3-32', 100), self.events)
+        self.assertIn(('downloading', '0.1.0.alpha27', '0.1.0.alpha3-33', 100), self.events)
         self.assertEqual([e[0] for e in self.events[-2:]], ['verifying', 'starting'])
         self.assertEqual(self.simulate(Reply(self.raw)), 'launched')  # No repeat image download.
         self.now += 4000
@@ -129,7 +129,7 @@ class Update(unittest.TestCase):
             self.updater.check(lambda: False)
 
     def test_previous_preference_and_downloaded_history_enforce_rollback(self):
-        self.assertEqual(self.simulate(Reply(self.raw), previous=encode(future(27)).hex()), 'local')
+        self.assertEqual(self.simulate(Reply(self.raw), previous=encode(future(28)).hex()), 'local')
         self.assertEqual(self.simulate(Reply(self.raw), Reply(DATA[:-1] + b'X')), 'failed')
         self.assertEqual(self.simulate(Reply(encode(catalog.example()))), 'local')
         self.assertEqual(self.simulate(manual=encode(catalog.example())), 'failed')
@@ -171,7 +171,7 @@ class Update(unittest.TestCase):
     def test_failed_launch_preserves_prior_activation_and_detects_local_corruption(self):
         self.assertEqual(self.simulate(Reply(self.raw), Reply(DATA)), 'launched')
         self.updater.start = Mock(side_effect=OSError('noexec'))
-        self.assertEqual(self.simulate(Reply(encode(future(27)))), 'failed')
+        self.assertEqual(self.simulate(Reply(encode(future(28)))), 'failed')
         with self.store.locked():
             self.assertEqual(self.store.installed(), self.raw)
             self.store.find(self.item).write_bytes(b'changed')
@@ -180,7 +180,7 @@ class Update(unittest.TestCase):
 
     def test_bad_next_download_opens_last_working_version_not_obsolete_starter(self):
         self.assertEqual(self.simulate(Reply(self.raw), Reply(DATA)), 'launched')
-        next_app = future(27)
+        next_app = future(28)
         next_app['app']['sha256'] = '8' * 64
         self.assertEqual(self.simulate(Reply(encode(next_app)), Reply(DATA)), 'launched')
         self.assertEqual(self.launched, [self.item, self.item])
@@ -199,13 +199,13 @@ class Update(unittest.TestCase):
         self.updater.start = self.start
         self.assertEqual(self.simulate(Reply(self.raw)), 'launched')
         self.updater.start = dead
-        self.assertEqual(self.simulate(Reply(encode(future(27)))), 'failed')
+        self.assertEqual(self.simulate(Reply(encode(future(28)))), 'failed')
         with self.store.locked():
             self.assertEqual(self.store.installed(), self.raw)
-            self.assertEqual(self.store.history(), encode(future(27)))
+            self.assertEqual(self.store.history(), encode(future(28)))
 
     def test_changed_metadata_rejected_in_gap_before_manual_activation(self):
-        self.assertEqual(self.simulate(Reply(encode(future(27))), Reply(status=404)), 'failed')
+        self.assertEqual(self.simulate(Reply(encode(future(28))), Reply(status=404)), 'failed')
         self.assertEqual(self.simulate(manual=self.raw), 'failed')
         self.assertFalse(self.launched)
 

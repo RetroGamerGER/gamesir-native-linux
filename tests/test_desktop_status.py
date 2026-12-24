@@ -49,6 +49,15 @@ class DesktopStatus(unittest.TestCase):
         self.assertEqual(data['fingerprint'], self.public[0]['fingerprint'])
         return data
 
+    def test_sunset_identity_survives_status_serialization_while_waiting(self):
+        self.device = self.wait.boot('0924')
+        self.host, self.manager = self.wait.h, self.wait.m
+        data = self.show('receiver_wait')
+        self.assertEqual(data['manager']['pid'], '0924')
+        self.assertEqual(data['manager']['driver'], 'gs_native')
+        self.assertIn('pause', data['actions'])
+        self.assertNotIn('resume', data['actions'])
+
     def test_writer_to_desktop_wait_return_failure_then_absence_and_saved_pause(self):
         state = self.show('receiver_wait')
         self.protected.assert_called_with(Path('/run/gamesir-native-status.json'))

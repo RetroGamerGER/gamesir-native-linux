@@ -18,7 +18,7 @@ import desktop_runtime as rt
 from artifacts import BackendError
 
 KERNEL = '7.3.8-1-cachyos'
-VERSION = '0.1.0.alpha3-31'
+VERSION = '0.1.0.alpha3-32'
 PUBLIC_26 = '0.1.0.alpha3-26'
 BASE = '0.1.0.alpha3'
 SOURCE = '8AF4202815708402A51EAB3'
@@ -239,13 +239,42 @@ class RuntimeTests(unittest.TestCase):
         entry['observed_pid'] = '106b'
         self.assertEqual(self.finish('repair', replaced=False)['state'], 'ready')
 
+    def test_sunset_receiver_waiting_and_exact_postcheck(self):
+        self.running()
+        self.receiver(pid='0924', live=False)
+        self.assertEqual(self.inspect()['state'], 'waiting')
+        self.receiver(pid='0924')
+        self.assertEqual(self.inspect()['state'], 'ready')
+        entry = dict(phase='active', present=True, observed_pid='109c', observed_driver='gs_native')
+        self.reply['devices']['1-2.3'] = entry
+        self.assertEqual(self.finish('repair', replaced=False)['state'], 'waiting')
+        entry['observed_pid'] = '0924'
+        self.assertEqual(self.finish('repair', replaced=False)['state'], 'ready')
+
+    def test_upgrade_31_accepts_old_module_but_32_needs_sunset_endpoint(self):
+        self.running()
+        (rt.DRIVER / 'acquire_0924').unlink()
+        self.assertEqual(rt.upgrade_source(KERNEL, rt.PUBLIC_31), SOURCE)
+        self.assertEqual(rt.inspect_runtime(KERNEL, VERSION)['state'], 'restart')
+        with self.assertRaisesRegex(BackendError, 'host_changed'):
+            rt.upgrade_source(KERNEL, VERSION)
+
+    def test_sunset_pause_requires_same_identity_and_xpad(self):
+        row = dict(phase='released', pid='0924', present=True, busy=False,
+                   status_conflict='', observed_pid='0924', observed_driver='xpad')
+        reply = dict(paused=True, returned=True, scan_error='', port_errors={}, upgrade_ready=False,
+                     tmr={'busy_ports': []}, devices={'1-1': row})
+        self.assertEqual(rt._pause_return(reply), 'returned')
+        for change in (dict(observed_pid='105e'), dict(observed_driver='gs_native'), dict(present=False)):
+            self.assertIsNone(rt._pause_return(dict(reply, devices={'1-1': dict(row, **change)})))
+
     def test_upgrade_26_requires_existing_features_then_the_new_106b_interface(self):
         self.running()
         self.receiver()
-        for revision in (rt.LOCAL_27, rt.PUBLIC_28, rt.LOCAL_29, rt.PUBLIC_30):
+        for revision in (rt.LOCAL_27, rt.PUBLIC_28, rt.LOCAL_29, rt.PUBLIC_30, rt.PUBLIC_31):
             self.assertEqual(rt.upgrade_source(KERNEL, revision), SOURCE)
         (rt.DRIVER / 'acquire_106b').unlink()
-        for revision in (rt.LOCAL_27, rt.PUBLIC_28, rt.LOCAL_29, rt.PUBLIC_30):
+        for revision in (rt.LOCAL_27, rt.PUBLIC_28, rt.LOCAL_29, rt.PUBLIC_30, rt.PUBLIC_31):
             self.assertEqual(rt.inspect_runtime(KERNEL, revision)['state'], 'restart')
             with self.assertRaisesRegex(BackendError, 'host_changed'):
                 rt.upgrade_source(KERNEL, revision)
@@ -362,15 +391,16 @@ class RuntimeTests(unittest.TestCase):
                 (rt.LOCAL_27, VERSION, SOURCE),
                 (rt.PUBLIC_28, '0.1.0.alpha3-32', SOURCE),
                 (rt.LOCAL_29, '0.1.0.alpha3-32', SOURCE),
-                (rt.PUBLIC_30, '0.1.0.alpha3-32', SOURCE),
+                (rt.PUBLIC_30, VERSION, SOURCE),
+                (rt.PUBLIC_31, VERSION, SOURCE),
                 (rt.PUBLIC_30, rt.LOCAL_29, SOURCE),
                 (rt.LOCAL_29, rt.PUBLIC_28, SOURCE),
-                (rt.PUBLIC_28, VERSION, 'unexpected'),
-                (rt.PUBLIC_28, VERSION, None),
-                (rt.LOCAL_29, VERSION, 'unexpected'),
-                (rt.LOCAL_29, VERSION, None),
-                (rt.PUBLIC_30, VERSION, 'unexpected'),
-                (rt.PUBLIC_30, VERSION, None),
+                (rt.PUBLIC_28, rt.PUBLIC_31, 'unexpected'),
+                (rt.PUBLIC_28, rt.PUBLIC_31, None),
+                (rt.LOCAL_29, rt.PUBLIC_31, 'unexpected'),
+                (rt.LOCAL_29, rt.PUBLIC_31, None),
+                (rt.PUBLIC_30, rt.PUBLIC_31, 'unexpected'),
+                (rt.PUBLIC_30, rt.PUBLIC_31, None),
                 (old, PUBLIC_26, 'unexpected'),
                 (old, PUBLIC_26, None)):
             with self.subTest(before=before, after=after, source=source), self.assertRaisesRegex(
@@ -390,7 +420,7 @@ class RuntimeTests(unittest.TestCase):
             for action, replaced in (('install', True), ('repair', False)):
                 with self.subTest(before=before, action=action), self.assertRaisesRegex(
                         BackendError, 'verification_failed'):
-                    rt.finish_change(action, self.release, VERSION, self.steps.append, prior_paused=False,
+                    rt.finish_change(action, self.release, rt.PUBLIC_31, self.steps.append, prior_paused=False,
                                      replaced=replaced, previous_source=SOURCE, verified_from=before)
         self.assertFalse(self.changes or self.received)
 
@@ -412,7 +442,14 @@ class RuntimeTests(unittest.TestCase):
     def test_30_to_31_reacquires_waiting_106b(self):
         self.check_same_source_handover(rt.PUBLIC_30, '106b', waiting=True)
 
-    def check_same_source_handover(self, before, product='109c', waiting=False):
+    def test_31_to_32_requires_changed_module_and_reacquires_109c(self):
+        self.check_same_source_handover(rt.PUBLIC_31, after=VERSION, previous='previous-build')
+
+    def test_31_to_32_reacquires_waiting_106b(self):
+        self.check_same_source_handover(rt.PUBLIC_31, '106b', waiting=True, after=VERSION, previous='previous-build')
+
+    def check_same_source_handover(self, before, product='109c', waiting=False, *,
+                                   after=rt.PUBLIC_31, previous=SOURCE):
         self.package()
         self.build()
         self.uid = 0
@@ -432,8 +469,8 @@ class RuntimeTests(unittest.TestCase):
             return self.manager(pid, request)
 
         with patch.object(rt, '_manager', manager):
-            result = rt.finish_change('repair', self.release, VERSION, self.steps.append, prior_paused=False,
-                                      replaced=True, previous_source=SOURCE, verified_from=before,
+            result = rt.finish_change('repair', self.release, after, self.steps.append, prior_paused=False,
+                                      replaced=True, previous_source=previous, verified_from=before,
                                       warm=(76, {port: lease['device']['token']}))
         self.assertEqual(result['state'], 'waiting' if waiting else 'ready')
         self.assertEqual(self.received, ['status', 'resume', 'status'])
@@ -444,7 +481,7 @@ class RuntimeTests(unittest.TestCase):
         self.uid = 0
         for before, after in (('0.1.0.alpha3-25', PUBLIC_26), (rt.PUBLIC_28, rt.LOCAL_29),
                               (rt.PUBLIC_28, rt.PUBLIC_30), (rt.LOCAL_29, rt.PUBLIC_30),
-                              (rt.PUBLIC_28, VERSION), (rt.LOCAL_29, VERSION), (rt.PUBLIC_30, VERSION)):
+                              (rt.PUBLIC_28, rt.PUBLIC_31), (rt.LOCAL_29, rt.PUBLIC_31), (rt.PUBLIC_30, rt.PUBLIC_31)):
             args = dict(prior_paused=False, replaced=True, previous_source=SOURCE, verified_from=before)
             result = rt.finish_change('repair', self.release, after, self.steps.append, **args)
             self.assertEqual(result['state'], 'restart')
@@ -519,13 +556,19 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.changes, [])
 
     def test_30_to_31_preserves_preexisting_pause_with_no_managed_devices(self):
+        self.check_paused_update(rt.PUBLIC_30, rt.PUBLIC_31, SOURCE)
+
+    def test_31_to_32_preserves_preexisting_pause_with_no_managed_devices(self):
+        self.check_paused_update(rt.PUBLIC_31, VERSION, 'previous-build')
+
+    def check_paused_update(self, before, after, previous):
         self.package()
         self.build()
         self.uid = 0
         self.save(paused=True)
         self.reply['paused'] = True
-        result = rt.finish_change('repair', self.release, VERSION, self.steps.append, prior_paused=True,
-                                  replaced=True, previous_source=SOURCE, verified_from=rt.PUBLIC_30)
+        result = rt.finish_change('repair', self.release, after, self.steps.append, prior_paused=True,
+                                  replaced=True, previous_source=previous, verified_from=before)
         self.assertEqual(result['state'], 'paused')
         self.assertNotIn('resume', self.received)
 

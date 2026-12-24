@@ -14,7 +14,7 @@ FILES = (HELPER, POLICY, *(BASE + '/' + name for name in MODULES))
 LIMIT = 16384
 PORT = re.compile(r'[0-9]{1,3}-[0-9]{1,3}(?:\.[0-9]{1,3}){0,6}\Z')
 # Native G7 Pro identities only. The stock XInput PID is never a TMR target.
-NATIVE_PRODUCTS = (0x109c, 0x105e, 0x106b)
+NATIVE_PRODUCTS = (0x109c, 0x105e, 0x106b, 0x0924)
 
 
 class TmrFailure(ValueError):

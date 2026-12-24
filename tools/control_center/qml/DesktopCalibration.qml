@@ -139,13 +139,15 @@ Popup {
                 visible: wizard.choosing && count > 0
                 enabled: !wizard.v.busy
                 model: wizard.v.targets.map(row => "GameSir G7 Pro"
-                    + (row.pid === 0x105e ? " ZZZ" : row.pid === 0x106b ? " DD2" : "") + " · USB " + row.port)
+                    + (row.pid === 0x105e ? " ZZZ" : row.pid === 0x106b ? " DD2"
+                        : row.pid === 0x0924 ? " Sunset BLVD" : "") + " · USB " + row.port)
                 onCountChanged: if (count > 0) currentIndex = 0
             }
             Line {
                 objectName: "calibrationDD2Notice"
-                visible: wizard.choosing && wizard.v.targets[choices.currentIndex]?.pid === 0x106b
-                text: wizard.texts.dd2_notice
+                readonly property var product: wizard.v.targets[choices.currentIndex]?.pid
+                visible: wizard.choosing && (product === 0x106b || product === 0x0924)
+                text: product === 0x0924 ? wizard.texts.sunset_notice : wizard.texts.dd2_notice
             }
             Rectangle {
                 objectName: "calibrationPlots"

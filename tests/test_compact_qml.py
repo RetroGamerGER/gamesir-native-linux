@@ -119,6 +119,19 @@ class CompactDashboard(unittest.TestCase):
         self.window.close()
         self.assertTrue(self.window.isVisible())
 
+    def test_sunset_blvd_exposes_all_actions_in_both_languages(self):
+        self.open()
+        self.panel.sample.update(pid='0924')
+        self.panel.changed.emit()
+        for lang, state in (('de', 'Testphase'), ('en', 'Preview')):
+            self.model.setLanguage(lang)
+            self.assertIn(state, self.item('compactStatus').property('text'))
+            self.assertIn('Sunset BLVD', self.item('compactHint').property('text'))
+            self.assertTrue(self.panel.view['hasM1'])
+            for name in ('Inputs', 'Paddles', 'Gyro', 'Steam', 'Gamescope', 'Vibration', 'Calibrate'):
+                self.assertTrue(self.item('compact' + name).isEnabled())
+        self.assertFalse(self.driver.writes)
+
     def test_dd2_all_actions_and_pending_hardware_notice_in_both_languages(self):
         self.open()
         self.panel.sample.update(pid='106b')
@@ -151,7 +164,7 @@ class CompactDashboard(unittest.TestCase):
             self.item('desktopConfirm')
             self.click('desktopCancel')
             self.item('compactDashboard')
-        self.model.receive(fixture('newer', installed='0.1.0.alpha3-32'))
+        self.model.receive(fixture('newer', installed='0.1.0.alpha3-33'))
         for name in ('Repair', 'Remove'):
             self.assertFalse(self.item('compact' + name).isEnabled())
         self.assertFalse(self.driver.writes)
@@ -186,7 +199,7 @@ class CompactDashboard(unittest.TestCase):
         self.wait(lambda: self.model.step == 'building')
         self.assertIn('aktualisieren', self.item('compactSetupTitle').property('text'))
         self.assertEqual(self.item('compactStep2').property('text'),
-                         '0.1.0.alpha3-26  →  0.1.0.alpha3-31')
+                         '0.1.0.alpha3-26  →  0.1.0.alpha3-32')
         self.assertFalse(self.model.review)
         self.assertIn('Neustart', self.item('compactInstallationNotice').property('text'))
         self.assertIn('Vibrationsmotoren', self.item('compactInstallationNotice').property('text'))
@@ -212,7 +225,7 @@ class CompactDashboard(unittest.TestCase):
             status = self.item('compactInstallationStatus')
             self.assertIn(keep, status.property('text'))
             self.assertIn(restart, status.property('text'))
-            self.assertEqual(self.item('compactStep2').property('text'), '0.1.0.alpha3-24  →  0.1.0.alpha3-31')
+            self.assertEqual(self.item('compactStep2').property('text'), '0.1.0.alpha3-24  →  0.1.0.alpha3-32')
             self.assertFalse(self.model.review)
         self.driver.result = fixture('scheduled', installed='0.1.0.alpha3-24', actions=[], auto_update=False,
                                      fingerprint='', step='', error='')
@@ -225,7 +238,7 @@ class CompactDashboard(unittest.TestCase):
             self.assertEqual(self.item('compactSetupTitle').property('text'), title)
             self.assertIn(close, self.item('compactInstallationStatus').property('text'))
             self.assertEqual(self.item('compactStep1').property('text'), installed + '  ·  0.1.0.alpha3-24')
-            self.assertEqual(self.item('compactStep2').property('text'), planned + '  ·  0.1.0.alpha3-31')
+            self.assertEqual(self.item('compactStep2').property('text'), planned + '  ·  0.1.0.alpha3-32')
             self.assertIn('kernel', self.item('compactInstallationStatus').property('text').lower())
         self.assertFalse(self.model.timer.isActive())
         self.assertFalse(self.model.view['busy'])

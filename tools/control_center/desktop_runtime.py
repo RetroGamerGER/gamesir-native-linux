@@ -17,7 +17,7 @@ import subprocess
 import time
 
 from artifacts import BackendError
-from desktop_plan import HISTORY, LOCAL_27, LOCAL_29, PUBLIC_28, PUBLIC_30, TARGET
+from desktop_plan import HISTORY, LOCAL_27, LOCAL_29, PUBLIC_28, PUBLIC_30, PUBLIC_31, TARGET
 from desktop_tmr import INTEGRATIONS
 from package_host import ENV, MODINFO, checked_executable, command, protected, read
 
@@ -35,7 +35,8 @@ BOOT_ID = Path('/proc/sys/kernel/random/boot_id')
 BOOT_FORMAT = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 SOCKET = Path('/run/gamesir-native/control.sock')
 LEGACY_PIDS = ('100a', '109c', '105e')
-PIDS = (*LEGACY_PIDS, '106b')
+DD2_PIDS = (*LEGACY_PIDS, '106b')
+PIDS = (*DD2_PIDS, '0924')
 HANDOVER_PIDS = ('109c', '106b')
 PROPERTIES = ('LoadState', 'ActiveState', 'SubState', 'MainPID', 'ControlPID',
               'UnitFileState', 'FragmentPath', 'DropInPaths', 'NeedDaemonReload')
@@ -107,8 +108,10 @@ def _loaded():
 
 
 def _matches(loaded, base, source, version):
-    # Older packages use the same DKMS version but predate acquire_106b.
-    required = LEGACY_PIDS if version in HISTORY and version not in (LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30) else PIDS
+    # The DKMS version alone cannot distinguish the sets of exact claim endpoints.
+    required = PIDS
+    if version in HISTORY:
+        required = DD2_PIDS if version in (LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31) else LEGACY_PIDS
     return (bool(source) and loaded == (base, source) and
             all((DRIVER / ('acquire_' + pid)).is_file() for pid in required))
 
@@ -332,7 +335,7 @@ def _pause_return(reply, version=TARGET):
         if (entry.get('phase') == 'blocked' and product in HANDOVER_PIDS
                 and entry.get('observed_driver', '') in ('gs_native', 'xpad', None)):
             blocked = True
-        elif (entry.get('phase') != 'released' or product not in ('100a', '105e')
+        elif (entry.get('phase') != 'released' or product not in ('100a', '105e', '0924')
               or entry.get('observed_driver') != 'xpad'):
             return None
     if blocked:

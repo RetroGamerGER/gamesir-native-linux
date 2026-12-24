@@ -174,14 +174,20 @@ class InputTests(unittest.TestCase):
         self.assertEqual(self.opened, ['event4'])
 
     def test_dd2_live_input_keeps_share_m_and_all_four_paddles_separate(self):
-        interface, supply = self.bind(pid='106b')
+        self.check_edition_inputs('106b')
+
+    def test_sunset_keeps_share_m_and_all_four_paddles_separate(self):
+        self.check_edition_inputs('0924')
+
+    def check_edition_inputs(self, pid):
+        interface, supply = self.bind(pid=pid)
         usb = interface.parent.resolve()
         info = usb.stat()
-        token = f'{self.boot.read_text().strip()}:{usb}:{info.st_dev}:{info.st_ino}:2:4:106b'
+        token = f'{self.boot.read_text().strip()}:{usb}:{info.st_dev}:{info.st_ino}:2:4:{pid}'
         self.axes[:6] = [32767, 32767, 511, -32768, -32768, 1023]
         self.buttons = {167, 704, 705, 706, 707, 708}
         self.assertEqual(self.reader.sample(), dict(
-            connected=True, port='2-1.3', pid='106b', error='', battery=67,
+            connected=True, port='2-1.3', pid=pid, error='', battery=67,
             instance=hashlib.sha256(token.encode()).hexdigest(),
             lx=1., ly=-1., rx=-1., ry=1., lt=511 / 1023, rt=1.,
             buttons=['L4', 'R4', 'L5', 'R5', 'Share', 'M'], gyro=[.07, -2293.76, 2293.69]))
@@ -360,6 +366,9 @@ class InputTests(unittest.TestCase):
 
     def test_dd2_motor_requests(self):
         self.assert_motor_channels('106b')
+
+    def test_sunset_all_four_motor_channels(self):
+        self.assert_motor_channels('0924')
 
     def assert_motor_channels(self, pid):
         self.broker(pid)

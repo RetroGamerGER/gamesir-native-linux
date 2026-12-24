@@ -452,7 +452,7 @@ Rectangle {
             command: "paddles"; symbol: "paddles"
             available: !screen.info.checkOnly
             text: screen.de ? "Zusatztasten belegen" : "Assign extra buttons"
-            detail: screen.info.pid === "106b" ? "L4, R4, L5, R5, M1"
+            detail: screen.info.hasM1 ? "L4, R4, L5, R5, M1"
                     : screen.de ? "L4, R4, L5 und R5" : "L4, R4, L5 and R5"
         }
         Feature {

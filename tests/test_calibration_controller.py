@@ -205,7 +205,7 @@ class ControllerTests(unittest.TestCase):
 
     def test_same_adapter_supports_only_the_three_explicit_native_ids(self):
         self.adapter.close()
-        for pid in (0x109c,0x105e,0x106b):
+        for pid in (0x109c,0x105e,0x106b,0x0924):
             target=replace(self.target,product=pid)
             self.assertTrue(self.adapter.open(target))
             self.assertEqual(self.adapter.target.product,pid)

@@ -145,10 +145,10 @@ def smoke(base):
         raise RuntimeError('Desktop self-test timed out at ' + phase)
 
     with tempfile.TemporaryDirectory() as temp:
-        # All three native editions share the same explicit calibration and motor actions.
+        # All native editions share the same explicit calibration and motor actions.
         cases = [(None, pid) for pid in desktop_inputs.NATIVE_PIDS]
         cases.extend((previous, '109c') for previous in PREDECESSORS)
-        cases.append((PREDECESSORS[-1], '106b'))
+        cases.extend((PREDECESSORS[-1], pid) for pid in ('106b', '0924'))
         for distro, (previous, pid) in ((d, case) for d in PLATFORMS for case in cases):
             controller = Synthetic(distro, previous, pid)
             calls = []
@@ -166,7 +166,7 @@ def smoke(base):
                     raise RuntimeError('Unexpected initial state')
                 if not engine.window.findChild(QObject, 'compactCalibrate') or engine.window.grabWindow().isNull():
                     raise RuntimeError('Dashboard missing')
-                if previous == PREDECESSORS[-1] and pid == '106b':
+                if previous == PREDECESSORS[-1] and pid in ('106b', '0924'):
                     for phase, paused, owner in (('receiver_wait', False, 'gs_native'),
                                                  ('returning', True, 'gs_native'),
                                                  ('blocked', True, 'xpad'), ('paused', True, ''),
@@ -180,7 +180,7 @@ def smoke(base):
                         if (view['managerPhase'] != phase or view['paused'] != (phase == 'paused')
                                 or view['checkOnly'] != (phase in ('returning', 'blocked', 'unknown'))
                                 or (phase == 'blocked' and (model.snapshot['actions']
-                                    or '106b · xpad' not in view['receiverDetail']))
+                                    or f'{pid} · xpad' not in view['receiverDetail']))
                                 or (phase != 'active' and (view['canTest'] or view['canCalibrate']
                                     or view['canVibrate'])) or controller.calls != [first] or engine.qml_errors):
                             raise RuntimeError('Unexpected packaged receiver status ' + phase)
@@ -217,10 +217,13 @@ def smoke(base):
                 wait(lambda: panel.view['canVibrate'], 'vibration available')
                 if pid == '106b' and 'Dragon’s Dogma 2' not in panel.view['hint']:
                     raise RuntimeError('Missing DD2 hardware test notice')
+                if pid == '0924' and ('Sunset BLVD' not in panel.view['hint'] or not panel.view['hasM1']):
+                    raise RuntimeError('Missing Sunset BLVD controls')
                 panel.action('vibration')
-                panel.motor(0)
-                wait(lambda: not panel.task and panel.result == 'ok', 'simulated motor pulse')
-                if controller.pulses != [(pid, 0)]:
+                for channel in range(4):
+                    panel.motor(channel)
+                    wait(lambda: not panel.task and panel.result == 'ok', 'simulated motor pulse')
+                if controller.pulses != [(pid, channel) for channel in range(4)]:
                     raise RuntimeError('Unexpected motor request')
                 engine.window.findChild(QObject, 'compactDialog').close()
                 wait(lambda: not panel.reserved(), 'vibration cleanup')
@@ -238,6 +241,6 @@ def smoke(base):
                 engine.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     print(f'PASS: CachyOS and Garuda auto-install, upgrades from {PREDECESSORS} to {TARGET}, '
-          'receiver status and pause, live sticks, calibration and vibration on 109c/105e/106b, repair and removal '
+          'receiver status and pause, live sticks, calibration and vibration on 109c/105e/106b/0924, repair and removal '
           '(synthetic), isolated payload probe, 0 system changes')
     return 0

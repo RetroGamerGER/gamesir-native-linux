@@ -112,16 +112,22 @@ class PathTests(unittest.TestCase):
         self.assertEqual([c for c in self.backend.calls if c!='renew'],['acquire','Start','Finish','release'])
         self.assertFalse(self.host.calls)
 
-    def use_dd2(self):
-        dev = native_tests.device(pid='106b', driver='gs_native')
+    def use_variant(self, pid):
+        dev = native_tests.device(pid=pid, driver='gs_native')
         self.host.devices[dev.port] = self.manager.observed[dev.port] = dev
         self.manager.entries[dev.port] = native_tests.service.Entry(dev, 'active', kernel_tokens=[11, 22])
-        self.backend.status.update(pid=0x106b)
+        self.backend.status.update(pid=int(pid, 16))
 
     def test_dd2_helper_finishes_once_only_after_both_ready_flags(self):
-        self.use_dd2()
+        self.check_variant_finish('106b')
+
+    def test_sunset_helper_finishes_once_only_after_both_ready_flags(self):
+        self.check_variant_finish('0924')
+
+    def check_variant_finish(self, pid):
+        self.use_variant(pid)
         self.start()
-        self.assertEqual(self.session.adapter.target.product, 0x106b)
+        self.assertEqual(self.session.adapter.target.product, int(pid, 16))
         self.packet(3, 1, advance=.1)
         self.assertFalse(self.send('finish')['view']['canFinish'])
         self.assertNotIn('Finish', self.backend.calls)
@@ -134,7 +140,7 @@ class PathTests(unittest.TestCase):
         self.assertFalse(self.host.calls)
 
     def test_dd2_does_not_follow_a_different_supported_product(self):
-        self.use_dd2()
+        self.use_variant('106b')
         self.start()
         self.backend.status.update(pid=0x109c)
         self.packet(3, 3, advance=.1)
@@ -315,7 +321,7 @@ class WireAndPermission(unittest.TestCase):
         import g7_family
         import tmr_wire
 
-        self.assertEqual(set(NATIVE_PIDS), {'109c', '105e', '106b'})
+        self.assertEqual(set(NATIVE_PIDS), {'109c', '105e', '106b', '0924'})
         self.assertEqual(set(NATIVE_PIDS), g7_family.NATIVE_PIDS)
         self.assertEqual(set(tmr_wire.NATIVE_PRODUCTS), g7_family.NATIVE_PRODUCTS)
         for pid in NATIVE_PIDS:

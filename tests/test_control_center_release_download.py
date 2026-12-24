@@ -59,10 +59,10 @@ class CompactImageDownloads(unittest.TestCase):
     """Transport only. The caller authenticates the compact record separately."""
     def setUp(self):
         self.data = b'z' * (2 * CHUNK) + b'end'
-        self.name = 'GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha26-x86_64.AppImage'
-        self.record = dict(channel='compact', repository=REPOSITORY, tag='v0.1.0-pre-alpha.11',
-                           driver=dict(version='0.1.0.alpha3-32'),
-                           app=dict(version='0.1.0.alpha26', filename=self.name,
+        self.name = 'GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha27-x86_64.AppImage'
+        self.record = dict(channel='compact', repository=REPOSITORY, tag='v0.1.0-pre-alpha.12',
+                           driver=dict(version='0.1.0.alpha3-33'),
+                           app=dict(version='0.1.0.alpha27', filename=self.name,
                                     size=len(self.data), sha256=hashlib.sha256(self.data).hexdigest()))
         self.stream = io.BytesIO()
         self.progress = []
@@ -79,7 +79,7 @@ class CompactImageDownloads(unittest.TestCase):
         client = Client([first, second])
         self.stream = Mock(wraps=self.stream)
         self.assertIsNone(self.fetch(client))
-        url = 'https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.11/'
+        url = 'https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.12/'
         self.assertEqual(client.calls, [(url + self.name, 10), (cdn, 10)])
         self.assertTrue(first.closed and second.closed)
         self.stream.close.assert_not_called()
@@ -89,10 +89,10 @@ class CompactImageDownloads(unittest.TestCase):
 
     def test_invalid_asset_never_connects(self):
         variants = [dict(repository='other/project'), dict(channel='legacy'), dict(tag='main'),
-                    dict(tag='v0.1.0-pre-alpha.01'), dict(tag='v0.1.0-pre-alpha.11/../x'),
+                    dict(tag='v0.1.0-pre-alpha.01'), dict(tag='v0.1.0-pre-alpha.12/../x'),
                     dict(driver=None), dict(app=None)]
         for key, value in (('filename', self.name + '?x'), ('filename', '../' + self.name),
-                           ('version', '0.1.0.alpha25'), ('version', '0.1.0.alpha26/x'),
+                           ('version', '0.1.0.alpha26'), ('version', '0.1.0.alpha27/x'),
                            ('size', True), ('size', 0), ('size', (512 << 20) + 1),
                            ('sha256', 'z' * 64), ('sha256', 'a' * 63), ('sha256', None),
                            ('url', 'https://example.invalid')):

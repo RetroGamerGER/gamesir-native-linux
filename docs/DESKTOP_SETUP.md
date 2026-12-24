@@ -2,6 +2,25 @@
 
 [English overview](../README.md#setup) · [Deutsch](../README.de.md#einrichtung) · [Updates](COMPACT_UPDATES.md)
 
+## Lokaler Teststand alpha26 mit Treiber -32
+
+Für die Sunset BLVD den eigenen Empfänger im 2,4-GHz-Modus verwenden.
+Die App erkennt `3537:0924`, zeigt die Testphase an und bietet die
+Stick-Kalibrierung, den Gyrowürfel und die vier Motoren wie bei den
+anderen G7 Pro an. Der Gyrotest benötigt das aktivierte Bewegungsprofil.
+Die frühere Messung unter `xpad` bestätigte die USB-Merkmale und normale
+Eingaben. Die vollständige native Abnahme an der Sunset BLVD steht aus.
+Das Update von `-31` berücksichtigt den neuen Kalibrierungshelfer und
+eine bereits installierte Steam-Integration. Eine Pause bleibt erhalten.
+`3537:1022` ist ein separater HID-Modus.
+
+The local alpha26 build adds the Sunset BLVD 2.4 GHz receiver
+(`3537:0924`) with the shared G7 Pro controls. The motion profile must be
+enabled to use the gyro cube. Native hardware validation is pending.
+The published version and its instructions are listed below.
+
+## Published PRE-ALPHA.10
+
 [Control Center alpha25](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_10.md#english) includes
 `gamesir-native-dkms 0.1.0.alpha3-31` for x86-64 CachyOS and Garuda Linux.
 Kernel drivers can cause freezes, boot failures and data loss.
