@@ -2,8 +2,9 @@
 """Desktop driver setup. One passive read or one confirmed operation at a time."""
 from pathlib import Path
 import re
+import threading
 
-from PySide6.QtCore import (QObject, Property, QLocale, QRunnable, QSettings, QStandardPaths,
+from PySide6.QtCore import (QCoreApplication, QObject, Property, QLocale, QRunnable, QSettings, QStandardPaths,
                             QThreadPool, QTimer, QUrl, Signal, Slot)
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
@@ -217,11 +218,36 @@ class DesktopJob(QRunnable):
         self.signals.finished.emit(result)
 
 
+class UpdateSignals(QObject):
+    progress = Signal(str, str, str, int)
+    finished = Signal(str)
+
+
+class UpdateJob(QRunnable):
+    """No QSettings or GUI objects in the network and file worker."""
+    def __init__(self, updater, previous, automatic, manual):
+        super().__init__()
+        self.updater, self.previous = updater, previous
+        self.automatic, self.manual = automatic, manual
+        self.cancel = threading.Event()
+        self.signals = UpdateSignals()
+
+    def run(self):
+        try:
+            result = self.updater.run(previous=self.previous, automatic=self.automatic,
+                                      manual=self.manual, cancelled=self.cancel.is_set,
+                                      progress=self.signals.progress.emit)
+        except Exception:
+            result = 'failed'
+        self.signals.finished.emit(result)
+
+
 class DesktopModel(QObject):
     changed = Signal()
     reviewChanged = Signal()
+    updateChanged = Signal()
 
-    def __init__(self, controller, settings, open_center=None):
+    def __init__(self, controller, settings, open_center=None, updater=None):
         super().__init__()
         self.controller, self.settings, self.open_center = controller, settings, open_center
         default = 'en' if QLocale.system().language() == QLocale.Language.English else 'de'
@@ -232,6 +258,12 @@ class DesktopModel(QObject):
         self.step = ''
         self.closed = False
         self.auto_install = False
+        self.updater = updater
+        self.update_job = None
+        self.update_phase = ''
+        self.update_version = self.update_driver = ''
+        self.update_percent = -1
+        self.automatic = settings.value('compact/automatic', True, type=bool)
         self.integration_changed = False
         self.compact = None
         self.pool = QThreadPool(self)
@@ -240,9 +272,86 @@ class DesktopModel(QObject):
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.refresh)
 
+    @Property('QVariantMap', notify=updateChanged)
+    def updateView(self):
+        return dict(active=bool(self.update_phase), available=self.updater is not None, automatic=self.automatic,
+                    phase=self.update_phase, version=self.update_version, driver=self.update_driver,
+                    percent=self.update_percent, canSkip=self.update_phase in
+                    ('checking', 'downloading', 'verifying', 'failed', 'current', 'offline')
+                    and not (self.update_job and self.update_job.cancel.is_set()))
+
+    @Slot(bool)
+    def setAutomaticUpdates(self, enabled):
+        if self.updater is not None and not self.closed and not self.update_phase:
+            self.automatic = enabled
+            self.settings.setValue('compact/automatic', enabled)
+            self.settings.sync()
+            self.updateChanged.emit()
+
+    def start_update(self, manual=None):
+        if (self.updater is None or self.closed or self.update_phase or self.job or self.review
+                or (self.compact and self.compact.reserved() and self.compact.dialog != 'updates')):
+            return
+        self.timer.stop()
+        if self.compact:
+            self.compact.stop_reader()
+        self.update_phase = 'checking'
+        self.update_version = self.update_driver = ''
+        self.update_percent = -1
+        self.update_job = UpdateJob(self.updater, self.settings.value('compact/catalog', None),
+                                    self.automatic, manual)
+        self.update_job.signals.progress.connect(self.update_progress)
+        self.update_job.signals.finished.connect(self.update_finished)
+        self.updateChanged.emit()
+        self.changed.emit()
+        self.pool.start(self.update_job)
+
+    @Slot(str, str, str, int)
+    def update_progress(self, phase, version, driver, percent):
+        if self.update_job and not self.closed:
+            self.update_phase, self.update_version, self.update_driver = phase, version, driver
+            self.update_percent = percent
+            self.updateChanged.emit()
+
+    @Slot(str)
+    def update_finished(self, result):
+        self.update_job = None
+        if self.closed:
+            return
+        if result == 'launched':
+            self.stopPolling()
+            QCoreApplication.exit(0)
+            return
+        if result != 'local':
+            # Don't immediately prompt for an older driver after a failed or
+            # cancelled application update. Local explicit actions still work.
+            self.auto_install = False
+        if result not in ('local', 'cancelled'):
+            self.update_phase = 'failed'
+            self.updateChanged.emit()
+            return
+        self.resume_local()
+
+    def resume_local(self):
+        self.update_phase = ''
+        self.updateChanged.emit()
+        self.changed.emit()
+        self.refresh()
+
+    @Slot()
+    def skipUpdate(self):
+        if not self.closed and self.updateView['canSkip']:
+            if self.update_job:
+                self.update_job.cancel.set()
+                self.updateChanged.emit()
+            else:
+                self.resume_local()
+
     @Slot()
     def stopPolling(self):
         self.closed = True
+        if self.update_job:
+            self.update_job.cancel.set()
         self.timer.stop()
 
     def shutdown(self):
@@ -265,7 +374,7 @@ class DesktopModel(QObject):
             self.changed.emit()
 
     def reserved(self):
-        return bool(self.compact and self.compact.reserved())
+        return bool(self.update_phase or self.compact and self.compact.reserved())
 
     def auxiliary(self, action):
         if (self.closed or self.job or self.review or self.reserved()
@@ -536,12 +645,13 @@ class DesktopModel(QObject):
         }
 
 
-def create_desktop(controller, settings_file=None, *, open_center=None, compact_factory=None, auto_install=False):
+def create_desktop(controller, settings_file=None, *, open_center=None, compact_factory=None, auto_install=False,
+                   updater=None, forwarded=False):
     if settings_file is None:
         location = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)
         settings_file = Path(location) / 'preferences.ini'
     settings = QSettings(str(settings_file), QSettings.Format.IniFormat)
-    model = DesktopModel(controller, settings, open_center)
+    model = DesktopModel(controller, settings, open_center, updater)
     engine = QQmlApplicationEngine()
     engine.qml_errors = []
     warnings = engine.qml_errors
@@ -562,5 +672,8 @@ def create_desktop(controller, settings_file=None, *, open_center=None, compact_
         width, height = (938, 604) if compact_factory else (682, 562)
         engine.window.resize(min(width, max(320, area.width() - 48)),
                              min(height, max(360, area.height() - 80)))
-    model.timer.start(0)
+    if updater is not None and not forwarded:
+        model.start_update()
+    else:
+        model.timer.start(0)
     return engine

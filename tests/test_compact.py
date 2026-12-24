@@ -85,12 +85,13 @@ class Compact(unittest.TestCase):
                                               error='', gyro=[1, 0, -.5], buttons=['L4'], lt=.5)
         self.vibrate = Mock(return_value='ok')
         self.calibrate = Mock()
-        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha24'},
+        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha25'},
                                           'driver': {'version': TARGET}}, b'fixture'))
 
-    def open(self, initial=None, auto=True):
+    def open(self, initial=None, auto=True, *, updater=None, forwarded=False):
         self.controller.initial = initial or fixture('ready', tmr=True)
         self.engine = create_desktop(self.controller, self.settings, auto_install=auto,
+            updater=updater, forwarded=forwarded,
             compact_factory=lambda setup: CompactModel(setup, self.reader, self.calibrate,
                                                        update=self.update, vibrate=self.vibrate))
         self.model = self.engine.desktop_model
@@ -114,6 +115,66 @@ class Compact(unittest.TestCase):
             self.assertLess(time.monotonic(), until, self.engine.qml_errors[:3])
             QTest.qWait(8)
         QTest.qWait(20)
+
+    def test_new_app_handoff_does_not_repeat_network_or_reinstall_same_driver(self):
+        updater = Mock()
+        self.open(fixture('ready', installed=TARGET), updater=updater, forwarded=True)
+        self.wait(lambda: self.panel.view['connected'])
+        updater.run.assert_not_called()
+        self.assertFalse(self.controller.writes)
+
+    def test_new_app_handoff_requests_one_verified_predecessor_upgrade(self):
+        updater = Mock()
+        self.open(fixture('repair', installed='0.1.0.alpha3-30', auto_update=True),
+                  updater=updater, forwarded=True)
+        self.model.refresh()
+        self.wait(lambda: self.model.job is None)
+        updater.run.assert_not_called()
+        self.assertEqual([row[0] for row in self.controller.writes], ['repair'])
+
+    def test_startup_completes_before_the_local_upgrade(self):
+        updater = Mock()
+        def run(**kwargs):
+            self.assertFalse(self.controller.inspections or self.controller.writes)
+            return 'local'
+        updater.run.side_effect = run
+        self.open(fixture('repair', installed='0.1.0.alpha3-30', auto_update=True), updater=updater)
+        updater.run.assert_called_once()
+        self.assertTrue(updater.run.call_args.kwargs['automatic'])
+        self.assertEqual([row[0] for row in self.controller.writes], ['repair'])
+
+    def test_cancelled_new_app_never_prompts_to_install_older_payload(self):
+        updater = Mock()
+        updater.run.return_value = 'cancelled'
+        self.open(fixture('repair', installed='0.1.0.alpha3-30', auto_update=True), updater=updater)
+        self.assertFalse(self.controller.writes)
+        self.assertTrue(self.model.view['canRepair'])
+
+    def test_older_public_version_is_informational_only(self):
+        updater = Mock()
+        updater.run.return_value = 'local'
+        self.update.return_value = ({'app': {'version': '0.1.0.alpha23'},
+                                     'driver': {'version': '0.1.0.alpha3-30'}}, None)
+        self.open(updater=updater)
+        self.panel.action('updates')
+        self.wait(lambda: not self.panel.task)
+        self.assertEqual(self.panel.view['updateStatus'], 'ahead')
+        self.assertFalse(self.model.update_phase or self.controller.writes)
+        updater.run.assert_called_once()
+
+    def test_manual_check_hands_off_verified_bytes_and_closes_dialog_once(self):
+        updater = Mock()
+        updater.run.side_effect = ['local', 'cancelled']
+        self.update.return_value = ({'app': {'version': '0.1.0.alpha26'},
+                                     'driver': {'version': '0.1.0.alpha3-32'}}, b'future')
+        self.open(updater=updater)
+        self.model.setAutomaticUpdates(False)
+        self.panel.action('updates')
+        self.wait(lambda: updater.run.call_count == 2 and not self.model.update_phase and not self.model.job)
+        self.assertEqual(updater.run.call_args.kwargs['manual'], b'future')
+        self.assertFalse(updater.run.call_args.kwargs['automatic'])
+        self.assertFalse(self.panel.dialog or self.controller.writes)
+        self.assertFalse(self.window.findChild(QObject, 'compactDialog').property('visible'))
 
     def test_authorize_one_update_for_verified_previous_only(self):
         self.controller.result = fixture('ready', tmr=True)
@@ -542,7 +603,7 @@ class Compact(unittest.TestCase):
         def slow(cancelled, *, previous):
             started.set()
             unblock.wait(3)
-            return {'app': {'version': '0.1.0.alpha25'}, 'driver': {'version': TARGET}}, b'late'
+            return {'app': {'version': '0.1.0.alpha26'}, 'driver': {'version': TARGET}}, b'late'
         self.update.side_effect = slow
         self.open()
         self.addCleanup(unblock.set)
@@ -560,13 +621,13 @@ class Compact(unittest.TestCase):
 
     def test_signed_app_update_with_unchanged_driver_and_failed_recheck(self):
         self.open()
-        self.update.return_value = ({'app': {'version': '0.1.0.alpha25'},
+        self.update.return_value = ({'app': {'version': '0.1.0.alpha26'},
                                      'driver': {'version': TARGET}}, b'fixture')
         self.panel.action('updates')
         self.wait(lambda: not self.panel.task)
         self.assertEqual(self.panel.view['updateStatus'], 'published')
-        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha25')
-        self.assertIn('0.1.0.alpha25', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
+        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha26')
+        self.assertIn('0.1.0.alpha26', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
         self.window.findChild(QObject, 'compactDialog').close()
         self.wait(lambda: not self.panel.reserved())
         self.update.side_effect = ValueError('untrusted')

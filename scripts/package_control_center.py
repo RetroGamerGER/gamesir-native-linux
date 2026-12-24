@@ -281,7 +281,7 @@ def stage_desktop(driver, app):
         f'PAYLOAD = {payload!r}\nLOADER = {loader!r}\n')
     return {'mode': 'desktop', 'targets': ['cachyos', 'garuda'], 'arch': 'x86_64',
             'driver': REVIEW.version, 'driver_sha256': REVIEW.digest, 'source': REVIEW.source_commit,
-            'update_key_id': policy['keys'][0]['id'], 'catalog_check': 'manual-signed-metadata-only',
+            'update_key_id': policy['keys'][0]['id'], 'catalog_check': 'signed-appimage-on-start-or-manual',
             'online_install': False,
             'companions': {name: sha(data) for name, data in extras.items()},
             'payload_sha256': payload, 'loader_sha256': loader, 'installed': False}

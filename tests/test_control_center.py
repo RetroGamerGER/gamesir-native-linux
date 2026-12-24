@@ -234,6 +234,9 @@ class PreviewFlow(unittest.TestCase):
                         # launches a one-shot worker only on an explicit action.
                         # Its only socket is the verified private manager socket.
                         'desktop_client.py': {'subprocess'},
+                        # Verified AppImage launch is unprivileged and separate
+                        # from the pinned package transaction.
+                        'compact_updater.py': {'subprocess'},
                         'desktop_loader.py': {'ctypes'},
                         'desktop_runtime.py': {'subprocess', 'socket'},
                         # The authorized account change belongs solely to the

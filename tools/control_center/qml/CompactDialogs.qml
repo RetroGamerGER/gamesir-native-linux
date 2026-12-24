@@ -10,6 +10,11 @@ Item {
     readonly property var v: panel.view
     readonly property bool german: desktopModel.language === "de"
     function t(de, en) { return german ? de : en }
+    readonly property bool updating: desktopModel.updateView.active
+    onUpdatingChanged: {
+        if (updating && tools.tool === "updates" && tools.visible)
+            tools.close()
+    }
 
     Connections {
         target: screen.panel
@@ -226,10 +231,50 @@ Item {
                                           "Sign out of your desktop and back in to enable vibration.")
                     })[screen.v.result] ?? screen.t("Der Vibrationsdienst ist nicht verfügbar oder belegt.", "The vibration service is unavailable or busy.")
                 }
+                CheckBox {
+                    id: automatic
+                    objectName: "compactAutomaticUpdates"
+                    Layout.fillWidth: true
+                    visible: tools.tool === "updates" && desktopModel.updateView.available
+                    checked: desktopModel.updateView.automatic
+                    onToggled: desktopModel.setAutomaticUpdates(checked)
+                    text: screen.t("Beim Start automatisch aktualisieren", "Update automatically at startup")
+                    font.pixelSize: 14
+                    padding: 6
+                    spacing: 10
+                    contentItem: Text {
+                        leftPadding: automatic.indicator.width + automatic.spacing
+                        verticalAlignment: Text.AlignVCenter
+                        text: automatic.text
+                        color: "#f0f3f5"
+                        font: automatic.font
+                        wrapMode: Text.WordWrap
+                    }
+                    indicator: Rectangle {
+                        x: automatic.leftPadding
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitHeight: 20; implicitWidth: 20
+                        radius: 5
+                        color: automatic.checked ? "#7ce1c3" : "#1d2329"
+                        border.color: automatic.checked ? "#7ce1c3" : "#acbbc6"
+                        DesktopGlyph {
+                            anchors.centerIn: parent
+                            visible: automatic.checked
+                            width: 16
+                            kind: "tick"; ink: "#0f2924"
+                        }
+                    }
+                    background: Rectangle {
+                        radius: 8
+                        color: automatic.hovered ? "#283038" : "transparent"
+                        border.color: automatic.visualFocus ? "#7ce1c3" : "transparent"
+                    }
+                }
                 LabelLine {
                     visible: tools.tool === "updates" && text !== ""
                     color: "#f0f3f5"
                     text: ({
+                        ahead: screen.t("Die lokale App ist neuer als die Version auf GitHub.", "The local app is newer than the GitHub release."),
                         current: screen.t("App und Treiber sind aktuell.", "The app and driver are up to date."),
                         published: screen.t("Eine neuere AppImage ist auf GitHub verfügbar.", "A newer AppImage is available on GitHub."),
                         bundled: screen.t("Eine neuere Version liegt im AppImage. Wähle Reparieren, um sie zu installieren.", "The AppImage contains a newer version. Choose Repair to install it.")

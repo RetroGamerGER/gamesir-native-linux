@@ -13,6 +13,8 @@ def load_payload(base):
 
 
 def run(app, base):
+    import os
+    from compact_updater import AppUpdater, HANDOFF, accept_handoff
     from PySide6.QtCore import QCoreApplication, QEvent
     from main import calibration_factory
     from desktop_ui import create_desktop
@@ -30,15 +32,18 @@ def run(app, base):
     except Exception:
         payload = calibration = None
 
+    forwarded = os.environ.pop(HANDOFF, None) == '1'
+    updater = AppUpdater(base) if payload is not None else None
+
     def dashboard(model):
-        from compact_catalog import check
-        from functools import partial
-        # The manual check is read-only. Installation uses the pinned local archives.
-        return CompactModel(model, LiveReader(), calibration, vibrate=pulse, update=partial(check, base))
+        return CompactModel(model, LiveReader(), calibration, vibrate=pulse,
+                            update=updater.check if updater else None)
 
     engine = create_desktop(DesktopController(payload, status_reader=read_manager_status),
-                            compact_factory=dashboard, auto_install=True)
+                            compact_factory=dashboard, auto_install=True, updater=updater, forwarded=forwarded)
     try:
+        if forwarded and (not updater or engine.qml_errors or not accept_handoff()):
+            return 2
         return app.exec()
     finally:
         engine.desktop_model.shutdown()

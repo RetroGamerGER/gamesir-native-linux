@@ -22,7 +22,7 @@ from backend import Request
 from first_run import FirstRunTransactions
 from helper_setup import SetupInspector
 from release_download import (ReleaseAsset, ReleaseDownloader, HTTPSClient, HTTPSReply,
-                              REPOSITORY, parse_assets, serialize_assets)
+                              CHUNK, COMPACT_URL, REPOSITORY, parse_assets, serialize_assets)
 from test_control_center_app_packages import fixture, FakeTransport, Adapter
 from test_control_center_first_run import FakeTarget, setup_fixture
 import package_control_center as packaging
@@ -53,6 +53,122 @@ class Client:
         r = self.replies.pop(0)
         if isinstance(r, Exception): raise r
         return r
+
+
+class CompactImageDownloads(unittest.TestCase):
+    """Transport only. The caller authenticates the compact record separately."""
+    def setUp(self):
+        self.data = b'z' * (2 * CHUNK) + b'end'
+        self.name = 'GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha26-x86_64.AppImage'
+        self.record = dict(channel='compact', repository=REPOSITORY, tag='v0.1.0-pre-alpha.11',
+                           driver=dict(version='0.1.0.alpha3-32'),
+                           app=dict(version='0.1.0.alpha26', filename=self.name,
+                                    size=len(self.data), sha256=hashlib.sha256(self.data).hexdigest()))
+        self.stream = io.BytesIO()
+        self.progress = []
+
+    def fetch(self, client, *, record=None, cancelled=lambda: False):
+        return ReleaseDownloader(client, clock=lambda: 0).fetch_compact_image(
+            self.record if record is None else record, self.stream,
+            cancelled=cancelled, progress=lambda done, total: self.progress.append((done, total)))
+
+    def test_streams_to_caller_owned_file_in_bounded_chunks_only_via_release_cdn(self):
+        cdn = 'https://release-assets.githubusercontent.com/github-production-release-asset/a/b?sig=s'
+        first = Reply(status=302, headers=[('Location', cdn)])
+        second = Reply(self.data)
+        client = Client([first, second])
+        self.stream = Mock(wraps=self.stream)
+        self.assertIsNone(self.fetch(client))
+        url = 'https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.11/'
+        self.assertEqual(client.calls, [(url + self.name, 10), (cdn, 10)])
+        self.assertTrue(first.closed and second.closed)
+        self.stream.close.assert_not_called()
+        self.assertEqual(self.stream.getvalue(), self.data)
+        self.assertEqual([len(c.args[0]) for c in self.stream.write.call_args_list], [CHUNK, CHUNK, 3])
+        self.assertEqual(self.progress, [(n, len(self.data)) for n in (CHUNK, 2 * CHUNK, len(self.data))])
+
+    def test_invalid_asset_never_connects(self):
+        variants = [dict(repository='other/project'), dict(channel='legacy'), dict(tag='main'),
+                    dict(tag='v0.1.0-pre-alpha.01'), dict(tag='v0.1.0-pre-alpha.11/../x'),
+                    dict(driver=None), dict(app=None)]
+        for key, value in (('filename', self.name + '?x'), ('filename', '../' + self.name),
+                           ('version', '0.1.0.alpha25'), ('version', '0.1.0.alpha26/x'),
+                           ('size', True), ('size', 0), ('size', (512 << 20) + 1),
+                           ('sha256', 'z' * 64), ('sha256', 'a' * 63), ('sha256', None),
+                           ('url', 'https://example.invalid')):
+            variants.append(dict(app={**self.record['app'], key: value}))
+        client = Client([])
+        for change in variants:
+            with self.subTest(change=change), self.assertRaises(BackendError):
+                self.fetch(client, record=dict(self.record, **change))
+        self.assertFalse(client.calls or self.progress or self.stream.getvalue())
+
+    def test_unsafe_redirects_and_malformed_lengths_never_write(self):
+        n = str(len(self.data))
+        for reply in (Reply(status=302, headers=[('Location', 'https://example.invalid/' + self.name)]),
+                      Reply(self.data, headers=[]), Reply(self.data, headers=[('Content-Length', n)] * 2),
+                      Reply(self.data, headers=[('Content-Length', n), ('Transfer-Encoding', 'chunked')]),
+                      Reply(self.data, headers=[('Content-Length', n), ('Content-Encoding', 'gzip')]),
+                      Reply(self.data[:-1])):
+            with self.subTest(headers=reply.headers), self.assertRaises(BackendError):
+                self.fetch(Client([reply]))
+            self.assertTrue(reply.closed)
+            self.assertFalse(self.stream.getvalue() or self.progress)
+
+    def test_same_size_corruption_truncation_or_overrun_never_report_completion(self):
+        for data, error in ((self.data[:-1] + b'x', 'release_download_hash_mismatch'),
+                            (self.data[:-1], 'release_download_incomplete'),
+                            (self.data + b'x', 'release_download_size_mismatch')):
+            reply = Reply(data, headers=[('Content-Length', str(len(self.data)))])
+            self.stream = io.BytesIO()
+            with self.subTest(error=error), self.assertRaisesRegex(BackendError, error):
+                self.fetch(Client([reply]))
+            self.assertTrue(reply.closed)
+            self.assertLessEqual(self.stream.tell(), len(self.data))
+            self.assertNotIn((len(self.data), len(self.data)), self.progress)
+
+    def test_cancel_before_open_after_read_or_after_first_progress(self):
+        with self.assertRaisesRegex(BackendError, 'cancelled'):
+            self.fetch(Client([]), cancelled=lambda: True)
+        flag = []
+        reply = Reply(self.data, on_read=lambda: flag.append(True))
+        with self.assertRaisesRegex(BackendError, 'cancelled'):
+            self.fetch(Client([reply]), cancelled=lambda: bool(flag))
+        self.assertTrue(reply.closed)
+        self.assertFalse(self.stream.getvalue() or self.progress)
+        reply = Reply(self.data)
+        with self.assertRaisesRegex(BackendError, 'cancelled'):
+            self.fetch(Client([reply]), cancelled=lambda: bool(self.progress))
+        self.assertTrue(reply.closed)
+        self.assertEqual(self.stream.tell(), CHUNK)
+
+    def test_short_write_and_disk_error_stop_and_close_response(self):
+        for writer in (Mock(return_value=CHUNK - 1), Mock(return_value=None),
+                       Mock(side_effect=OSError('private path'))):
+            self.stream = Mock(write=writer)
+            reply = Reply(self.data)
+            with self.assertRaisesRegex(BackendError, '^release_download_write_failed$'):
+                self.fetch(Client([reply]))
+            self.assertTrue(reply.closed)
+            self.assertFalse(self.progress)
+            writer.assert_called_once()
+
+    def test_compact_catalog_has_separate_short_budget_and_bounded_size(self):
+        for invalid in (False, 0, -1, 91, float('nan'), float('inf')):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                ReleaseDownloader(Client([]), deadline=invalid)
+        now = [0]
+        reply = Reply(b'feed', on_read=lambda: now.__setitem__(0, 5))
+        client = Client([reply])
+        with self.assertRaisesRegex(BackendError, 'release_download_timeout'):
+            ReleaseDownloader(client, clock=lambda: now[0], deadline=5).fetch_compact_catalog()
+        self.assertEqual(client.calls, [(COMPACT_URL, 5)])
+        self.assertTrue(reply.closed)
+        for reply in (Reply(b'feed', headers=[]), Reply(b'f' * 16385),
+                      Reply(b'feed', headers=[('Content-Length', '4'), ('Transfer-Encoding', 'chunked')])):
+            with self.assertRaisesRegex(BackendError, 'release_download_size_mismatch'):
+                ReleaseDownloader(Client([reply]), deadline=5).fetch_compact_catalog()
+            self.assertTrue(reply.closed)
 
 
 class Downloads(unittest.TestCase):

@@ -2,6 +2,22 @@
 
 [Deutsch](#deutsch) · [Back to the project](../README.md)
 
+## Local alpha25 build · automatic updates
+
+Alpha25 includes driver `-31`. Keep your existing menu entry pointed at
+alpha25. On each regular launch the app checks the signed compact catalog
+on GitHub. Under **Check for updates** you can disable **Update automatically
+at startup**. Checking manually still downloads and starts a verified newer
+release. You can cancel before the new app starts. Close games before updating.
+
+If the app changes but the installed driver already matches, no driver
+installation is needed. A supported driver upgrade uses the usual system
+password dialog. A pending reboot remains your decision. The app preserves
+a saved pause. When offline, the last verified installation stays available.
+No background service checks for updates while the app is closed.
+
+The instructions below refer to the public alpha23 release.
+
 ## Which update do I need?
 
 The **AppImage** contains the interface and a specific **driver package**.
@@ -34,6 +50,22 @@ before starting alpha23.
 ## Deutsch
 
 [Zurück zur deutschen Übersicht](../README.de.md)
+
+**Lokale alpha25 mit Treiber `-31`** · Binde die AppImage einmal als
+Starter ein. Beim Öffnen prüft sie den signierten GitHub-Katalog. Wenn
+eine neuere Version verfügbar ist, lädt sie diese im Benutzerkonto und
+öffnet sie automatisch. Der bisherige Starter bleibt erhalten. Unter
+**Updates prüfen** kannst du **Beim Start automatisch aktualisieren**
+abschalten. Eine manuelle Prüfung kann weiterhin eine neue Version
+laden und starten. Beim Download kannst du abbrechen.
+
+Schließe Spiele vor dem Update. Nur falls ein Treiberwechsel nötig und
+zulässig ist, erscheint die übliche Systemfreigabe. Die App startet den
+Rechner nicht neu und hebt eine Pause nicht selbst auf. Offline bleibt
+die zuletzt erfolgreich übernommene Version nutzbar. Es läuft kein
+zusätzlicher Update-Dienst im Hintergrund.
+
+**Für die veröffentlichte alpha23** gilt weiterhin die folgende Anleitung.
 
 **Du nutzt schon alpha18, alpha19 oder alpha21?** Lade
 [alpha23 für PRE-ALPHA.9](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_9.md#deutsch)
@@ -82,12 +114,36 @@ The legacy `release-signing-policy.json` and `updates/pre-alpha.json` in the
 repository remain available for historical verification. They are excluded from the compact app's
 update settings. Existing helpers and installed systems retain their policy.
 
-Only **Check for updates** requests the fixed `main/updates/compact.json`
+Through alpha23, only **Check for updates** requests the fixed `main/updates/compact.json`
 endpoint. Redirects, a legacy envelope, unsigned JSON and untrusted keys
 are refused. A trusted response is cached in the desktop preferences
 and reverified before comparing revisions. This protects the advisory
 check against older responses while that local history is available.
-No response can select a package, change trusted keys or trigger installation.
+In those versions no response can select a package, change trusted keys or trigger installation.
+
+Starting with local alpha25 the regular desktop startup also requests
+that fixed metadata endpoint by default. Import, demo, bundle tests,
+calibration-only mode and the privileged helper perform no such check.
+Each candidate must have a valid signature, release window, newer app
+version, matching repository, tag, canonical filename and compatible
+driver version. The updater generates the release URL locally. It only
+follows constrained GitHub asset redirects over HTTPS. It verifies
+size and SHA-256 while streaming and checks the private file again.
+
+The per-user store is `~/.local/share/GameSirNativeLinux/ControlCenter/updates`.
+It holds content-addressed AppImages, signed history and a distinct receipt
+for the last activated version. The original starter and menu entry remain
+unchanged. A fresh signed catalog is required for a new activation. For
+offline reuse the installed receipt is verified as history and the bytes
+are checked again. Catalog expiry does not uninstall a working version.
+Removing this directory while the app is closed also removes local update
+history and managed images. It does not remove the driver.
+
+The new process must load the GUI and verify its embedded payload. It reports
+its release identity and driver digest before the previous process confirms
+the handoff. Until then it cannot begin desktop setup. The original package
+and authorization checks still apply to the bundled driver. Neither a URL nor
+a standalone package from the catalog is passed to the privileged worker.
 
 `scripts/prepare_compact_catalog.py` creates a canonical unsigned
 `.payload.json` file outside the app. It binds repository, release tag,

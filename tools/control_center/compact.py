@@ -87,7 +87,7 @@ class CompactModel(QObject):
         return bool(self.dialog or self.task or self.live.inUse)
 
     def panel(self):
-        return (not self.setup.closed and not self.setup.review
+        return (not self.setup.closed and not self.setup.update_phase and not self.setup.review
                 and not (self.setup.job and self.setup.job.action)
                 and self.setup.snapshot['state'] in PANELS and bool(self.setup.snapshot.get('installed')))
 
@@ -375,6 +375,8 @@ class CompactModel(QObject):
                     return 'error', local, '', None
                 version = record['driver']['version']
                 app = record['app']['version']
+                if raw is None:
+                    return version, local or 'ahead', app, None
                 status = 'published' if app != APP_VERSION else local or 'current'
                 return version, status, app, raw.hex()
             self.task = Task(compare, self.completed)
@@ -415,6 +417,9 @@ class CompactModel(QObject):
         if self.dialog and not self.setup.closed:
             if self.dialog == 'updates' and value:
                 value, self.update_status, self.remote_app, signed = value
+                if signed and self.update_status == 'published' and self.setup.updater is not None:
+                    self.setup.start_update(bytes.fromhex(signed))
+                    return
                 if signed:
                     self.setup.settings.setValue('compact/catalog', signed)
                     self.setup.settings.sync()

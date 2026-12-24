@@ -12,6 +12,8 @@ ApplicationWindow {
     width: 682; height: 562
     minimumWidth: 320; minimumHeight: 360
     property var v: desktopModel.view
+    readonly property var appUpdate: desktopModel.updateView
+    readonly property bool updating: appUpdate.active
     readonly property var panel: typeof compact === "undefined" ? null : compact
     readonly property bool reviewing: v.review !== ""
     readonly property bool scheduled: v.state === "scheduled"
@@ -26,7 +28,7 @@ ApplicationWindow {
 
     onClosing: function(event) {
         // Keep the package manager and its hooks attached to the visible app.
-        if (v.working || (panel && panel.view.busy))
+        if (v.working || (panel && panel.view.busy) || (updating && !appUpdate.canSkip))
             event.accepted = false
         else
             desktopModel.stopPolling()
@@ -34,7 +36,7 @@ ApplicationWindow {
     onActiveFocusItemChanged: Qt.callLater(ensureVisible)
     function ensureVisible() {
         const item = activeFocusItem
-        if (!item || !scroll.contentItem || !item.activeFocusOnTab)
+        if (updating || !item || !scroll.contentItem || !item.activeFocusOnTab)
             return
         const top = item.mapToItem(page, 0, 0).y
         const bottom = top + item.height + 12
@@ -45,8 +47,8 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: win.reviewing
-        onActivated: desktopModel.cancel()
+        enabled: win.updating ? win.appUpdate.canSkip : win.reviewing
+        onActivated: win.updating ? desktopModel.skipUpdate() : desktopModel.cancel()
     }
     Connections {
         target: desktopModel
@@ -64,8 +66,18 @@ ApplicationWindow {
         source: "CompactDialogs.qml"
     }
 
+    DesktopUpdate {
+        anchors.fill: parent
+        visible: win.updating
+        info: win.appUpdate
+        german: desktopModel.language === "de"
+        onSkip: desktopModel.skipUpdate()
+    }
+
     ScrollView {
         id: scroll
+        visible: !win.updating
+        enabled: visible
         anchors.fill: parent
         objectName: "desktopScroll"
         contentWidth: availableWidth

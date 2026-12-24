@@ -1,18 +1,19 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Explicit user-side release fetch. Imports/construction never access network.
+"""User-side release fetch. Imports/construction never access network.
 
 The independently reviewed catalog supplies versions, tags, sizes and hashes.
 Release metadata, redirects and downloaded bytes never create trust or update
 the root catalog. No latest/API lookup, extraction, cache, auth or execution.
 """
 from dataclasses import dataclass
+import hashlib
 import http.client
 import re
 import ssl
 import time
 from urllib.parse import urlsplit
 
-from artifacts import BackendError, Catalog
+from artifacts import BackendError, Catalog, HEX
 from package_wire import decode, encode
 
 REPOSITORY = 'RetroGamerGER/gamesir-native-linux'
@@ -147,9 +148,12 @@ def headers(reply):
 
 
 class ReleaseDownloader:
-    def __init__(self, client=None, *, clock=time.monotonic):
+    def __init__(self, client=None, *, clock=time.monotonic, deadline=DEADLINE):
+        if type(deadline) not in (int, float) or not 0 < deadline <= DEADLINE:
+            raise ValueError('Invalid download deadline')
         self.client = HTTPSClient() if client is None else client
         self.clock = clock
+        self.deadline = deadline
 
     def fetch(self, asset, *, cancelled=lambda: False):
         asset.validate()
@@ -169,9 +173,51 @@ class ReleaseDownloader:
         budget()
         return data
 
-    def _fetch(self, initial, expected_size, limit, cancelled):
+    def fetch_compact_image(self, record, stream, *, cancelled, progress):
+        """Stream a compact_catalog.check result to a caller-owned temporary file.
+
+        The caller verifies the signed catalog and discards the file on every
+        failure. No URL, path, credentials or command come from the network.
+        """
+        from compact_catalog import filenames, version_number
+        if (type(record) is not dict or record.get('repository') != REPOSITORY
+                or record.get('channel') != 'compact' or type(record.get('app')) is not dict
+                or type(record.get('driver')) is not dict):
+            raise BackendError('invalid_release_asset')
+        app, tag = record['app'], record.get('tag')
+        version, driver = app.get('version'), record['driver'].get('version')
+        version_number(tag, 'v0.1.0-pre-alpha.')
+        version_number(version, '0.1.0.alpha')
+        version_number(driver, '0.1.0.alpha3-')
+        name = filenames(version, driver)['app']
+        size, expected = app.get('size'), app.get('sha256')
+        if (set(app) != {'version', 'filename', 'size', 'sha256'} or app.get('filename') != name
+                or type(size) is not int or not 0 < size <= 512 << 20
+                or type(expected) is not str or not HEX.fullmatch(expected)):
+            raise BackendError('invalid_release_asset')
+        digest = hashlib.sha256()
+
+        def write(chunk, done):
+            try:
+                written = stream.write(chunk)
+            except (OSError, ValueError):
+                raise BackendError('release_download_write_failed') from None
+            if type(written) is not int or written != len(chunk):
+                raise BackendError('release_download_write_failed')
+            digest.update(chunk)
+            if done < size:
+                progress(done, size)
+
+        _, budget = self._fetch(PREFIX + tag + '/' + name, size, size, cancelled, sink=write)
+        if digest.hexdigest() != expected:
+            raise BackendError('release_download_hash_mismatch')
+        budget()
+        progress(size, size)
+        budget()
+
+    def _fetch(self, initial, expected_size, limit, cancelled, *, sink=None):
         url = initial
-        deadline, visited = self.clock() + DEADLINE, set()
+        deadline, visited = self.clock() + self.deadline, set()
 
         def budget():
             if cancelled():
@@ -212,7 +258,12 @@ class ReleaseDownloader:
                             raise BackendError('invalid_release_response')
                         if not chunk:
                             raise BackendError('release_download_incomplete')
-                        chunks.append(chunk); total += len(chunk)
+                        total += len(chunk)
+                        if sink is None:
+                            chunks.append(chunk)
+                        else:
+                            budget()
+                            sink(chunk, total)
                     if reply.read(1, budget()):
                         raise BackendError('release_download_size_mismatch')
                     budget()
