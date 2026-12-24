@@ -212,6 +212,24 @@ class DesktopStatus(unittest.TestCase):
                     self.assertEqual(action in state['actions'], pid in ('105e', '0924'))
         self.payload.invoke.assert_not_called()
 
+    def test_35_direct_pause_prevents_automatic_update_until_verified_resume(self):
+        self.public = plan.snapshot(d.PUBLIC_35, state='waiting', verified_previous=True)
+        self.assertTrue(self.app.inspect()['auto_update'])
+        self.path.write_text(json.dumps(dict(self.row, schema=2, phase='paused', paused=True,
+                                             return_state='xpad', pid='106b', driver='xpad')))
+        result = self.show('paused', 'xpad')
+        self.assertEqual((result['state'], result['actions'], result['auto_update']), ('paused', ['resume'], False))
+        self.payload.invoke.assert_not_called()
+        def resume(*args):
+            self.path.write_text(json.dumps(self.row))
+            return 'waiting', '', 'verifying'
+        self.payload.invoke.side_effect = resume
+        after = self.app.execute('resume', result['fingerprint'], Mock())
+        self.assertEqual((after['installed'], after['state']), (d.PUBLIC_35, 'repair'))
+        self.assertTrue(after['auto_update'])
+        self.assertNotIn('resume', after['actions'])
+        self.payload.invoke.assert_called_once()
+
     def test_new_direct_pause_cancels_a_previous_removal_preview(self):
         before = self.show('receiver_wait')
         self.path.write_text(json.dumps(dict(self.row, schema=2, phase='paused', paused=True, remaining=0,

@@ -67,18 +67,20 @@ class Planning(unittest.TestCase):
             self.assertEqual((item['state'], item['actions']), ('repair', ['repair', 'remove']))
         for order, expected in ((1, 'newer'), (-1, 'blocked'), (0, 'blocked')):
             with patch('package_alpm.version_compare', return_value=order):
-                item = snapshot('0.1.0.alpha3-36')[0]
+                item = snapshot('0.1.0.alpha3-37')[0]
                 self.assertEqual((item['state'], item['actions']), (expected, []))
 
     def test_only_healthy_attested_previous_build_is_auto_update_eligible(self):
         for distro in d.PLATFORMS:
             for installed in ('0.1.0.alpha3-23', '0.1.0.alpha3-24', '0.1.0.alpha3-25', '0.1.0.alpha3-26',
-                              d.LOCAL_27, d.PUBLIC_28, d.LOCAL_29, '0.1.0.alpha3-30', d.PUBLIC_31, d.PUBLIC_32, d.LOCAL_33, d.LOCAL_34):
+                              d.LOCAL_27, d.PUBLIC_28, d.LOCAL_29, '0.1.0.alpha3-30', d.PUBLIC_31, d.PUBLIC_32,
+                              d.LOCAL_33, d.LOCAL_34, d.PUBLIC_35):
                 for state in ('ready', 'waiting', 'active', 'missing', 'paused'):
                     result = snapshot(installed, state=state, distro=distro, verified_previous=True)[0]
                     self.assertTrue(result['auto_update'])
-                    self.assertEqual((result['installed'], result['version']), (installed, '0.1.0.alpha3-35'))
-                    self.assertEqual(result['actions'], ['repair', 'remove'])
+                    self.assertEqual((result['installed'], result['version']), (installed, '0.1.0.alpha3-36'))
+                    self.assertEqual(result['actions'], ['repair', 'remove', 'resume'] if installed == d.PUBLIC_35
+                                     else ['repair', 'remove'])
                 self.assertFalse(snapshot(installed, distro=distro)[0]['auto_update'])
             for version in ('', '0.1.0.alpha3-20.2', d.TARGET):
                 self.assertFalse(snapshot(version, distro=distro, verified_previous=True)[0]['auto_update'])
@@ -132,7 +134,7 @@ class Planning(unittest.TestCase):
             self.assertEqual((item['state'], item['actions']), ('repair', ['repair', 'remove']))
             self.assertFalse(item['tmr'])
             host['inventory'].update(VERSIONS)
-            host['inventory'][d.CORE] = '0.1.0.alpha3-36'
+            host['inventory'][d.CORE] = '0.1.0.alpha3-37'
             with patch('package_alpm.version_compare', return_value=1):
                 item = d.plan(host, dict(state='ready', unit=True), dict(helper=True))
             self.assertTrue(item['tmr'] and item['steam'] and item['gamescope'])
@@ -466,6 +468,21 @@ class Worker(unittest.TestCase):
             with self.assertRaisesRegex(BackendError, 'host_changed'):
                 worker.transaction('repair', review[0]['fingerprint'], 1000, b'data', Mock())
             apply.assert_not_called()
+
+    def test_explicit_resume_before_upgrade_uses_installed_manager_and_no_package_writer(self):
+        for distro in d.PLATFORMS:
+            review = snapshot(d.PUBLIC_35, distro=distro, verified_previous=True)
+            self.assertNotIn('resume', snapshot(d.PUBLIC_35, distro=distro)[0]['actions'])
+            with (patch.object(worker, 'check_core'), patch.object(worker, 'inspect_plan', return_value=review),
+                  patch('desktop_packages.apply_packages') as apply,
+                  patch('desktop_runtime.pre_change', return_value=True),
+                  patch('desktop_runtime.manager_change', return_value={'state': 'waiting'}) as manager):
+                progress = Mock()
+                state = worker.transaction('resume', review[0]['fingerprint'], 1000, b'data', progress)
+                self.assertEqual(state, 'waiting')
+                manager.assert_called_once_with('resume', '6.18-test', d.PUBLIC_35, progress, prior_paused=True)
+                apply.assert_not_called()
+                self.enroll.assert_not_called()
 
     def test_explicit_integrations_and_pause_do_not_reactivate_or_reinstall(self):
         for distro in d.PLATFORMS:

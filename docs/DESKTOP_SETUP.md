@@ -2,6 +2,19 @@
 
 [English overview](../README.md#setup) · [Deutsch](../README.de.md#einrichtung) · [Updates](COMPACT_UPDATES.md)
 
+## Local alpha32 test build
+
+The local AppImage bundles driver `-36` with the
+[shutdown correction after standby](MANAGER_RECONNECT_FIX.md).
+The kernel sources are identical to `-35`. The app checks both package
+versions and the kernel module before accepting the unchanged source ID.
+If the receiver is paused on `109c/xpad` or `106b/xpad`, choose **Resume**
+first. The app verifies the existing session and USB binding and leaves
+the update pending. Choose **Repair** or reopen the app to update.
+The signed public catalog still points to alpha31.
+
+## Published alpha31
+
 [Control Center alpha31](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_14.md#english) includes
 `gamesir-native-dkms 0.1.0.alpha3-35` for x86-64 CachyOS and Garuda Linux.
 Kernel drivers can cause freezes, boot failures and data loss.

@@ -16,7 +16,7 @@ import zipfile
 
 from artifacts import BackendError
 from desktop_inputs import NATIVE_PIDS
-from desktop_plan import (STEPS, TARGET, check_core, fault, inspect_plan, require_action, view)
+from desktop_plan import (PUBLIC_35, STEPS, TARGET, check_core, fault, inspect_plan, require_action, view)
 from desktop_tmr import ARCHIVES, INTEGRATIONS, STEAM, check_archive
 from package_host import protected
 from package_wire import decode
@@ -256,6 +256,13 @@ class DesktopController:
                 except (BackendError, OSError, subprocess.SubprocessError):
                     return dict(result, state='blocked', error='unsupported_runtime', actions=[], fingerprint='')
                 self.probed = True
+            if result.get('installed') == PUBLIC_35 and 'resume' in result['actions']:
+                manager = self.status_reader(result['state']) if self.status_reader else None
+                if manager and direct_pause(manager) and valid_return_status(manager):
+                    return dict(result, manager=manager, state='paused', actions=['resume'], auto_update=False)
+                result = dict(result, actions=[a for a in result['actions'] if a != 'resume'])
+                if manager and manager.get('phase') not in MUTABLE:
+                    return with_manager(result, manager)
             if (self.status_reader and result.get('installed') == TARGET
                     and result['state'] in (*MANAGED, 'repair')):
                 manager = self.status_reader(result['state'])
@@ -344,7 +351,8 @@ class DesktopController:
                     or (action == 'resume' and state == 'paused')
                     or (action in INTEGRATIONS and result.get(flag) is not action.endswith('_on'))
                     or (state == 'removed') != (action == 'remove')
-                    or result['installed'] != ('' if action == 'remove' else TARGET)
+                    or result['installed'] != ('' if action == 'remove' else
+                                               current['installed'] if action == 'resume' else TARGET)
                     or not result['fingerprint']):
                 return dict(result, state='uncertain', error=code or 'verification_failed',
                             actions=[], fingerprint='', step=step)

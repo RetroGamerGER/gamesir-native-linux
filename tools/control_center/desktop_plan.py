@@ -23,12 +23,13 @@ PUBLIC_31 = '0.1.0.alpha3-31'
 PUBLIC_32 = '0.1.0.alpha3-32'
 LOCAL_33 = '0.1.0.alpha3-33'
 LOCAL_34 = '0.1.0.alpha3-34'
+PUBLIC_35 = '0.1.0.alpha3-35'
 BOOT_PREDECESSORS = (LEGACY, PREVIOUS)
-HANDOVER_PREDECESSORS = (PUBLIC_25, PUBLIC_26, LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31, PUBLIC_32, LOCAL_33, LOCAL_34)
+HANDOVER_PREDECESSORS = (PUBLIC_25, PUBLIC_26, LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31, PUBLIC_32, LOCAL_33, LOCAL_34, PUBLIC_35)
 PREDECESSORS = (*BOOT_PREDECESSORS, *HANDOVER_PREDECESSORS)
-TARGET = '0.1.0.alpha3-35'
+TARGET = '0.1.0.alpha3-36'
 HANDOVER_VERSIONS = (*HANDOVER_PREDECESSORS, TARGET)
-SOURCE = '738272e5786e7b0c58d91d9ad70ca2eda719ec92'
+SOURCE = 'f497ea0887fbaf7bb3ba9444798f39ec4f09f891'
 # Revision 25 introduced in-place handover for managed receivers.
 OLD_GUARDS = {
     'usr/lib/gamesir-native/prepare_remove.py': 'e0409e421cea644f1db05947cd16afbdd30bf4e51c2d141c6bc2d3d92f02547f',
@@ -48,10 +49,11 @@ GUARDS = {version: OLD_GUARDS for version in HISTORY}
 for version in BOOT_PREDECESSORS:
     GUARDS[version] = {**OLD_GUARDS, **ACTIVATION_FILES}
 for version in HANDOVER_PREDECESSORS:
-    GUARDS[version] = {**HANDOVER_GUARDS, **ACTIVATION_FILES}
+    guards = GUARD_FILES if version == PUBLIC_35 else HANDOVER_GUARDS
+    GUARDS[version] = {**guards, **ACTIVATION_FILES}
 GUARDS[TARGET] = {**GUARD_FILES, **ACTIVATION_FILES}
-REVIEW = Review('core', TARGET, 'acd1cd405cdc03d4d4800faf73823b48e9d1095275f2640054043459b2368f99',
-                2076870, SOURCE, 'vlocal-35', DEPENDENCIES, HISTORY, tuple(GUARD_FILES.items()))
+REVIEW = Review('core', TARGET, 'd8ec67a45569977d237eb14dddb599c48ebc0fb59ed4d8a695ba6cd84492f95e',
+                2084322, SOURCE, 'vlocal-36', DEPENDENCIES, HISTORY, tuple(GUARD_FILES.items()))
 CORE_ACTIONS = ('install', 'repair', 'remove')
 MANAGER_ACTIONS = ('pause', 'resume', 'recover')
 ACTIONS = (*CORE_ACTIONS, *MANAGER_ACTIONS, *INTEGRATIONS)
@@ -187,6 +189,10 @@ def plan(host, runtime, packages):
                 public['state'] in ('missing', 'waiting', 'active', 'ready', 'paused')):
             public['actions'].extend(MANAGER_ACTIONS)
             public['actions'].extend(packages.get('integrations', ()))
+        elif version == PUBLIC_35 and public['auto_update']:
+            # Only an explicit resume can clear a direct xpad pause before
+            # updating. The UI and worker both check the existing receipt.
+            public['actions'].append('resume')
     elif not error:
         public['actions'].append('install')
     if error or not public['actions'] and public['state'] != 'restart':

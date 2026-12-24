@@ -69,7 +69,7 @@ def transaction(action, fingerprint, uid, package, progress):
     # From here, losing the result must never lead to a blind second attempt.
     progress('committing')
     if action in MANAGER_ACTIONS:
-        return manager_change(action, host['kernel'], TARGET, progress, prior_paused=prior)['state']
+        return manager_change(action, host['kernel'], public['installed'], progress, prior_paused=prior)['state']
     try:
         outcome = apply_packages(action, host['kernel'], TARGET, host['inventory'], GUARDS, plan,
                                  package, progress, handover=handover)

@@ -91,7 +91,7 @@ class Inspection(unittest.TestCase):
         self.db.assert_not_called()
 
     def test_unrecognized_downgrade_and_changed_guards_block_every_action(self):
-        self.inv[pkg.CORE] = '0.1.0.alpha3-36'
+        self.inv[pkg.CORE] = '0.1.0.alpha3-37'
         self.assertEqual(self.inspect()['install_error'], 'unsupported_version')
         self.assertEqual(self.inspect()['remove_error'], 'unsupported_version')
         self._check_guards.assert_not_called()
@@ -421,7 +421,8 @@ class Evidence(unittest.TestCase):
                 checked = dict(attest.call_args.args[1].guards)
                 self.assertTrue(ACTIVATION_FILES.items() <= checked.items())
                 self.assertEqual(checked, GUARDS[version])
-                self.assertEqual(checked == GUARDS[pkg.PUBLIC_25], version in handovers)
+                self.assertEqual(checked == GUARDS[pkg.PUBLIC_25], version in handovers and version != pkg.PUBLIC_35)
+                self.assertEqual(checked == GUARDS[TARGET], version in (pkg.PUBLIC_35, TARGET))
                 self.assertEqual(len(checked), 5)
                 for name in ACTIVATION_FILES:
                     forged = dict(GUARDS[version])
@@ -473,7 +474,8 @@ class Evidence(unittest.TestCase):
                 (pkg.PUBLIC_31, '479d45c512104224932295519095049ecdba54ac550977d0aa6eb443b89a5416'),
                 (pkg.PUBLIC_32, 'c2b57ad2dd36655bc36dc7783abeea4e0f5699de85e861e80c9ea2bfa319b504'),
                 (pkg.LOCAL_33, '408e96e1a7598297f72aca5f62540cb8737429f1e46ce80c6851bf0f7362e849'),
-                (pkg.LOCAL_34, '30d2e90ed321654682132853eafcba87cd3a399cfd71423d2eca0f1cf9bcfcb6')):
+                (pkg.LOCAL_34, '30d2e90ed321654682132853eafcba87cd3a399cfd71423d2eca0f1cf9bcfcb6'),
+                (pkg.PUBLIC_35, '75c2422e0a2a75c67793747015c47827c02e5a2c2fea03b16c1d383be99cd554')):
             with (patch.object(pkg, '_matches_mtree', return_value=True) as matches,
                   patch.object(pkg, '_intact', return_value=True) as intact):
                 self.assertTrue(pkg._verified_previous(version))

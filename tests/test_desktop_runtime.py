@@ -18,7 +18,7 @@ import desktop_runtime as rt
 from artifacts import BackendError
 
 KERNEL = '7.3.8-1-cachyos'
-VERSION = '0.1.0.alpha3-35'
+VERSION = '0.1.0.alpha3-36'
 PUBLIC_26 = '0.1.0.alpha3-26'
 BASE = '0.1.0.alpha3'
 SOURCE = '8AF4202815708402A51EAB3'
@@ -400,11 +400,13 @@ class RuntimeTests(unittest.TestCase):
             rt.upgrade_source(KERNEL, rt.LOCAL_33)
         with self.assertRaisesRegex(BackendError, 'host_changed'):
             rt.upgrade_source(KERNEL, rt.LOCAL_34)
+        with self.assertRaisesRegex(BackendError, 'host_changed'):
+            rt.upgrade_source(KERNEL, rt.PUBLIC_35)
         self.assertEqual(rt.inspect_runtime(KERNEL, VERSION)['state'], 'restart')
         with self.assertRaisesRegex(BackendError, 'host_changed'):
             rt.upgrade_source(KERNEL, VERSION)
 
-    def test_35_requires_every_xpad_endpoint_while_34_remains_upgradable(self):
+    def test_35_and_36_require_every_xpad_endpoint_while_34_remains_upgradable(self):
         self.running()
         for pid in rt.PIDS:
             path = rt.DRIVER / ('return_xpad_' + pid)
@@ -412,6 +414,8 @@ class RuntimeTests(unittest.TestCase):
             with self.subTest(pid=pid):
                 self.assertEqual(self.inspect()['state'], 'restart')
                 self.assertEqual(rt.upgrade_source(KERNEL, rt.LOCAL_34), SOURCE)
+                with self.assertRaisesRegex(BackendError, 'host_changed'):
+                    rt.upgrade_source(KERNEL, rt.PUBLIC_35)
             self.write(path, '')
         self.assertEqual(self.inspect()['state'], 'missing')
 
@@ -554,6 +558,9 @@ class RuntimeTests(unittest.TestCase):
                 (rt.PUBLIC_32, VERSION, SOURCE),
                 (rt.LOCAL_33, VERSION, SOURCE),
                 (rt.LOCAL_34, VERSION, SOURCE),
+                (rt.PUBLIC_35, VERSION, 'unexpected'),
+                (rt.PUBLIC_35, VERSION, None),
+                (rt.PUBLIC_35, '0.1.0.alpha3-37', SOURCE),
                 (rt.PUBLIC_32, rt.LOCAL_34, 'unexpected'),
                 (rt.PUBLIC_32, rt.LOCAL_34, None),
                 (rt.LOCAL_33, rt.LOCAL_34, 'unexpected'),
@@ -625,12 +632,24 @@ class RuntimeTests(unittest.TestCase):
     def test_33_to_34_reacquires_waiting_106b(self):
         self.check_same_source_handover(rt.LOCAL_33, '106b', waiting=True, after=rt.LOCAL_34)
 
-    def test_34_to_35_reacquires_active_109c_with_changed_module(self):
+    def test_34_to_36_reacquires_active_109c_with_changed_module(self):
         self.check_same_source_handover(rt.LOCAL_34, after=VERSION, previous='previous-build')
 
-    def test_32_to_35_reacquires_waiting_106b_with_changed_module(self):
+    def test_32_to_36_reacquires_waiting_106b_with_changed_module(self):
         self.check_same_source_handover(rt.PUBLIC_32, '106b', waiting=True,
                                         after=VERSION, previous='previous-build')
+
+    def test_35_to_36_reacquires_active_109c(self):
+        self.check_same_source_handover(rt.PUBLIC_35, after=VERSION)
+
+    def test_35_to_36_reacquires_waiting_109c(self):
+        self.check_same_source_handover(rt.PUBLIC_35, waiting=True, after=VERSION)
+
+    def test_35_to_36_reacquires_active_106b(self):
+        self.check_same_source_handover(rt.PUBLIC_35, '106b', after=VERSION)
+
+    def test_35_to_36_reacquires_waiting_106b(self):
+        self.check_same_source_handover(rt.PUBLIC_35, '106b', waiting=True, after=VERSION)
 
     def check_same_source_handover(self, before, product='109c', waiting=False, *,
                                    after=rt.PUBLIC_31, previous=SOURCE):
@@ -666,8 +685,11 @@ class RuntimeTests(unittest.TestCase):
     def test_driver_34_keeps_explicit_pause_when_upgrading_33(self):
         self.check_paused_update(rt.LOCAL_33, rt.LOCAL_34, SOURCE)
 
-    def test_driver_35_keeps_explicit_pause_when_upgrading_34(self):
+    def test_driver_36_keeps_explicit_pause_when_upgrading_34(self):
         self.check_paused_update(rt.LOCAL_34, VERSION, 'previous-build')
+
+    def test_driver_36_keeps_explicit_pause_when_upgrading_35(self):
+        self.check_paused_update(rt.PUBLIC_35, VERSION, SOURCE)
 
     def test_unchanged_source_does_not_authorize_reusing_a_running_module(self):
         self.running()
@@ -675,7 +697,7 @@ class RuntimeTests(unittest.TestCase):
         for before, after in (('0.1.0.alpha3-25', PUBLIC_26), (rt.PUBLIC_28, rt.LOCAL_29),
                               (rt.PUBLIC_28, rt.PUBLIC_30), (rt.LOCAL_29, rt.PUBLIC_30),
                               (rt.PUBLIC_28, rt.PUBLIC_31), (rt.LOCAL_29, rt.PUBLIC_31), (rt.PUBLIC_30, rt.PUBLIC_31),
-                              (rt.PUBLIC_32, rt.LOCAL_34), (rt.LOCAL_33, rt.LOCAL_34)):
+                              (rt.PUBLIC_32, rt.LOCAL_34), (rt.LOCAL_33, rt.LOCAL_34), (rt.PUBLIC_35, VERSION)):
             args = dict(prior_paused=False, replaced=True, previous_source=SOURCE, verified_from=before)
             result = rt.finish_change('repair', self.release, after, self.steps.append, **args)
             self.assertEqual(result['state'], 'restart')
@@ -846,6 +868,17 @@ class RuntimeTests(unittest.TestCase):
                    error='', xpad_confirmed=True)
         self.reply.update(return_state='xpad', returned=True)
         return port, row, receipt
+
+    def test_35_direct_pause_requires_explicit_verified_resume_before_package_change(self):
+        _, row, _ = self.direct_pause('109c')
+        with self.assertRaisesRegex(BackendError, 'receiver_xpad'):
+            rt.pre_change('repair', rt.PUBLIC_35)
+        with patch.dict(row, xpad_confirmed=False), self.assertRaisesRegex(BackendError, 'receiver_blocked'):
+            rt.manager_change('resume', KERNEL, rt.PUBLIC_35, self.steps.append, prior_paused=True)
+        self.assertNotIn('resume', self.received)
+        result = rt.manager_change('resume', KERNEL, rt.PUBLIC_35, self.steps.append, prior_paused=True)
+        self.assertEqual(result['state'], 'waiting')
+        self.assertEqual(self.received.count('resume'), 1)
 
     def test_explicit_direct_pause_rechecks_receipt_and_live_xpad_before_resume(self):
         for product in ('109c', '106b'):

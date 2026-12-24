@@ -18,7 +18,7 @@ import time
 
 from artifacts import BackendError
 from desktop_plan import (HISTORY, LOCAL_27, LOCAL_29, LOCAL_33, LOCAL_34, PUBLIC_28, PUBLIC_30,
-                          PUBLIC_31, PUBLIC_32, TARGET)
+                          PUBLIC_31, PUBLIC_32, PUBLIC_35, TARGET)
 from desktop_tmr import INTEGRATIONS
 from package_host import ENV, MODINFO, checked_executable, command, protected, read
 
@@ -111,11 +111,11 @@ def _loaded():
 def _matches(loaded, base, source, version):
     # The DKMS version alone cannot distinguish the sets of exact claim endpoints.
     required = PIDS
-    if version in HISTORY and version not in (PUBLIC_32, LOCAL_33, LOCAL_34):
+    if version in HISTORY and version not in (PUBLIC_32, LOCAL_33, LOCAL_34, PUBLIC_35):
         required = DD2_PIDS if version in (LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31) else LEGACY_PIDS
     return (bool(source) and loaded == (base, source) and
             all((DRIVER / ('acquire_' + pid)).is_file() for pid in required)
-            and (version != TARGET or all((DRIVER / ('return_xpad_' + pid)).is_file() for pid in PIDS)))
+            and (version not in (PUBLIC_35, TARGET) or all((DRIVER / ('return_xpad_' + pid)).is_file() for pid in PIDS)))
 
 
 def _receiver(manager=None):
@@ -334,7 +334,7 @@ def pre_change(action, installed):
 
 def _pause_return(reply, version=TARGET):
     """Only classify a complete, idle scan from the authenticated manager."""
-    if version not in (TARGET, LOCAL_34):
+    if version not in (LOCAL_34, PUBLIC_35, TARGET):
         return 'returned' if reply.get('returned') is True else None
     if (reply['paused'] is not True or reply.get('scan_error') != '' or reply.get('port_errors') != {}
             or reply.get('upgrade_ready') is not False or type(reply.get('tmr')) is not dict
@@ -354,7 +354,7 @@ def _pause_return(reply, version=TARGET):
               or entry.get('observed_driver') != 'xpad'):
             return None
         elif product in HANDOVER_PIDS and (
-                version != TARGET or entry.get('xpad_confirmed') is not True
+                version not in (PUBLIC_35, TARGET) or entry.get('xpad_confirmed') is not True
                 or entry.get('end_confirmed') is not True or entry.get('error') != ''
                 or entry.get('origin_pid') not in (product, '100a')):
             return None
@@ -472,11 +472,14 @@ def manager_change(action, kernel, version, progress, *, prior_paused):
             _require(result['state'] in ('ready', 'waiting'), 'verification_failed')
             return result
         desired = action == 'pause' if action in ('pause', 'resume') else prior_paused
+        if action == 'resume' and version == PUBLIC_35:
+            _require(prior_paused and any(e.get('pid') in HANDOVER_PIDS and e.get('xpad_confirmed') is True
+                                          for e in reply['devices'].values()), 'receiver_blocked')
         if desired != prior_paused:
-            if action == 'resume' and version in (TARGET, LOCAL_34):
+            if action == 'resume' and version in (LOCAL_34, PUBLIC_35, TARGET):
                 _verify_resume(reply, unit, version)
             progress('activating')
-            pause = 'pause' if version == TARGET else 'release'
+            pause = 'pause' if version in (PUBLIC_35, TARGET) else 'release'
             reply = _manager(pid, pause if desired else 'resume')
             _require(reply['paused'] is desired, 'activation_failed')
         progress('verifying')
@@ -492,7 +495,7 @@ def manager_change(action, kernel, version, progress, *, prior_paused):
         reply = _manager(pid)
         _require(reply['paused'] is desired and _service()['MainPID'] == str(pid)
                  and (action != 'pause' or _pause_return(reply, version) == 'returned'), 'verification_failed')
-        if action == 'pause' and version == TARGET:
+        if action == 'pause' and version in (PUBLIC_35, TARGET):
             _verify_xpad(reply, _saved())
         result = _health(kernel, version, reply)
         _require(result['state'] in ('ready', 'waiting', 'missing', 'active', 'paused'), 'verification_failed')
@@ -663,7 +666,8 @@ def finish_change(action, kernel, version, progress, *, prior_paused, replaced,
                                         ('0.1.0.alpha3-30', '0.1.0.alpha3-31'),
                                         ('0.1.0.alpha3-32', '0.1.0.alpha3-33'),
                                         ('0.1.0.alpha3-32', '0.1.0.alpha3-34'),
-                                        ('0.1.0.alpha3-33', '0.1.0.alpha3-34')):
+                                        ('0.1.0.alpha3-33', '0.1.0.alpha3-34'),
+                                        ('0.1.0.alpha3-35', '0.1.0.alpha3-36')):
             return action == 'repair' and replaced and bool(source) and source == previous_source
         return bool(source) and source != previous_source
 

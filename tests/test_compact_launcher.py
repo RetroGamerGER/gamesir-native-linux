@@ -40,16 +40,16 @@ class Launcher(unittest.TestCase):
             item['app'].update(sha256=sha, size=len(data))
             self.versions[n], self.raw[n], self.data[n] = item, encode(item), data
             self.paths[n] = self.store.directory / (sha + '.AppImage')
-            if n < 28:
+            if n < 32:
                 (self.receipts / f'{n}.json').write_bytes(self.raw[n])
 
     def download(self, n):
         self.store.install(self.versions[n], lambda f: f.write(self.data[n]), cancelled=lambda: False)
         self.store.track(self.versions[n], self.raw[n])
 
-    def setup_menu(self, *, versioned=True, previous=27):
-        self.start = self.apps / self.versions[26]['app']['filename'] if versioned else self.stable
-        self.start.write_bytes(self.data[26])
+    def setup_menu(self, *, versioned=True, previous=27, starter=26, target=28):
+        self.start = self.apps / self.versions[starter]['app']['filename'] if versioned else self.stable
+        self.start.write_bytes(self.data[starter])
         self.start.chmod(0o755)
         self.text = ('[Desktop Entry]\nType=Application\nName=GameSir Control Center\n'
                      f'Exec={self.start}\nTryExec={self.start}\nX-CachyOS-PI-AppImage={self.start}\n'
@@ -58,9 +58,9 @@ class Launcher(unittest.TestCase):
         self.entry.chmod(0o644)
         if previous is not None:
             self.download(previous)
-        self.download(28)
-        self.store.activate(self.raw[28])
-        os.environ['APPIMAGE'] = str(self.paths[28])
+        self.download(target)
+        self.store.activate(self.raw[target])
+        os.environ['APPIMAGE'] = str(self.paths[target])
 
     def promote(self, n=28, prior=27):
         self.app._cleanup(self.versions[n], self.raw[n], self.raw[prior] if prior else None)
@@ -104,6 +104,23 @@ class Launcher(unittest.TestCase):
         self.setup_menu(previous=None)
         self.promote(prior=None)
         self.verify_pair(28, 26)
+
+    def test_alpha31_menu_without_stored_history_requires_bundled_receipt(self):
+        self.setup_menu(starter=31, previous=None, target=32)
+        receipt = self.receipts / '31.json'
+        receipt.unlink()
+        self.promote(32, None)
+        self.assertEqual(self.start.read_bytes(), self.data[31])
+        self.assertEqual(self.entry.read_text(), self.text)
+        self.assertFalse(self.stable.exists())
+        receipt.write_bytes(self.raw[31])
+        self.promote(32, None)
+        self.verify_pair(32, 31)
+
+    def test_alpha25_stable_starter_skips_straight_to_alpha32(self):
+        self.setup_menu(versioned=False, starter=25, previous=None, target=32)
+        self.promote(32, None)
+        self.verify_pair(32, 25)
 
     def test_damaged_download_never_replaces_menu(self):
         self.setup_menu()
@@ -231,18 +248,19 @@ class Launcher(unittest.TestCase):
         self.assertEqual(self.store.installed(), self.raw[31])
 
     def test_broken_ack_never_switches_menu(self):
-        self.setup_menu()
-        self.download(31)
+        self.setup_menu(starter=28, previous=None, target=31)
+        self.download(32)
         def broken(path, record, commit, cancelled):
             commit()
             raise BrokenPipeError()
         self.app.start = broken
         with self.assertRaises(BrokenPipeError):
-            self.app._open(self.versions[31], self.raw[31], True, lambda: False, lambda *args: None)
-        self.assertEqual(self.store.installed(), self.raw[28])
-        self.assertEqual(self.start.read_bytes(), self.data[26])
+            self.app._open(self.versions[32], self.raw[32], True, lambda: False, lambda *args: None)
+        self.assertEqual(self.store.installed(), self.raw[31])
+        self.assertEqual(self.paths[31].read_bytes(), self.data[31])
+        self.assertEqual(self.start.read_bytes(), self.data[28])
         self.assertFalse(self.stable.exists())
-        self.assertIsNone(self.store.pending_menu(self.versions[31]))
+        self.assertIsNone(self.store.pending_menu(self.versions[32]))
 
     def retry_stable(self):
         os.environ['APPIMAGE'] = str(self.stable)
