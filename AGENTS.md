@@ -33,6 +33,16 @@ payload, another signature or a key change requires fresh explicit approval.
 Keep existing tags, assets and signed revisions immutable. Live installation
 and hardware actions still need their own approval.
 
+## PRE-ALPHA.15 · Control Center alpha32 and driver -36
+
+Keep app snapshot `7faeb34`, driver inputs `f497ea0` and compact revision 14
+together. Preserve verified launcher receipts for revisions 9 through 13.
+The red G7 Pro reboot test covered an interrupted suspend and a change
+from `109c` to `0575/usbhid`. Distinguish the service stop from the
+unresolved wake signal, a stock return and virtual suspend tests.
+See the [release checklist](docs/PUBLIC_RELEASE_CHECK.md) and
+[hardware results](docs/RELEASE_AUDIT.md).
+
 ## PRE-ALPHA.14 · Control Center alpha31 and driver -35
 
 Keep app snapshot `d49aa86`, driver inputs `738272e` and compact revision 13

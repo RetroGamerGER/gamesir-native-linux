@@ -2,29 +2,23 @@
 
 [English overview](../README.md#setup) · [Deutsch](../README.de.md#einrichtung) · [Updates](COMPACT_UPDATES.md)
 
-## Local alpha32 test build
+## Control Center alpha32
 
-The local AppImage bundles driver `-36` with the
-[shutdown correction after standby](MANAGER_RECONNECT_FIX.md).
-The kernel sources are identical to `-35`. The app checks both package
-versions and the kernel module before accepting the unchanged source ID.
-If the receiver is paused on `109c/xpad` or `106b/xpad`, choose **Resume**
-first. The app verifies the existing session and USB binding and leaves
-the update pending. Choose **Repair** or reopen the app to update.
-The signed public catalog still points to alpha31.
-
-## Published alpha31
-
-[Control Center alpha31](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_14.md#english) includes
-`gamesir-native-dkms 0.1.0.alpha3-35` for x86-64 CachyOS and Garuda Linux.
+[Download and verify alpha32](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_15.md#english) for CachyOS or Garuda Linux on x86-64.
+The AppImage includes `gamesir-native-dkms 0.1.0.alpha3-36`.
 Kernel drivers can cause freezes, boot failures and data loss.
 Use a disposable test system with a recovery path.
 
-Close games and controller tools. Open alpha25, alpha26, alpha27 or alpha28
-to update directly to alpha31. For a first installation or an older starter,
-download and verify alpha31, save it in `~/Applications` and point the
-GameSir menu entry at it. If you have driver `-32`, you can upgrade
-directly to `-35`. Installation and upgrades require system approval.
+Close games and controller tools. Open alpha25, alpha26, alpha27, alpha28
+or alpha31 to update directly to alpha32. For a first installation or an
+older starter, save the verified download in `~/Applications` and point
+the GameSir menu entry at it. Installation and upgrades require system
+approval.
+
+**Upgrading from driver `-35`?** Leave the receiver plugged in. If the
+driver is paused on `109c/xpad` or `106b/xpad`, choose **Resume** first.
+Alpha32 checks the existing session and USB binding and leaves the update
+pending. Choose **Repair** or reopen the app to install `-36`.
 
 After a confirmed update, a supported GameSir menu entry opens
 `~/Applications/GameSir-Control-Center.AppImage` directly. The update
@@ -110,8 +104,8 @@ an. Möchtest du zum Xbox-Modus wechseln, lass GameSir pausiert.
 
 ## How the app checks receiver status
 
-Alpha31 reads the [redacted service summary](ALPHA_RUNTIME.md)
-from driver `-35`. The app checks file ownership, the running service
+Alpha32 reads the [redacted service summary](ALPHA_RUNTIME.md)
+from driver `-36`. The app checks file ownership, the running service
 process and an age limit of three seconds. Display data can restrict
 actions. The privileged helper independently verifies the private service
 state before attempting to resume. A saved pause survives restarts.
@@ -121,14 +115,19 @@ under the same product ID with `xpad`. Refreshing status sends no command.
 
 ## Bedienung
 
-**Erster Start** · Öffne alpha25, alpha26, alpha27 oder alpha28 wie gewohnt,
-um direkt auf alpha31 zu aktualisieren. Für eine neue Installation oder
-einen älteren Starter
-[alpha31 mit Treiber `-35` herunterladen und prüfen](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_14.md#deutsch).
+**Erster Start** · Öffne alpha25, alpha26, alpha27, alpha28 oder alpha31
+wie gewohnt, um direkt auf alpha32 zu aktualisieren. Für eine neue
+Installation oder einen älteren Starter
+[alpha32 mit Treiber `-36` herunterladen und prüfen](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_15.md#deutsch).
 Lege die Datei in `~/Applications` ab und passe den Menüeintrag an.
 Lass einen vorhandenen Treiber installiert und schließe ein früher
 vorbereitetes Update zuerst ab. Unter **Updates prüfen** kannst du
 **Beim Start automatisch aktualisieren** abschalten.
+
+**Update von Treiber `-35`** · Lass den Empfänger eingesteckt. Hast du
+an `109c/xpad` oder `106b/xpad` übergeben, wähle zuerst **Fortsetzen**.
+Die App prüft die Verbindung und lässt das Update offen. Wähle anschließend
+**Reparieren** oder öffne die App erneut, um `-36` zu installieren.
 
 Nach einem bestätigten Update öffnet ein unterstützter GameSir-Menüeintrag
 direkt `~/Applications/GameSir-Control-Center.AppImage`. Im Update-Ordner
@@ -217,13 +216,13 @@ abmelden und wieder anmelden. Die App beendet keine Sitzung.
 Bei einer belegten Paketverwaltung wartet die App. Nach einem unklaren
 Ergebnis zuerst den Status aktualisieren. Bei unpassenden Kernel-Headern
 das System über die Distribution aktualisieren, neu starten und erneut prüfen.
-Bei einer geprüften Installation von `-23` bis `-34` fragt die App beim
-Öffnen einmal automatisch nach der Systemfreigabe für `-35`. Vorher Spiele und
+Bei einer geprüften Installation von `-23` bis `-35` fragt die App beim
+Öffnen einmal automatisch nach der Systemfreigabe für `-36`. Vorher Spiele und
 Controller-Programme schließen. Abbrechen beendet diesen Versuch. Beim Update
 kalibriert die App keine Sticks und startet den Rechner nicht selbst neu. Wenn
 ein Neustart angefordert wird, die Arbeit speichern, neu starten und
 die App erneut öffnen. Eine vorhandene Pause bei Bedarf über **Fortsetzen**
-beenden. Für eine intakte `-35` fordert alpha31 kein Treiberupdate an. Unbekannte
+beenden. Für eine intakte `-36` fordert alpha32 kein Treiberupdate an. Unbekannte
 oder neuere Treiber bleiben geschützt.
 
 **Der Empfänger kann beim Update eingesteckt bleiben.** Kann der alte
@@ -231,7 +230,7 @@ Treiber ihn direkt freigeben, erfolgt das Update sofort. Bei `-23` und
 `-24` kann die App **Update vorbereitet** anzeigen, wenn der Dienst einen
 Empfänger im Modus `109c` verwaltet oder dessen Zuordnung noch offen ist. Bis zum
 Neustart bleibt der bisherige Treiber installiert. Du kannst die App schließen. Beim nächsten
-normalen Systemstart installiert die App `-35` vor dem Treiberstart.
+normalen Systemstart installiert die App `-36` vor dem Treiberstart.
 Du brauchst die App dafür nicht erneut zu öffnen. Der PC startet nie von
 selbst neu.
 
@@ -255,7 +254,7 @@ bleibt am selben USB-Anschluss. Schließe vorab Controller-Programme und beende 
 den Status in der App, bevor du es erneut versuchst. Für den ersten Wechsel
 von `-23` oder `-24` entscheidet noch die bisherige Version über die Freigabe.
 
-**Beim Neustart des GameSir-Dienstes** kann Treiber `-35` einen einzelnen
+**Beim Neustart des GameSir-Dienstes** kann Treiber `-36` einen einzelnen
 Empfänger (`109c` oder `106b`) wieder übernehmen, auch wenn der Controller
 gerade aus ist. Dazu muss der Dienst die Sitzung sauber beendet haben
 und beim selben Systemstart dieselbe freie USB-Schnittstelle erkennen.
@@ -274,6 +273,14 @@ genügen. Die Deinstallation erfordert bei `109c` und `106b` weiterhin
 `100a/xpad` oder die bestätigte Abwesenheit des Empfängers.
 [Hilfe bei Problemen](INSTALLATION.md#6-release-ownership-and-recover-safely)
 
+**Nach dem Standby** kann ein Empfänger von `109c` auf `0575/usbhid`
+wechseln. Beim Ausschalten oder Neustart des PCs prüft `-36` diese
+Änderung erneut. Bei eindeutiger Zuordnung kann sich der Dienst ohne
+die bisherige Wartezeit von 75 Sekunden beenden. Im Protokoll steht
+dann `shutdown_hid_replaced`. Die bisherige Zuordnung bleibt gespeichert.
+Der Grund für den Standby-Abbruch ist weiterhin offen.
+[Messungen am roten G7 Pro](RELEASE_AUDIT.md)
+
 ## Build and policy
 
 The graphical session must be an active, local Wayland or X11 desktop.
@@ -286,7 +293,7 @@ points at the exact local image path and should be regenerated after a move.
 
 Only an eligible initial inspection may automatically request system
 authorization for a fresh installation or a verified upgrade from
-revisions `-23` through `-34` to `-35`. Each setup operation runs a single
+revisions `-23` through `-35` to `-36`. Each setup operation runs a single
 pkexec worker. Isolated host Python verifies the sealed loader, planner,
 ALPM bridge and four pinned archives.
 No permanent privileged package installer is registered. The separate scoped
@@ -297,7 +304,7 @@ blocked during calibration and after an uncertain lease return. No automatic
 firmware writes, calibration replay or forced module unload.
 
 The verified installer adds motor access only after a successful install or
-repair, including upgrades from revisions 23 through 34. The authenticated desktop
+repair, including upgrades from revisions 23 through 35. The authenticated desktop
 caller's UID selects a local account. The worker checks the account and dedicated system
 group against local files and NSS, appends the single membership with usermod
 and verifies that existing memberships survived. An unsuccessful check is
@@ -310,8 +317,8 @@ is never retried. The same receiver and instance checks apply in both paths.
 SHA-256 pins check consistency with the local build. They do not authenticate
 the publisher.
 Alpha17 reads the legacy signed catalog on explicit request. Alpha18,
-alpha19, alpha21, alpha23, alpha25, alpha26, alpha27, alpha28 and alpha31 share a separate
-public key. From alpha25 the default startup check can download, verify and start a newer
+alpha19, alpha21, alpha23, alpha25, alpha26, alpha27, alpha28, alpha31 and alpha32 share
+a separate public key. From alpha25 the default startup check can download, verify and start a newer
 AppImage under the desktop account. An expired catalog cannot authorize a
 new activation. A supported menu entry opens the current version offline. An
 unchanged starter can recheck and open a previously activated version offline.
@@ -326,7 +333,7 @@ configured HTTPS repositories with trusted package signatures are used.
 There is no automatic database refresh, system upgrade or reboot. Unavailable
 matching headers, kernel signing restrictions and unknown package layouts
 can block setup. The app preserves unrecognized or newer drivers. It supports
-reviewed core revisions 16 through 20, 20.1, 20.2 and 23 through 35.
+reviewed core revisions 16 through 20, 20.1, 20.2 and 23 through 36.
 The automatic upgrade path checks the installed package metadata
 and guard files, verifies package integrity and rechecks the plan at
 authorization. Declining a request or losing a result never starts a retry.
@@ -336,12 +343,12 @@ For a managed 109c, the verified -23 and -24 managers can end its session while
 still refusing return. Binding xpad to a 109c does not prove a return to
 100a. The desktop worker checks the manager under the prepared package lock.
 For this case it stages the self-contained, local delta once in the private
-`/var/lib/gamesir-native-update-35` directory. The system unit
-`gamesir-native-update-35.service` is wanted by multi-user.target and ordered
+`/var/lib/gamesir-native-update-36` directory. The system unit
+`gamesir-native-update-36.service` is wanted by multi-user.target and ordered
 before gamesir-native.service. It checks a different kernel boot ID, the
 snapshot digest, old package and on-disk module, account and distribution.
 With the same kernel, the complete inventory and exact plan must still match.
-For a different kernel, alpha31 permits only a newer version of the same
+For a different kernel, alpha32 permits only a newer version of the same
 package as identified by its protected pkgbase file and package ownership.
 It requires matching header ownership, version and UTS release, a valid DKMS
 build for the running kernel and the original driver source identity. The
@@ -358,8 +365,8 @@ queues the enabled service without waiting on its own ordering dependency.
 The application confirms preparation separately from completed installation.
 Boot failures are recorded in the system journal under the update unit.
 
-Revisions 25 through 35 support in-place transfer of managed `109c`
-receivers during upgrades. Revisions 27 through 35 also support this for
+Revisions 25 through 36 support in-place transfer of managed `109c`
+receivers during upgrades. Revisions 27 through 36 also support this for
 `106b`. The ZZZ `105e` and Sunset BLVD `0924` use the same-instance
 return path under their own product IDs.
 The worker records the manager PID and USB lifetime tokens under the
@@ -371,12 +378,24 @@ package operation can restore only a fully stopped, intact original with
 unchanged inventory, guards and module build. A mixed installation is
 left for explicit repair. Healthy installations need no forced reinstall.
 
-Driver `-32` introduced kernel support for `0924`. The earlier packages `-28`,
-`-29`, `-30` and `-31` shared identical kernel sources. Neither the
+The [shutdown correction](MANAGER_RECONNECT_FIX.md) is in the session
+manager. Driver packages `-35` and `-36` share identical kernel sources.
+For this upgrade the app verifies both package identities and checks
+the kernel module before accepting the unchanged source ID.
+Driver `-32` introduced kernel support for `0924`. The earlier packages
+`-28`, `-29`, `-30` and `-31` also shared kernel sources. Neither the
 module version `0.1.0.alpha3` nor its source ID identifies the package.
 Check `pacman -Q gamesir-native-dkms`. For a live upgrade compare the
 loaded `/sys/module/gs_native/srcversion` with `modinfo -F srcversion gs_native`.
 The running module and the installed build for this kernel must agree.
+
+After suspend, a receiver can reappear as `0575/usbhid` on the same
+port. During a confirmed power-off or reboot, driver `-36` can log
+`shutdown_hid_replaced` after repeated checks of the shutdown request,
+the previous healthy `109c` session and the new HID instance. The service
+keeps the ownership record and sends no USB command. This result leaves
+return to `100a/xpad` unconfirmed. Pause, removal, upgrade and service
+restart keep their existing checks.
 
 On a confirmed shutdown or reboot the service can log `shutdown_quiesced`
 after verifying the end of the exact `109c` or `106b` session. It retains
@@ -391,7 +410,7 @@ During a systemd stop or restart with one healthy managed `109c` or `106b`,
 the service can log `service_detached` and save `restart_detached`. Since
 `-30` the service waits for the first successful device scan before comparing boot IDs.
 Only the same free interface in the same boot can resume this way. Neither
-detachment nor shutdown confirms stock return. With `-35`, Pause can
+detachment nor shutdown confirms stock return. Since `-35`, Pause can
 hand the verified interface directly to `xpad` under the same ID. Explicit
 release and uninstall still require verified stock return or stable absence
 for these two receivers.
@@ -403,7 +422,7 @@ can authorize one new attempt for that exact instance. A saved pause, a
 failed return or a start limit still prevents takeover.
 
 After a confirmed END, a manual return can exceed its 30-second
-deadline. If systemd then requests a stop, driver `-35` can report
+deadline. If systemd then requests a stop, driver `-36` can report
 `stop_blocked` earlier. The same process must still have evidence for
 the same native instance and binding. It checks the pending stop
 and the instance again after at least one second. The stop fails and
@@ -424,12 +443,12 @@ its own.
 ## Offline build
 
 See [rebuild instructions](COMPACT_REBUILD.md) for a Git-free reconstruction
-from the corresponding source archive. For a Git build of PRE-ALPHA.14, check
-out `d49aa86f67a2e21f8dac0aa12d1d2d95d0eceb3d` with the driver commit
-`738272e5786e7b0c58d91d9ad70ca2eda719ec92` in its history. The 205 driver
+from the corresponding source archive. For a Git build of PRE-ALPHA.15, check
+out `7faeb341492e0dd613ecfd81b4ef50e387ea6c27` with the driver commit
+`f497ea0887fbaf7bb3ba9444798f39ec4f09f891` in its history. The 205 driver
 inputs include the original package documentation. Their source archive
-at `SOURCE_DATE_EPOCH=1798122250` has SHA-256
-`09d8564fb8693f06d15cfaf2ee23bfa271a0640668e3f1fc556883828d4c191d`.
+at `SOURCE_DATE_EPOCH=1798131517` has SHA-256
+`59336209abb68074dade7e49f6472261c3664ab746f67a5106a3f6173513401d`.
 The GitHub-generated source ZIP alone lacks this history.
 
 Build as an ordinary user in an empty workspace. The driver builder verifies
@@ -456,7 +475,7 @@ A changed build must be reviewed before updating any pin.
    and `--dest` to a new directory. This retains the verified
    generic x86-64 libraries and notices even on a CPU-optimized build host.
 4. Use `scripts/package_control_center.py image` on the prepared AppDir with
-   the original alpha2 runtime container, its full SHA-256, epoch 1798122369
+   the original alpha2 runtime container, its full SHA-256, epoch 1798131784
    and a trusted local mksquashfs. Check the output manifest and the image
    against the new source lock. The optional `desktop --extract-and-run`
    subcommand stages a launcher without registering it on a live desktop.
@@ -464,10 +483,25 @@ A changed build must be reviewed before updating any pin.
 Run `make test`, `make test-control-center-ui` and the AppImage flag
 `--bundle-desktop-self-test`. The latter runs a real nonprivileged loader
 probe and simulated workflows for both desktop distributions. The source
-kit still contains the alpha28 instructions. Use the linked PRE-ALPHA.14
-build guide for alpha31 and keep the original files intact for byte comparisons.
+kit still contains the alpha31 instructions. Use the linked PRE-ALPHA.15
+build guide for alpha32 and keep the original files intact for byte comparisons.
 
 ## Verification scope
+
+### PRE-ALPHA.15 shutdown after interrupted suspend
+
+On CachyOS `7.4.0-4-cachyos`, alpha32 upgraded `-35` to `-36` with the
+receiver plugged in. With the red G7 Pro off, an interrupted suspend
+reproduced the change from `109c` to `0575/usbhid`. On reboot the
+service stopped successfully in 1.046 seconds. It had taken 75.195
+seconds and failed on power-off with `-35`. The measurements cover
+the service stop alone. The wake source remains unknown.
+
+The build passed 2,678 automated tests, 109 SDL cases and six AppImage
+self-tests. Two builds reproduced the AppImage, package and source archive.
+Separate virtual machine tests covered power-off and reboot after both
+complete and interrupted suspend, using simulated USB devices.
+[Hardware and simulation results](RELEASE_AUDIT.md)
 
 ### PRE-ALPHA.14 direct xpad handoff
 

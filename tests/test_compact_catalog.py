@@ -56,8 +56,12 @@ class CompactMetadata(unittest.TestCase):
         # Verify the historical release at issue time, regardless of today's clock.
         issued_at = feed.decode(payload)['issued_at']
         item = feed.validate(payload, now=issued_at, historical=True)
+        public31 = replace(REVIEW, version='0.1.0.alpha3-31', size=2048334,
+                           digest='a73c16486a7de582364e87645a25e65310b037b3d200a48cdc673285f6f60fd7')
         public32 = replace(REVIEW, version='0.1.0.alpha3-32', size=2059278,
                            digest='8e2515827d57670eeaa2c9d9d3d70e8e5351a9d445f7af8df02366d25796e94b')
+        public35 = replace(REVIEW, version='0.1.0.alpha3-35', size=2076870,
+                           digest='acd1cd405cdc03d4d4800faf73823b48e9d1095275f2640054043459b2368f99')
         if item['revision'] == 5:
             # The tagged source kit still contains the prior published feed.
             self.assertEqual((item['app']['version'], item['driver']['version'], item['tag']),
@@ -103,11 +107,9 @@ class CompactMetadata(unittest.TestCase):
                              ('0.1.0.alpha25', '0.1.0.alpha3-31', 'v0.1.0-pre-alpha.10'))
             with self.assertRaisesRegex(BackendError, 'rollback'):
                 feed.validate(payload, now=issued_at)
-            public = replace(REVIEW, version='0.1.0.alpha3-31', size=2048334,
-                             digest='a73c16486a7de582364e87645a25e65310b037b3d200a48cdc673285f6f60fd7')
             prior = (ROOT / 'tests/fixtures/compact-rev8.json').read_bytes()
             with (patch.object(feed, 'APP_VERSION', '0.1.0.alpha25'),
-                  patch.object(feed, 'TAG', 'v0.1.0-pre-alpha.10'), patch.object(feed, 'REVIEW', public)):
+                  patch.object(feed, 'TAG', 'v0.1.0-pre-alpha.10'), patch.object(feed, 'REVIEW', public31)):
                 for previous in (None, prior):
                     current, received = feed.check(ASSETS, lambda: False, now=issued_at, previous=previous,
                                                    downloader=ReleaseDownloader(Client([Reply(raw)])))
@@ -160,35 +162,40 @@ class CompactMetadata(unittest.TestCase):
                   patch.object(feed, 'REVIEW', public32)):
                 self.assertEqual(feed.validate(payload, now=issued_at), item)
             guide = ROOT / 'docs/RELEASE_PRE_ALPHA_13.md'
-        else:
+        elif item['revision'] == 13:
             self.assertEqual((item['revision'], item['tag'], item['driver']['version'], item['app']['version']),
                              (13, 'v0.1.0-pre-alpha.14', '0.1.0.alpha3-35', '0.1.0.alpha31'))
             self.assertEqual(item['source_commit'], 'd49aa86f67a2e21f8dac0aa12d1d2d95d0eceb3d')
             self.assertEqual(raw, (ROOT / 'tests/fixtures/compact-rev13.json').read_bytes())
             with self.assertRaisesRegex(BackendError, 'rollback'):
                 feed.validate(payload, now=issued_at)
-            public35 = replace(REVIEW, version='0.1.0.alpha3-35', size=2076870,
-                               digest='acd1cd405cdc03d4d4800faf73823b48e9d1095275f2640054043459b2368f99')
             with (patch.object(feed, 'APP_VERSION', '0.1.0.alpha31'), patch.object(feed, 'TAG', item['tag']),
                   patch.object(feed, 'REVIEW', public35)):
                 self.assertEqual(feed.validate(payload, now=issued_at), item)
             guide = ROOT / 'docs/RELEASE_PRE_ALPHA_14.md'
-        if item['revision'] in (12, 13):
+        else:
+            self.assertEqual((item['revision'], item['tag'], item['driver']['version'], item['app']['version']),
+                             (14, 'v0.1.0-pre-alpha.15', '0.1.0.alpha3-36', '0.1.0.alpha32'))
+            self.assertEqual(item['source_commit'], '7faeb341492e0dd613ecfd81b4ef50e387ea6c27')
+            self.assertEqual((item['issued_at'], item['expires_at']), (1798133850, 1800725850))
+            self.assertEqual(feed.validate(payload, now=issued_at), item)
+            guide = ROOT / 'docs/RELEASE_PRE_ALPHA_15.md'
+        if item['revision'] in (12, 13, 14):
             # Each updater can skip releases with or without its original catalog cached.
-            starters = {9: '0.1.0.alpha25', 10: '0.1.0.alpha26', 11: '0.1.0.alpha27', 12: '0.1.0.alpha28'}
+            starters = {9: ('0.1.0.alpha25', public31), 10: ('0.1.0.alpha26', public32),
+                        11: ('0.1.0.alpha27', public32), 12: ('0.1.0.alpha28', public32),
+                        13: ('0.1.0.alpha31', public35)}
             for revision in range(9, item['revision']):
-                version = starters[revision]
+                version, public = starters[revision]
                 with self.subTest(starter=version):
                     prior = (ROOT / f'tests/fixtures/compact-rev{revision}.json').read_bytes()
                     old = feed.validate(feed.verified_envelope(prior, policy), now=issued_at, historical=True)
                     self.assertEqual((old['revision'], old['app']['version']), (revision, version))
                     driver = old['driver']
-                    if revision != 9:
-                        self.assertEqual((driver['version'], driver['sha256'], driver['size']),
-                                         (public32.version, public32.digest, public32.size))
-                    if item['revision'] == 13:
+                    self.assertEqual((driver['version'], driver['sha256'], driver['size']),
+                                     (public.version, public.digest, public.size))
+                    if item['revision'] in (13, 14):
                         self.assertNotEqual(driver['sha256'], item['driver']['sha256'])
-                    public = replace(REVIEW, version=driver['version'], size=driver['size'], digest=driver['sha256'])
                     with (patch.object(feed, 'APP_VERSION', version), patch.object(feed, 'TAG', old['tag']),
                           patch.object(feed, 'REVIEW', public)):
                         for previous in (None, prior):

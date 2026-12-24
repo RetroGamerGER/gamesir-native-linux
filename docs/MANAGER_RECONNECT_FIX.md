@@ -1,11 +1,11 @@
 # Manager reconnect corrections
 
-## Shutdown after a receiver changes to 0575 HID · unreleased
+## Shutdown after a receiver changes to 0575 HID · PRE-ALPHA.15
 
 On driver `-35` an interrupted suspend coincided with a USB reset. The
 standard receiver had last reported a successful waiting bootstrap on
 `109c`. That USB instance disconnected and `3537:0575` appeared on the
-same port about 0.7 seconds later. The subsequent power-off took 75.19 s
+same port about 0.7 seconds later. The subsequent power-off took 75.195 s
 to stop the manager and ended with exit code 1. No END or return deadline
 was logged. The journal does not identify what interrupted suspend.
 
@@ -31,11 +31,20 @@ check grants no shortcut for pause, removal, upgrade or service restart.
 An unresolved stop now logs `stop_timeout` with the uncertain ports,
 global scan failure flag and outstanding lease count.
 
+On 24 December 2026, the [hardware test](RELEASE_AUDIT.md) with `-36`
+on CachyOS 7.4.0-4 reproduced the interrupted suspend. The red G7 Pro
+was off and the receiver remained plugged in. It switched from
+`109c/gs_native` to `0575/usbhid` on the same port after a USB reset.
+On reboot the same manager logged `shutdown_hid_replaced` for
+`reboot.target`. The service stopped successfully in 1.046 s and
+started again on the next boot. These timings measure only the service
+stop. The wake source remains unknown. Tests of a full suspend and
+power-off with `-36` used a virtual machine with simulated USB devices.
+
 In the offline comparison, a synthetic sysfs tree with 100 ms ticks gave
 75.1 s on `-35` and 1.0 s with the correction. Starting in the 0.7 s gap
 took 1.7 s. Run `python3 -B tests/test_system_shutdown.py` and
-`python3 -B tests/test_occupied_port.py` to check the policy. Hardware
-acceptance of the correction is pending.
+`python3 -B tests/test_occupied_port.py` to check the policy.
 
 ## Earlier revision 18 installation
 

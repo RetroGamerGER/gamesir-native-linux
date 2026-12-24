@@ -20,15 +20,16 @@ die Tasten und Motoren testen oder die Kalibrierung starten.
 
 ## Downloads
 
-**[AppImage alpha31 herunterladen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.14/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha31-x86_64.AppImage)** · [Prüfsummen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.14/SHA256SUMS) · [Alle Dateien und Versionshinweise](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.14)
+**[AppImage alpha32 herunterladen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.15/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha32-x86_64.AppImage)** · [Prüfsummen](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.15/SHA256SUMS) · [Alle Dateien und Versionshinweise](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.15)
 
-Für **CachyOS und Garuda Linux auf x86-64**. Die AppImage enthält Treiber `-35`.
-Prüfe vor dem ersten Start den [SHA-256-Wert](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_14.md#deutsch).
+Für **CachyOS und Garuda Linux auf x86-64**. Die AppImage enthält Treiber `-36`.
+Prüfe vor dem ersten Start den [SHA-256-Wert](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_15.md#deutsch).
 
-**Neu in alpha31** · Mit **Pausieren** kannst du den Empfänger direkt an
-den Xbox-Treiber `xpad` übergeben. Er kann dabei seine USB-Kennung behalten.
-Mit **Fortsetzen** wechselst du zurück zu GameSir. Für den roten G7 Pro
-haben wir [beide Richtungen am Gerät getestet](#was-wurde-geprüft).
+**Neu in alpha32** · Nach einem abgebrochenen Standby konnte der
+GameSir-Dienst das Ausschalten oder den Neustart um 75 Sekunden verzögern.
+Treiber `-36` erkennt jetzt, wenn der Empfänger am selben Anschluss von
+`109c` auf `0575` gewechselt hat. Beim [Neustart mit dem roten G7 Pro](#was-wurde-geprüft)
+stoppte der Dienst in rund einer Sekunde.
 
 Nach dem erfolgreichen Start eines geprüften Updates öffnet ein unterstützter
 Menüeintrag die aktuelle Version direkt über `~/Applications/GameSir-Control-Center.AppImage`.
@@ -37,7 +38,8 @@ Im Update-Ordner bleibt die letzte funktionierende Version erhalten.
 
 | Version | Anleitung und ältere Downloads |
 | --- | --- |
-| Control Center alpha31 mit Treiber `-35` | [PRE-ALPHA.14](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.14) · [Einrichtung und Hilfe](docs/DESKTOP_SETUP.md#bedienung) |
+| Control Center alpha32 mit Treiber `-36` | [PRE-ALPHA.15](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.15) · [Einrichtung und Hilfe](docs/DESKTOP_SETUP.md#bedienung) |
+| Control Center alpha31 mit Treiber `-35` | [PRE-ALPHA.14](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.14) · [Frühere Version](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_14.md#deutsch) |
 | Control Center alpha28 mit Treiber `-32` | [PRE-ALPHA.13](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.13) · [Frühere Version](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md#deutsch) |
 | Control Center alpha27 mit Treiber `-32` | [PRE-ALPHA.12](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.12) · [Frühere Version](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md#deutsch) |
 | Control Center alpha26 mit Treiber `-32` | [PRE-ALPHA.11](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.11) · [Frühere Version](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_11.md#deutsch) |
@@ -49,8 +51,8 @@ Im Update-Ordner bleibt die letzte funktionierende Version erhalten.
 | Älterer Treiber `-20.1` | [PRE-ALPHA.5](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.5) · [Manuelle Installation und Prüfung](docs/INSTALLATION.md) |
 | Ältere Garuda-App `alpha2` | [PRE-ALPHA.4](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.4) · Die signierte Paketliste ist abgelaufen. |
 
-**Du nutzt alpha25, alpha26, alpha27 oder alpha28?** Öffne GameSir wie gewohnt.
-Du kannst direkt zu alpha31 wechseln, auch wenn du eine Version
+**Du nutzt alpha25, alpha26, alpha27, alpha28 oder alpha31?** Öffne GameSir wie gewohnt.
+Du kannst direkt zu alpha32 wechseln, auch wenn du eine Version
 übersprungen hast. Standardmäßig prüft die App beim Start den signierten
 Katalog und öffnet das Update nach der Prüfung automatisch. Du kannst
 den Download abbrechen. Unter **Updates prüfen** kannst du das Update
@@ -58,7 +60,7 @@ auch manuell starten oder **Beim Start automatisch aktualisieren** abschalten.
 
 **Du nutzt alpha24 oder eine ältere AppImage?** Schließe ein laufendes Update
 zuerst ab. Lass den Treiber installiert und den Empfänger eingesteckt.
-Lade alpha31 einmal selbst herunter, prüfe die Datei, lege sie in
+Lade alpha32 einmal selbst herunter, prüfe die Datei, lege sie in
 `~/Applications` ab und passe den Menüeintrag an. Mit dem Wechsel von
 alpha2 erhältst du auch den neuen [Schlüssel für Updates](docs/COMPACT_UPDATES.md#deutsch).
 
@@ -74,19 +76,24 @@ alpha2 erhältst du auch den neuen [Schlüssel für Updates](docs/COMPACT_UPDATE
    ein, bewege beide Sticks und prüfe die Anzeige. Du kannst die App danach
    schließen. Der Treiber läuft weiter.
 
-| Dein Treiber | Beim Öffnen von alpha31 |
+| Dein Treiber | Beim Öffnen von alpha32 |
 | --- | --- |
 | Öffentliche `-20.1` | Falls **Reparieren** verfügbar ist, prüfe und bestätige den Wechsel. Der vollständige Test am Gerät steht noch aus. |
-| Geprüfte lokale `-23` oder `-24` | Die App bietet `-35` automatisch an. Bei Bedarf bereitet sie das Update für den nächsten Systemstart vor. |
-| Geprüfte Versionen `-25` bis `-30` | Die App bietet `-35` automatisch an. Die Verbindung kann kurz aussetzen. |
-| Geprüfte `-31`, `-32` oder lokale `-33` und `-34` | Bestätige das Update auf `-35`. Die App aktualisiert bei Bedarf die Kalibrierungshilfe und eine vorhandene Steam-Integration. |
-| Aktuelle `-35` | Teste Eingaben, pausiere den Treiber oder wähle **Reparieren** oder **Deinstallieren**. |
+| Geprüfte lokale `-23` oder `-24` | Die App bietet `-36` automatisch an. Bei Bedarf bereitet sie das Update für den nächsten Systemstart vor. |
+| Geprüfte Versionen `-25` bis `-30` | Die App bietet `-36` automatisch an. Die Verbindung kann kurz aussetzen. |
+| Geprüfte `-31`, `-32` oder lokale `-33` und `-34` | Bestätige das Update auf `-36`. Die App aktualisiert bei Bedarf die Kalibrierungshilfe und eine vorhandene Steam-Integration. |
+| Geprüfte `-35` | Bestätige das Update auf `-36`. Ist GameSir bei `109c/xpad` oder `106b/xpad` pausiert, wähle zuerst **Fortsetzen**. Öffne dann die App erneut oder wähle **Reparieren**. |
+| Aktuelle `-36` | Teste Eingaben, pausiere den Treiber oder wähle **Reparieren** oder **Deinstallieren**. |
 
 **Der Empfänger kann beim Update eingesteckt bleiben.** Einen angeforderten
 Neustart führst du selbst aus. Melde dich nach einer Änderung der
 Steam-Belegung einmal ab und wieder an. [Ablauf und Hilfe bei Problemen](docs/DESKTOP_SETUP.md)
 
 ### Empfängerstatus
+
+Mit **Pausieren** übergibst du den Empfänger an den Xbox-Treiber `xpad`.
+Er kann dabei seine USB-Kennung behalten. Mit **Fortsetzen** wechselst
+du zurück zu GameSir.
 
 - **Warte auf Controller** · Die App hat den Empfänger erkannt. Schalte den Controller ein.
 - **Pausiert** · Die Pause bleibt nach einem Neustart erhalten. Wähle zum Spielen **Fortsetzen**.
@@ -122,6 +129,13 @@ Steam-Belegung einmal ab und wieder an. [Ablauf und Hilfe bei Problemen](docs/DE
 | Garuda-Linux-Desktop, x86-64 | Bisher nur isolierte Prüfungen. Eine Neuinstallation auf echter Hardware steht noch aus. |
 | Gamescope und Gaming Mode | Richte den Treiber auf dem Desktop ein. Die [Gamescope-Anbindung](docs/STEAM_GAMESCOPE.md) ist optional. |
 
+**Roter G7 Pro (`109c`) nach abgebrochenem Standby** · Auf CachyOS 7.4.0-4
+blieb der Empfänger eingesteckt, der Controller war aus. Nach einem
+USB-Reset meldete sich der Empfänger als `0575/usbhid`. Mit `-35` endete der
+Dienst beim Ausschalten nach 75,195 s mit einem Fehler. Mit `-36` stoppte
+er beim Neustart nach 1,046 s erfolgreich. Gemessen wurde jeweils nur der
+Dienststopp. Was den Standby unterbrochen hat, ist weiterhin offen.
+
 **Roter G7 Pro (`109c`) mit `-35`** · Auf CachyOS 7.4.0-4 gelang das Update
 von `-34` mit eingestecktem Empfänger ohne Neustart. Im anschließenden
 Test dauerte die Übergabe an `xpad` 1,24 s und der Wechsel zurück zu
@@ -142,7 +156,7 @@ in 1,25 s, während der Empfänger auf den Controller wartete. 1,13 s nach
 dem Erscheinen von `109c` waren Eingaben möglich.
 
 Nach längeren Funkpausen oder erneutem Verbinden können Eingaben ausfallen.
-Alpha31 unterstützt keine Firmware-Updates.
+Alpha32 unterstützt keine Firmware-Updates.
 
 ## Hilfe und Mitarbeit
 

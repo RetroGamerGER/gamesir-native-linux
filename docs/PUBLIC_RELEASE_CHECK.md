@@ -1,3 +1,45 @@
+# PRE-ALPHA.15 · Release checklist
+
+[Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_15.md)
+· [Hardware results](RELEASE_AUDIT.md) · [Update policy](COMPACT_UPDATES.md)
+
+**GameSir Native Linux PRE-ALPHA.15 · Shutdown Fix After Suspend (Driver -36)**
+pairs Control Center `0.1.0.alpha32` with `gamesir-native-dkms 0.1.0.alpha3-36`.
+
+- The [tag](https://github.com/RetroGamerGER/gamesir-native-linux/tree/v0.1.0-pre-alpha.15)
+  identifies tested app snapshot `7faeb341492e0dd613ecfd81b4ef50e387ea6c27`.
+  [GitHub checks](https://github.com/RetroGamerGER/gamesir-native-linux/actions/runs/51636428317)
+  passed. The snapshot contains the previous guide and update catalog.
+  Follow the [alpha32 rebuild instructions](COMPACT_REBUILD.md).
+- Verify both the separate driver package and the copy in the AppImage
+  against SHA-256 `d8ec67a45569977d237eb14dddb599c48ebc0fb59ed4d8a695ba6cd84492f95e`.
+  Match all seven files to the release guide.
+- The reviewed compact catalog received one local signature for revision 14.
+  It expires on 23 January 2027 at 17:37:30 UTC. All ten published app
+  versions from alpha18 to alpha32 accepted it in isolated tests. They
+  rejected modified signatures, expired records and unsigned data.
+  This release includes historical launcher receipts for revisions 9–13.
+- Verify public downloads, independent signature checks, self-tests and
+  updater behavior before deploying the signed catalog on `main`.
+  Preserve the legacy catalog and all earlier release assets.
+
+## Publication record for PRE-ALPHA.15
+
+All [seven public downloads](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/evidence/PRE_ALPHA15_PUBLICATION_20261224.json)
+of the [December 24 pre-release](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.15)
+matched the reviewed sizes and SHA-256 digests. The downloaded AppImage
+passed six self-tests. The archive, 77 components, distribution lock,
+signing policy and driver matched the source build. All 205 files in
+the driver source archive matched `f497ea0`. The 117 files from the
+14 earlier releases retained their IDs, names, sizes and digests.
+
+The automatic updaters in alpha25, alpha26, alpha27, alpha28 and alpha31
+used the signed candidate catalog to download the public alpha32 AppImage
+and check its startup response. These tests stopped before driver setup.
+Twelve separate tests covered menu updates and offline reopening in
+temporary homes. Package checks covered drivers -32, -35 and -36 using
+the public packages and simulated installation records.
+
 # PRE-ALPHA.14 · Release checklist
 
 [Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_14.md)

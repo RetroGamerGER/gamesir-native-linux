@@ -1,6 +1,6 @@
 # Alpha-Laufzeit und Besitzregeln
 
-## Lokale Revision -36 · Herunterfahren nach dem Standby
+## PRE-ALPHA.15 · Revision -36 · Herunterfahren nach dem Standby
 
 Beim Aufwachen kann sich der Empfänger am selben Anschluss von `109c`
 auf `0575/usbhid` ummelden. Eine zuvor gesunde Sitzung kann dann beim
@@ -16,8 +16,11 @@ Updates und die Deinstallation gelten die bisherigen Bedingungen.
 Bei unklaren Befunden bleibt die Sperre bestehen. Der Dienst protokolliert
 eine abgelaufene Stoppfrist als `stop_timeout`.
 
-Der [Vergleich nach dem Standby](MANAGER_RECONNECT_FIX.md) trennt den
-beobachteten Fehler mit Revision -35 von der simulierten Prüfung des Fixes.
+Beim roten G7 Pro stoppte der Dienst mit -36 nach einem abgebrochenen
+Standby beim Neustart in 1,046 Sekunden. Das Wecksignal bleibt ungeklärt.
+Die [technische Beschreibung](MANAGER_RECONNECT_FIX.md) und die
+[Testübersicht](RELEASE_AUDIT.md) trennen den Versuch am Gerät von den
+zusätzlichen Tests mit simuliertem Empfänger.
 
 ## Lokale Revision -35 · Pause mit direkter Übergabe an xpad
 

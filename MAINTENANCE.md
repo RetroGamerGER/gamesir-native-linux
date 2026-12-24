@@ -9,12 +9,12 @@ I wanted to use my G7 Pro on Linux with the controls I relied on under Windows. 
 | Area | Status on 24 December 2026 |
 | --- | --- |
 | Maintainer | [RetroGamerGER](https://github.com/RetroGamerGER) · Active development and maintenance |
-| Release | [PRE-ALPHA.14](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.14) · Control Center alpha31 · driver `0.1.0.alpha3-35` |
-| Real hardware | [24 December 2026](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_AUDIT.md) · Red G7 Pro `3537:109c`, CachyOS 7.4.0-4. The upgrade from `-34` to `-35` completed with the receiver plugged in. One direct switch to xpad took 1.24 s. Native input returned in 1.01 s. All 1,300 subsequent checks passed. |
+| Release | [PRE-ALPHA.15](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.15) · Control Center alpha32 · driver `0.1.0.alpha3-36` |
+| Real hardware | [24 December 2026](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_AUDIT.md) · Red G7 Pro `3537:109c`, CachyOS 7.4.0-4. After the upgrade to `-36`, an interrupted suspend reproduced the change to `0575/usbhid`. The service stopped cleanly in 1.046 s during reboot. The earlier power-off with `-35` took 75.195 s and failed. |
 | Community tests | On the [Dragon’s Dogma 2 Edition](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2), tit4nnub confirmed a service restart and all four vibration motors with `-30`. The [later report on `-32`](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8032370321) distinguishes a quick stop from a confirmed return to `100a`. |
-| Still to verify | Full travel, extra buttons, calibration, motor response and restart behavior on Sunset BLVD, direct xpad handoff with `-35` on `106b`, `105e` and `0924`, stick clicks under `109c/xpad`, a fresh Garuda installation and recovery after a failed return on hardware. |
-| Update channel | [Catalog revision 13](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/COMPACT_UPDATES.md) expires on 23 January 2027 at 14:55:33 UTC. New updates require a valid catalog. The last activated AppImage can still run offline after verification. |
-| Security review | The [publication checks](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/PUBLIC_RELEASE_CHECK.md) cover release integrity. No separate security review date is recorded here for PRE-ALPHA.14. |
+| Still to verify | Hardware power-off after suspend with `-36`, full travel, extra buttons, calibration, motor response and restart behavior on Sunset BLVD, direct xpad handoff on `106b`, `105e` and `0924`, stick clicks under `109c/xpad`, a fresh Garuda installation and recovery after a failed return on hardware. |
+| Update channel | [Catalog revision 14](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/COMPACT_UPDATES.md) expires on 23 January 2027 at 17:37:30 UTC. New updates require a valid catalog. The last activated AppImage can still run offline after verification. |
+| Security review | The [publication checks](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/PUBLIC_RELEASE_CHECK.md) cover release integrity. No separate security review date is recorded here for PRE-ALPHA.15. |
 
 For each result, I record the date, receiver, kernel, app, driver, method and limits. Before moving beyond pre-alpha, I want repeatable hardware results for installation, recovery and everyday input on the configurations I recommend.
 

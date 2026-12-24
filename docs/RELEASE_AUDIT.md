@@ -1,3 +1,64 @@
+# PRE-ALPHA.15 · Shutdown after suspend · 24 December 2026
+
+[Control Center alpha32](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_15.md)
+uses app snapshot `7faeb34` and driver `0.1.0.alpha3-36` from `f497ea0`.
+Two builds reproduced the AppImage, package and corresponding sources.
+The tagged source passed 2,678 automated tests, 109 SDL cases, the
+kernel build and static analysis. Both images passed six self-tests.
+
+## Red G7 Pro after an interrupted suspend
+
+The physical test used one paired 2.4 GHz receiver (bcdDevice `0155`)
+on CachyOS `7.4.0-4-cachyos`. Alpha32 upgraded the driver from -35 to
+-36 with the receiver plugged in. The packaged session manager changed.
+The 22 files in the DKMS source tree matched -35.
+
+For the comparison, each run started with the controller off and the
+receiver waiting under `109c/gs_native` (bootstrap state 9). A pending
+wake event interrupted deep suspend while the kernel was freezing CPUs.
+A USB reset followed. The original receiver instance disappeared and
+`3537:0575` appeared on the same port. We measured the interval between
+systemd starting and completing the GameSir service stop.
+
+| Driver | Physical PC action | Time | Service result |
+| --- | --- | ---: | --- |
+| -35 | Power off | 75.195 s | Exit 1 |
+| -36 | Reboot | 1.046 s | Successful, `shutdown_hid_replaced` |
+
+On -36 the USB parent stayed the same, the address changed and `usbhid`
+owned the single HID interface. The old native control node was gone.
+The service started normally after reboot. The [new check](MANAGER_RECONNECT_FIX.md)
+preserves the lease. It does not confirm `100a/xpad` or change the rules
+for manual release, removal or a service restart. The wake source remains
+unknown. This run covered one reboot after an aborted suspend. Full
+suspend and power-off with -36 were tested in a virtual machine.
+
+## Virtual suspend and simulated receivers
+
+A Linux 7.4.0-4 guest running systemd 263 completed S3 suspend and resume.
+The USB receiver and module responses were simulated. With -35, the
+service stopped after 75.093 s with exit code 1. With -36 it took
+1.021 s during power-off and 1.020 s during reboot. Starting power-off
+in the gap between USB devices took 1.724 s. In two further tests a
+pending wake event interrupted suspend earlier than on the physical PC.
+The guest then stopped the service in 1.021 s for each action.
+
+The stress tests covered 192 simulated shutdown scenarios and 400
+pause and resume cycles across `109c`, `106b`, `105e` and `0924`. The HID
+replacement check applies only to the observed `109c` to `0575` transition.
+Garuda setup and update checks used isolated environments.
+
+## Update checks for alpha32
+
+All ten released compact versions from alpha18 through alpha32 accepted
+revision 14 in isolation. The five earlier automatic updaters found and
+verified alpha32. Twelve menu tests used the public AppImages, signed
+catalogs and a local transport in temporary user directories. After a
+successful handoff the menu opened alpha32 offline and exactly one
+verified fallback remained. Simulated disk exhaustion and a broken
+acknowledgement pipe left alpha28 and alpha31 intact. Retrying reused
+the verified download, retained alpha31 and removed alpha28.
+
 # PRE-ALPHA.14 · Direct xpad handoff · 24 December 2026
 
 [Control Center alpha31](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_14.md)

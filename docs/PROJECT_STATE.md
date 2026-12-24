@@ -1,3 +1,17 @@
+# PRE-ALPHA.15 · Shutdown after interrupted suspend · Driver -36
+
+[Control Center alpha32](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_15.md)
+bundles the [session manager correction](MANAGER_RECONNECT_FIX.md) for a
+receiver that changes from `109c` to `0575/usbhid` during suspend recovery.
+A red G7 Pro reproduced the transition on CachyOS. The GameSir service
+stopped successfully in 1.046 seconds during reboot. The cause of the
+wake signal remains open. See [test results and limits](RELEASE_AUDIT.md).
+
+The app snapshot is `7faeb34`, driver inputs are `f497ea0` and the
+[compact catalog](COMPACT_UPDATES.md) uses revision 14. Alpha25, alpha26,
+alpha27, alpha28 and alpha31 can update directly. After a direct xpad
+pause, choose **Resume** before updating the driver.
+
 # PRE-ALPHA.14 · Direct xpad handoff · Driver -35
 
 [Control Center alpha31](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_14.md)
