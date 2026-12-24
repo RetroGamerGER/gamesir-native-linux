@@ -111,7 +111,7 @@ class CompactMetadata(unittest.TestCase):
                                                    downloader=ReleaseDownloader(Client([Reply(raw)])))
                     self.assertEqual((current, received), (item, raw))
             guide = ROOT / 'docs/RELEASE_PRE_ALPHA_10.md'
-        else:
+        elif item['revision'] == 10:
             self.assertEqual((item['revision'], item['tag'], item['driver']['version'], item['app']['version']),
                              (10, 'v0.1.0-pre-alpha.11', REVIEW.version, '0.1.0.alpha26'))
             with self.assertRaisesRegex(BackendError, 'rollback'):
@@ -127,6 +127,23 @@ class CompactMetadata(unittest.TestCase):
                     feed.check(ASSETS, lambda: False, now=issued_at, previous=raw,
                                downloader=ReleaseDownloader(Client([Reply(prior)])))
             guide = ROOT / 'docs/RELEASE_PRE_ALPHA_11.md'
+        else:
+            self.assertEqual((item['revision'], item['tag'], item['driver']['version'], item['app']['version']),
+                             (11, 'v0.1.0-pre-alpha.12', REVIEW.version, '0.1.0.alpha27'))
+            prior = (ROOT / 'tests/fixtures/compact-rev10.json').read_bytes()
+            old = feed.validate(feed.verified_envelope(prior, policy), now=issued_at, historical=True)
+            self.assertEqual(old['revision'], 10)
+            self.assertEqual(item['driver'], old['driver'])
+            for version, tag in (('0.1.0.alpha26', 'v0.1.0-pre-alpha.11'), (feed.APP_VERSION, feed.TAG)):
+                with patch.object(feed, 'APP_VERSION', version), patch.object(feed, 'TAG', tag):
+                    for previous in (None, prior):
+                        current, received = feed.check(ASSETS, lambda: False, now=issued_at, previous=previous,
+                                                       downloader=ReleaseDownloader(Client([Reply(raw)])))
+                        self.assertEqual((current, received), (item, raw))
+                    with self.assertRaisesRegex(BackendError, 'rollback'):
+                        feed.check(ASSETS, lambda: False, now=issued_at, previous=raw,
+                                   downloader=ReleaseDownloader(Client([Reply(prior)])))
+            guide = ROOT / 'docs/RELEASE_PRE_ALPHA_12.md'
         guide = guide.read_text(encoding='utf-8')
         self.assertIn(item['source_commit'], guide)
         self.assertIn(item['app']['filename'], guide)

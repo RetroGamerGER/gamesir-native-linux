@@ -33,6 +33,15 @@ payload, another signature or a key change requires fresh explicit approval.
 Keep existing tags, assets and signed revisions immutable. Live installation
 and hardware actions still need their own approval.
 
+## PRE-ALPHA.12 · Control Center alpha27 and driver -32
+
+Keep the tested app snapshot `11f297f`, the unchanged driver inputs
+`974482e` and compact revision 11 together. Preserve the active and
+previous working downloads on failures. Cleanup requires a confirmed
+handoff and verifiable download records. See the [release checklist](docs/PUBLIC_RELEASE_CHECK.md)
+and [update policy](docs/COMPACT_UPDATES.md). The standing signature
+rule above still applies.
+
 ## PRE-ALPHA.11 · Control Center alpha26 and driver -32
 
 Follow the [release checklist](docs/PUBLIC_RELEASE_CHECK.md) and

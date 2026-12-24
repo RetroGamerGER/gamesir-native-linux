@@ -9,12 +9,12 @@ I wanted to use my G7 Pro on Linux with the controls I relied on under Windows. 
 | Area | Status on 24 December 2026 |
 | --- | --- |
 | Maintainer | [RetroGamerGER](https://github.com/RetroGamerGER) · Active development and maintenance |
-| Release | [PRE-ALPHA.11](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.11) · Control Center alpha26 · driver `0.1.0.alpha3-32` |
-| Real hardware | [24 December 2026](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_AUDIT.md) · Sunset BLVD receiver `3537:0924`, CachyOS 7.4.0-2. The upgrade from `-31` to `-32` completed with the receiver plugged in, without a reboot. All 50 input and gyro checks passed. |
+| Release | [PRE-ALPHA.12](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.12) · Control Center alpha27 · unchanged driver `0.1.0.alpha3-32` |
+| Real hardware | [24 December 2026](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_AUDIT.md) · Sunset BLVD receiver `3537:0924`, CachyOS 7.4.0-2. The upgrade from `-31` to `-32` with alpha26 completed with the receiver plugged in, without a reboot. All 50 input and gyro checks passed. |
 | Community tests | On the [Dragon’s Dogma 2 Edition](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2), tit4nnub confirmed a service restart and all four vibration motors with `-30`. A return to the stock driver can still fail. |
 | Still to verify | Full travel, extra buttons, calibration, motor response and restart behavior on Sunset BLVD, new tests on `106b`, a fresh Garuda installation and recovery after a failed return on hardware. |
-| Update channel | [Catalog revision 10](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/COMPACT_UPDATES.md) expires on 23 January 2027 at 08:23:31 UTC. New updates require a valid catalog. The last activated AppImage can still run offline after verification. |
-| Security review | The [publication checks](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/PUBLIC_RELEASE_CHECK.md) cover release integrity. No separate security review date is recorded here for PRE-ALPHA.11. |
+| Update channel | [Catalog revision 11](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/COMPACT_UPDATES.md) expires on 23 January 2027 at 09:57:14 UTC. New updates require a valid catalog. The last activated AppImage can still run offline after verification. |
+| Security review | The [publication checks](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/PUBLIC_RELEASE_CHECK.md) cover release integrity. No separate security review date is recorded here for PRE-ALPHA.12. |
 
 For each result, I record the date, receiver, kernel, app, driver, method and limits. Before moving beyond pre-alpha, I want repeatable hardware results for installation, recovery and everyday input on the configurations I recommend.
 

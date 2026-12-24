@@ -381,8 +381,13 @@ class Store(unittest.TestCase):
                                       (record()['app']['sha256'] + '.AppImage',
                                        lambda: store.find(record()), self.put)):
                 path = self.directory / name
+                def create_readable_file():
+                    # A restrictive umask can turn touch(mode=0o644) into valid 0600 metadata.
+                    path.touch(exist_ok=False)
+                    path.chmod(0o644)
+
                 for create in (lambda: path.symlink_to(victim), lambda: os.link(victim, path),
-                               lambda: os.mkfifo(path), lambda: path.touch(mode=0o644)):
+                               lambda: os.mkfifo(path), create_readable_file):
                     create()
                     for function in (read, write):
                         with self.assertRaises(BackendError):

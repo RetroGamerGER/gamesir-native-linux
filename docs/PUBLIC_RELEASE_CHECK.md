@@ -1,3 +1,43 @@
+# PRE-ALPHA.12 · Release checklist
+
+[Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md)
+· [Update tests](RELEASE_AUDIT.md) · [Update policy](COMPACT_UPDATES.md)
+
+**GameSir Native Linux PRE-ALPHA.12 · Automatic AppImage Cleanup (Driver -32)**
+pairs Control Center `0.1.0.alpha27` with `gamesir-native-dkms 0.1.0.alpha3-32`.
+
+- The [tag](https://github.com/RetroGamerGER/gamesir-native-linux/tree/v0.1.0-pre-alpha.12)
+  points to the tested build snapshot `11f297ff524b35677cdc5f00be882fe6449147a3`.
+  [GitHub checks](https://github.com/RetroGamerGER/gamesir-native-linux/actions/runs/51560958528)
+  passed. The snapshot includes the prior release's catalog and guide.
+  Use the [alpha27 build instructions](COMPACT_REBUILD.md).
+- The embedded driver and standalone package match PRE-ALPHA.11,
+  SHA-256 `8e2515827d57670eeaa2c9d9d3d70e8e5351a9d445f7af8df02366d25796e94b`.
+- One local signature was authorized for catalog revision 11. It expires
+  on 23 January 2027 at 09:57:14 UTC. Offline tests used alpha18, alpha19,
+  alpha21, alpha23, alpha25, alpha26 and alpha27 with empty and populated
+  caches. All seven accepted revision 11 and rejected modified signatures.
+  Both alpha25 and alpha26 could fetch the new app with the prior
+  catalog cached. The test stopped before driver setup.
+- Check every public download before advancing the compact channel.
+  The original update channel and prior release files stay unchanged.
+
+## Publication record for PRE-ALPHA.12
+
+All [seven public downloads](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/evidence/PRE_ALPHA12_PUBLICATION_20261224.json)
+of the [December 24 pre-release](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.12)
+matched the reviewed sizes and SHA-256 digests. The downloaded AppImage
+passed six self-tests. The source archive, distribution lock, signing policy,
+embedded package and inventory of 77 components passed verification.
+All 96 assets from the 11 prior releases retained their IDs, names, sizes
+and digests.
+
+With catalog revision 11 supplied locally, isolated alpha25 and alpha26
+starters downloaded alpha27 from GitHub and verified its startup response.
+The tests withheld permission for system setup. A separate simulation
+with the three signed downloads covered the successful handoff and
+cleanup. The [update audit](RELEASE_AUDIT.md) describes the error cases.
+
 # PRE-ALPHA.11 · Release checklist
 
 [Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_11.md)

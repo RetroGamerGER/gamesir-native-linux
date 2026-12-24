@@ -79,6 +79,9 @@ class Migration(unittest.TestCase):
             self.old.append((p,hashlib.sha256(data).hexdigest()))
             if p not in (POLICY,COPYING,m.EXECUTOR):data=b'fixture new '+p.encode()
             new.append((p,data,hashlib.sha256(data).hexdigest()))
+        # Model the installed directory modes even when the test user has umask 077.
+        for directory in (PARENT, BASE, str(Path(COPYING).parent)):
+            self.target.path(directory).chmod(0o755)
         self.target.path(CACHE).mkdir(parents=True,mode=0o700)
         self.target.path(CACHE+'/retained-receipt').write_bytes(b'keep cache')
         self.target.path(PARENT+'/legacy-authorize').write_bytes(b'keep legacy')

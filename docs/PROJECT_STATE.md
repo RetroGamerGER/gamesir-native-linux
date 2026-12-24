@@ -1,3 +1,15 @@
+# PRE-ALPHA.12 · Automatic AppImage cleanup · Driver -32
+
+[Control Center alpha27](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md)
+keeps the active download, the last working download and the original
+launcher. It removes older verified downloads after the new app confirms
+startup. A failed transfer or launch preserves the working versions.
+
+The build uses snapshot `11f297f`, the PRE-ALPHA.11 driver package from
+`974482e` and [compact catalog](COMPACT_UPDATES.md) revision 11. Alpha25
+and alpha26 can retrieve alpha27 automatically. An existing healthy
+`0.1.0.alpha3-32` installation needs no driver change.
+
 # PRE-ALPHA.11 · G7 Pro Sunset BLVD · Driver -32
 
 [Control Center alpha26](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_11.md) bundles

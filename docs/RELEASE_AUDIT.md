@@ -1,3 +1,31 @@
+# PRE-ALPHA.12 · AppImage cleanup · 24 December 2026
+
+[Control Center alpha27](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md)
+uses build snapshot `11f297f`. Its driver `0.1.0.alpha3-32` matches the
+PRE-ALPHA.11 package byte for byte. Two independent builds reproduced
+the AppImage, package, corresponding sources and distribution lock.
+The build snapshot passed 2,567 automated tests and 109 SDL cases.
+
+## Update and recovery tests
+
+The packaged app reported readiness and exited when its launcher closed
+the connection or sent an invalid acknowledgement. Both cases left the
+six files in the isolated update directory unchanged. Simulated disk
+exhaustion during transfer, file replacement and activation preserved
+both working downloads. A retry reused the complete verified file.
+
+With real signed catalogs and AppImages for alpha25, alpha26 and alpha27,
+a simulated older launcher handed control to the packaged updater.
+It removed the tracked alpha25 copy only after acknowledgement and
+lock release. The other two downloads and an unrelated file survived.
+There is no automatic deletion of older files without a verifiable record.
+
+The driver built for 6.18.69-1-cachyos-lts, 7.3.10-arch1-1 and
+7.4.0-2-cachyos. The Arch kernel reported differing GCC 16.2.1 build
+dates. A read-only CachyOS check found the installed `-32` current.
+Hardware results below belong to the earlier driver tests. This app
+release did not require a live driver install or reboot.
+
 # PRE-ALPHA.11 · Driver -32 · 24 December 2026
 
 [Control Center alpha26](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_11.md) uses source snapshot
