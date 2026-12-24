@@ -1,5 +1,42 @@
 # Alpha-Laufzeit und Besitzregeln
 
+## Lokale Revision -31 · Rückgabe und Status
+
+Ein explizites Pausieren sperrt die automatische Übernahme sofort und bleibt
+auch bei fehlgeschlagener Rückgabe über einen Neustart erhalten. Das Journal
+meldet dies mit `pause_restored`. Ist der Dienst aktiv und `devices` leer,
+kann trotzdem ein Empfänger am Rechner stecken. Vor dem bewussten Fortsetzen
+Status, USB-Kennung und Treiber prüfen. Bei offener Sperre die
+[Hinweise zur Wiederherstellung](INSTALLATION.md#6-release-ownership-and-recover-safely)
+beachten. Keine Zustandsdateien löschen.
+
+`bootstrap_result` zeigt die ursprüngliche USB-Kennung. `pad` und `imu`
+geben während des Starts beobachtete Pakete an. Sie belegen keine aktuelle
+Funkverbindung. `return_end` meldet die Ausgangsphase der Rückgabe, das
+Ergebnis des einmaligen END und die beobachtete Kennung und Bindung.
+Auch im Zustand `receiver_wait` darf eine eindeutig zugeordnete Sitzung
+beendet werden. Für die Rückkehr aus `106b` oder `109c` bleibt die
+Beobachtung von `100a` mit `xpad` an Schnittstelle 0 erforderlich.
+`xpad` allein genügt nicht. Bei abgezogenem Empfänger kann der Dienst die
+Zuordnung nach mindestens zehn Sekunden nachgewiesener Abwesenheit aufheben.
+
+Ist die reguläre 30-Sekunden-Frist einer manuellen Rückgabe nach bestätigtem
+END bereits vor einem systemd-Stopp abgelaufen, kann der Dienst den Fehler
+`stop_blocked` früher melden. Das gilt nur für einen unveränderten,
+weiterhin nativ gebundenen Empfänger mit passendem Nachweis aus demselben
+Prozess. Der Dienst prüft nach mindestens einer Sekunde den Systemauftrag
+und die Instanz erneut. Fehlerstatus, Pause und Sperre bleiben bestehen.
+Bei unklarer Zuordnung oder nach einem Prozesswechsel kann weiterhin die
+volle Stoppfrist von 75 Sekunden gelten.
+
+Der Dienst legt in `/run/gamesir-native-status.json` eine lokale, für alle
+Konten lesbare Statusanzeige ab. Sie enthält Anzeigezustand, Pause,
+beobachtete Produktkennung, Treiberklasse, Restzeit, Schema, Prozessnummer
+und Zeitstempel. Sie enthält keine Seriennummern, Eingabewerte, Gerätepfade
+oder Steuerbefehle. Die private Steuerbuchse und die gespeicherten
+Zuordnungen bleiben ausschließlich für root zugänglich. Die Anzeige allein
+erteilt keine Berechtigung.
+
 ## Wiederanlauf und Herunterfahren im lokalen Teststand -30
 
 Bei einem echten Dienstneustart mit `-29` gab der Kernel die Schnittstelle

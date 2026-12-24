@@ -12,6 +12,7 @@ import errno
 import fcntl
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -22,6 +23,7 @@ import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 # Same installed directory; the source checkout retains the shared SDL policy.
@@ -276,6 +278,10 @@ class Entry:
     acquisition_failure: str = ''
     healthy_since: float | None = None
     healthy_last: float | None = None
+    # Local observations only. Never infer a new stop proof from a saved
+    # error string, a bootstrap diagnostic or a previous daemon's timeout.
+    return_phase: str = ''
+    paused_timeout: tuple | None = None
 
 
 class Manager:
@@ -388,6 +394,11 @@ class Manager:
                 entry.phase = "failed"
                 entry.error = "Supervisor restarted during operation; cleanup only"
             self.entries[port] = entry
+        if self.paused:
+            self.host.log('pause_restored', message=(
+                'Saved pause restored. Automatic takeover stays disabled across reboots. '
+                'Check gamesir-native status and USB bindings. Resume explicitly only '
+                'after resolving any blocked return and if native play is wanted.'))
 
     def save(self):
         self.host.save({"paused": self.paused, "leases": self.leases,
@@ -710,20 +721,24 @@ class Manager:
 
     def begin_stop(self, signum):
         self.stopping = True
-        if (signum == signal.SIGTERM and not self.paused and not self.tmr.runs and
-                self.upgrade_targets is None and not self.scan_error and not self.port_errors):
-            self.shutdown_target = system_shutdown_target()
-            if self.shutdown_target:
-                replacement = self.blocked_replacement()
-                if replacement:
-                    self.blocked_at_stop = (replacement, self.clock())
-            if not self.shutdown_target and len(self.leases) == 1:
-                # Package updates can restart this service while the receiver
-                # is waiting for the controller. Both stock-transition models
-                # support the same exact, kernel-checked interface detach.
-                owner = self.entries.get(next(iter(self.leases)))
-                if owner and owner.device.pid in RECEIVER_PIDS:
-                    self.service_job = system_shutdown_target(service_only=True)
+        if (signum != signal.SIGTERM or self.tmr.runs or self.upgrade_targets is not None
+                or self.scan_error or self.port_errors):
+            return
+        blocked = self.paused_return_timeout() if self.paused else None
+        if self.paused and (not blocked or not self.unchanged_ended_receiver(blocked)):
+            return
+        self.shutdown_target = system_shutdown_target()
+        if self.shutdown_target and not self.paused:
+            blocked = self.blocked_replacement()
+        if not self.shutdown_target and len(self.leases) == 1:
+            # Package updates can restart this service while the receiver
+            # is waiting for the controller. Both stock-transition models
+            # support the same exact, kernel-checked interface detach.
+            owner = self.entries.get(next(iter(self.leases)))
+            if owner and owner.device.pid in RECEIVER_PIDS:
+                self.service_job = system_shutdown_target(service_only=True)
+        if blocked and (self.shutdown_target or self.service_job):
+            self.blocked_at_stop = (blocked, self.clock(), self.paused)
 
     def can_shutdown_end(self, entry, current):
         # Restrict the alternative completion criterion to healthy, live
@@ -828,18 +843,62 @@ class Manager:
                 and current.parent == old.parent and current.token != old.token):
             return current
 
+    def paused_return_timeout(self):
+        """One earlier, expired manual return on the same ended receiver.
+
+        This can shorten a later failed stop only. It never authorizes END,
+        detach, resume, forgetting a lease or reporting a stock return.
+        """
+        if (not self.stopping or not self.paused or self.tmr.runs or self.upgrade_targets is not None
+                or self.scan_error or self.port_errors or not self.budget_boot
+                or self.budget_boot != getattr(self.host, 'boot_id', None)
+                or len(self.leases) != 1 or self.entries.keys() != self.leases.keys()
+                or self.observed.keys() != self.leases.keys()):
+            return None
+        port, entry = next(iter(self.entries.items()))
+        current, record = self.observed[port], self.leases[port]
+        if (current == entry.device and current.port == port and current.pid in RECEIVER_PIDS
+                and current.driver == 'gs_native' and entry.phase == 'blocked' and entry.error
+                and entry.job is None and not entry.candidate and not entry.status_conflict
+                and entry.bootstrap_started and entry.origin_pid in ('100a', current.pid)
+                and not entry.cleanup_attempted and entry.end_attempted and entry.end_succeeded
+                and valid_kernel_tokens(entry.kernel_tokens) and 0 < entry.deadline <= self.clock()
+                and entry.paused_timeout == (current, tuple(entry.kernel_tokens), entry.deadline)
+                and record.get('device') == asdict(current) and record.get('phase') == 'blocked'
+                and record.get('origin_pid') == entry.origin_pid and record.get('bootstrap_started') is True
+                and record.get('end_succeeded') is True and record.get('end_attempted') is True
+                and record.get('cleanup_attempted') is False and record.get('deadline') == entry.deadline
+                and record.get('kernel_tokens') == entry.kernel_tokens and record.get('error') == entry.error):
+            return current
+
+    def unchanged_ended_receiver(self, device):
+        """At both ends of the observation window reject foreign handles and scan races."""
+        try:
+            self.host.guard(device)
+            fresh = self.host.scan()
+        except (OSError, Unsafe):
+            return False
+        return not getattr(fresh, 'errors', {}) and fresh == self.observed
+
     def stop_result(self, deadline):
         if self.returned() or self.upgrade_ready() or self.shutdown_quiesced():
             return 0
         if self.blocked_at_stop:
-            replacement, since = self.blocked_at_stop
-            if replacement != self.blocked_replacement():
+            observed, since, paused = self.blocked_at_stop
+            if observed != (self.paused_return_timeout() if paused else self.blocked_replacement()):
                 self.blocked_at_stop = None
             elif self.clock() - since >= 1:
                 self.blocked_at_stop = None
-                if system_shutdown_target() == self.shutdown_target:
-                    self.notice('shutdown_blocked', replacement,
-                                'Earlier return unresolved. Different xpad instance. Lease retained.')
+                expected = self.shutdown_target or self.service_job
+                if (expected and system_shutdown_target(service_only=bool(self.service_job)) == expected
+                        and (not paused or self.unchanged_ended_receiver(observed))):
+                    if paused:
+                        self.notice('stop_blocked', observed,
+                                    f'Paused return already timed out. Same {observed.pid}/gs_native '
+                                    'after END. Lease retained. Check USB ID and interface 0.')
+                    else:
+                        self.notice('shutdown_blocked', observed,
+                                    'Earlier return unresolved. Different xpad instance. Lease retained.')
                     return 1
         if self.clock() > deadline:
             return 1
@@ -1056,7 +1115,7 @@ class Manager:
             return
         if operation == "bootstrap":
             entry.bootstrap_diagnostic = bootstrap_diagnostic(rc, output, entry.timed_out, entry.device.token)
-            self.host.log("bootstrap_result", port=entry.device.port,
+            self.host.log("bootstrap_result", port=entry.device.port, origin_pid=entry.origin_pid,
                           diagnostic=entry.bootstrap_diagnostic)
             self.remember(entry)
             proof = boot_proof(output)
@@ -1246,6 +1305,12 @@ class Manager:
                     self.notice('shutdown_unverified', entry.device, entry.error)
             elif rc:
                 entry.error = "END failed; only observing verified return, no repeat"
+            if entry.return_phase:
+                self.host.log('return_end', port=entry.device.port, origin_pid=entry.origin_pid,
+                              return_phase=entry.return_phase, operation=operation,
+                              end_succeeded=entry.end_succeeded,
+                              observed_pid=current.pid if current else None,
+                              observed_driver=current.driver if current else None)
             entry.phase = "returning"
             entry.deadline = self.clock() + RETURN_SECONDS
             self.remember(entry)
@@ -1396,12 +1461,24 @@ class Manager:
                 return
             shutdown = self.can_shutdown_end(entry, current)
             entry.device = current
+            entry.return_phase = entry.phase
             self.start(entry, "shutdown-end" if shutdown else "end")
             entry.phase = "ending"
             self.remember(entry)
         elif self.clock() >= entry.deadline:
             # Never issue a guessed mode packet or bind a native receiver to xpad.
-            self.fail(entry, f"Return deadline: still {current.pid}; manual attention required", "blocked")
+            if (self.paused and not self.stopping and not entry.error and not entry.status_conflict
+                    and entry.phase == 'returning' and entry.return_phase in ('active', 'receiver_wait')
+                    and entry.end_succeeded and current == entry.device and valid_kernel_tokens(entry.kernel_tokens)):
+                entry.paused_timeout = (current, tuple(entry.kernel_tokens), entry.deadline)
+            end = 'confirmed' if entry.end_succeeded else 'unconfirmed'
+            advice = ('Keep management paused. If stuck, unplug only this receiver until absence is confirmed.'
+                      if current == entry.device else
+                      'Receiver instance or owner changed. Verify the device before taking any action.')
+            message = (f"Return deadline: still {current.pid}, IF0={current.driver or 'unbound'}, "
+                       f"origin={entry.origin_pid}, from={entry.return_phase or 'unknown'}, END={end}. "
+                       f"100a/xpad unconfirmed. Check USB ID and interface 0. {advice}")
+            self.fail(entry, message, "blocked")
             self.remember(entry)
 
     def return_direct(self, entry, current):
@@ -1486,6 +1563,7 @@ class Manager:
             self.upgrade_since = None
             for entry in self.entries.values():
                 entry.absent_since = None  # Unknown is not continuous physical absence.
+                entry.paused_timeout = None
                 self.reset_health(entry)
             self.host.log("scan_failed", message=str(error))
             self.tmr.tick()
@@ -1523,6 +1601,8 @@ class Manager:
                 if self.tmr.busy(port):
                     continue  # This owner pins the existing exclusive FD; no status job/END.
                 current = devices.get(port)
+                if current != entry.device or port in self.port_errors:
+                    entry.paused_timeout = None
                 if (current != entry.device or port in self.port_errors or
                         entry.phase != 'active' or entry.error or self.inhibited or
                         getattr(self.host, 'input_error', '')):
@@ -2408,6 +2488,103 @@ def system_shutdown_target(*, service_only=False):
     return None
 
 
+def desktop_status(manager):
+    """Advisory, redacted view. Never publish paths, tokens, errors or commands."""
+    def view(phase, device=None, remaining=0):
+        driver = device.driver if device else ''
+        if device and driver not in ('gs_native', 'xpad'):
+            driver = 'free' if driver is None else 'other'
+        return dict(phase=phase, paused=manager.paused, pid=device.pid if device else '',
+                    driver=driver, remaining=math.ceil(max(0, min(600, remaining))))
+
+    observed, entries = manager.observed, manager.entries
+    if (manager.stopping or manager.scan_error or manager.port_errors or manager.tmr.runs
+            or manager.upgrade_targets is not None or not manager.budget_boot
+            or manager.budget_boot != getattr(manager.host, 'boot_id', None)):
+        return view('unknown')
+    # A previous failure in recent_failures is history, not a current block.
+    for port, entry in entries.items():
+        if entry.phase == 'blocked':
+            if not entry.end_attempted or port not in manager.leases:
+                return view('unknown')
+            current = observed.get(port)
+            if current and (current.parent != entry.device.parent or len(observed) != 1):
+                return view('unknown')
+            return view('blocked', current)
+    if manager.paused:
+        if manager.returned():
+            if any(d.driver not in START_OWNERS for d in observed.values()):
+                return view('unknown')
+            return view('paused')
+        for port, entry in entries.items():
+            if entry.phase in ('ending', 'returning'):
+                remaining = entry.deadline - manager.clock() if entry.phase == 'returning' else 0
+                return view('returning', observed.get(port), remaining)
+        if not manager.leases and entries and manager.normal_since is not None:
+            return view('returning')
+        return view('unknown')
+    if not entries and not observed and not manager.leases:
+        return view('idle')
+    if len(entries) == 1:
+        port, entry = next(iter(entries.items()))
+        if entry.phase == 'cooldown' and not manager.leases and observed.get(port) == entry.device:
+            return view('cooldown', entry.device, manager.start_retry_in(port))
+    if (not entries or entries.keys() != observed.keys() or entries.keys() != manager.leases.keys()
+            or getattr(manager.host, 'input_error', '')):
+        return view('unknown')
+    for port, entry in entries.items():
+        if (entry.phase not in ('active', 'receiver_wait') or entry.error or entry.status_conflict
+                or entry.end_attempted or entry.device != observed[port]
+                or entry.device.driver != 'gs_native' or not valid_kernel_tokens(entry.kernel_tokens)):
+            return view('unknown')
+    phase = 'active' if any(e.phase == 'active' for e in entries.values()) else 'receiver_wait'
+    return view(phase, next(iter(observed.values())) if len(observed) == 1 else None)
+
+
+class DesktopStatus:
+    """Atomic, read-only snapshot in the root-owned /run directory.
+
+    Only the main daemon writes this small tmpfs file. It accepts no requests
+    and cannot be used to authorize an action. A failed write must never stop
+    the service. Readers reject stale data even after an unclean exit.
+    """
+    def __init__(self, path=Path('/run/gamesir-native-status.json')):
+        self.path = path
+        self.last = None
+        self.next_refresh = 0
+        self.failed = False
+
+    def publish(self, manager):
+        now = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+        data = desktop_status(manager)
+        if now < self.next_refresh and (self.failed or data == self.last):
+            return
+        self.next_refresh = now + 1_000_000_000
+        try:
+            # Create an unpredictable sibling with mode 0600. Set read bits
+            # only after the entire sanitized payload has been written.
+            fd, temporary = tempfile.mkstemp(dir=self.path.parent, prefix='.gamesir-status-')
+            try:
+                with os.fdopen(fd, 'wb') as stream:
+                    stream.write(json.dumps(dict(schema=1, daemon=os.getpid(), stamp=now, **data)).encode())
+                    stream.flush()
+                    os.fchmod(stream.fileno(), 0o644)
+                os.replace(temporary, self.path)
+            finally:
+                Path(temporary).unlink(missing_ok=True)
+            self.last, self.failed = data, False
+        except OSError:
+            if not self.failed:
+                manager.host.log('desktop_status_unavailable', message='Read-only service status unavailable')
+            self.failed = True
+
+    def close(self):
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError:
+            pass  # The timestamp and the system service PID expire independently.
+
+
 def daemon(args):
     from haptics_broker import Broker, SocketServer
     private_directory(args.runtime)
@@ -2446,6 +2623,7 @@ def daemon(args):
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
     stop_deadline = None
+    desktop = DesktopStatus()
     try:
         while True:
             host.drain_inputs()
@@ -2460,10 +2638,12 @@ def daemon(args):
                 result = manager.stop_result(stop_deadline)
                 if result is not None:
                     return result
+            desktop.publish(manager)
             control_server.tick()
             for key, mask in selector.select(0.1):
                 key.data.handle(key, mask)
     finally:
+        desktop.close()
         control_server.close()
         manager.tmr.close()
         if host.inputs:

@@ -566,6 +566,205 @@ class Shutdown(unittest.TestCase):
                 self.assertIn('2-1', self.h.saved['leases'])
                 self.assertEqual(self.entry.phase, 'blocked')
 
+    def paused_timeout(self, pid='106b', *, standby=True, via_stock=False, rc=0):
+        self.boot(via_stock, standby, pid=pid)
+        self.assertTrue(self.m.command('release')['paused'])
+        self.m.tick()
+        self.h.complete('end', rc=rc)
+        self.m.tick()
+        self.h.now += s.RETURN_SECONDS - .1
+        self.m.tick()
+        self.assertEqual(self.entry.phase, 'returning')
+        self.h.now += .2
+        self.m.tick()
+        self.assertEqual(self.entry.phase, 'blocked')
+        self.assertFalse(self.m.returned())
+        self.assertEqual(self.h.calls, [('end', '2-1')])
+
+    def test_expired_paused_return_exits_failed_only_for_stable_scoped_stop(self):
+        for pid, action, standby, via_stock in product(('109c', '106b'),
+                ('poweroff.target', 'reboot.target', 'stop', 'restart'), (True, False), (True, False)):
+            with self.subTest(pid=pid, action=action, standby=standby, via_stock=via_stock):
+                self.paused_timeout(pid, standby=standby, via_stock=via_stock)
+                service = action in ('stop', 'restart')
+                self.query.reset_mock()
+                self.query.side_effect = lambda *, service_only=False: action if service_only == service else None
+                saved = self.h.load()
+                self.stop()
+                self.assertIsNone(self.result(.9))
+                self.assertEqual(self.result(.2), 1)
+                self.assertEqual(self.query.call_count, 3 if service else 2)
+                self.assertEqual(self.h.logs[-1][0], ('stop_blocked',))
+                self.assertEqual(self.h.saved, saved)
+                self.assertEqual(self.h.calls, [('end', '2-1')])
+                self.assertFalse(self.m.returned())
+                self.assertFalse(self.m.upgrade_ready())
+                self.assertTrue(self.m.paused)
+                self.assertEqual(self.entry.phase, 'blocked')
+                self.assertFalse(self.m.shutdown_proofs)
+
+    def test_paused_deadline_reports_current_interface_and_end_separately_from_bootstrap(self):
+        for standby, rc in product((True, False), (0, 1)):
+            with self.subTest(standby=standby, rc=rc):
+                self.paused_timeout(standby=standby, via_stock=True, rc=rc)
+                phase = 'receiver_wait' if standby else 'active'
+                logs = {args[0]: data for args, data in self.h.logs}
+                self.assertEqual(logs['bootstrap_result']['origin_pid'], '100a')
+                self.assertEqual(logs['return_end'], dict(port='2-1', origin_pid='100a',
+                                 observed_driver='gs_native', observed_pid='106b', operation='end',
+                                 end_succeeded=not rc, return_phase=phase))
+                for detail in ('still 106b', 'IF0=gs_native', 'origin=100a', 'from=' + phase,
+                               'END=unconfirmed' if rc else 'END=confirmed', '100a/xpad unconfirmed',
+                               'Check USB ID'):
+                    self.assertIn(detail, self.entry.error)
+                if rc:
+                    self.stop()
+                    self.assertIsNone(self.result(1.1))
+                    self.assertEqual(self.result(45), 1)
+
+    def test_paused_failure_is_not_inherited_as_stop_proof_or_automatic_resume(self):
+        self.paused_timeout()
+        self.m = s.Manager(self.h, lambda: self.h.now)
+        self.m.tick()
+        self.assertEqual(self.h.logs[-1][0], ('pause_restored',))
+        self.assertIn('Resume explicitly', self.h.logs[-1][1]['message'])
+        with self.assertRaises(s.Unsafe):
+            self.m.command('resume')
+        self.stop()
+        self.assertIsNone(self.result(1.1))
+        self.assertEqual(self.m.entries['2-1'].phase, 'blocked')
+        self.h.boot_id = 'next-boot'
+        self.h.devices['2-1'] = device('2-1', '106b', 5)
+        self.m = s.Manager(self.h, lambda: self.h.now)
+        self.m.tick()
+        self.assertTrue(self.m.paused)
+        self.assertFalse(self.m.entries)
+        self.assertFalse(self.m.leases)
+        self.assertEqual(self.h.calls, [('end', '2-1')])
+        self.assertEqual(sum(event == ('pause_restored',) for event, _ in self.h.logs), 2)
+        self.m.command('resume')
+        self.m.tick()
+        self.assertEqual(self.h.calls[-2:], [('claim', '2-1'), ('bootstrap', '2-1')])
+
+    def test_106b_on_xpad_at_deadline_is_neither_stock_nor_an_ended_native_binding(self):
+        self.boot(standby=True, pid='106b')
+        self.m.command('release')
+        self.m.tick()
+        self.h.complete('end')
+        self.m.tick()
+        self.h.devices['2-1'] = device('2-1', '106b', 8, 'xpad')
+        self.h.now += 31
+        self.m.tick()
+        self.assertIn('still 106b, IF0=xpad', self.entry.error)
+        self.assertIn('owner changed', self.entry.error)
+        self.assertFalse(self.m.returned())
+        self.stop()
+        self.assertIsNone(self.result(1.1))
+        self.assertEqual(self.result(45), 1)
+        self.assertEqual(self.h.calls, [('end', '2-1')])
+
+    def test_conflict_at_stop_or_interrupted_observation_before_stop_forfeits_short_path(self):
+        for mode in ('guard', 'scan', 'binding'):
+            with self.subTest(mode=mode):
+                self.paused_timeout()
+                if mode == 'guard':
+                    self.h.control_busy.add('2-1')
+                else:
+                    self.h.scan_failure = mode == 'scan'
+                    self.h.devices['2-1'] = replace(self.entry.device, driver='xpad')
+                    self.m.tick()
+                    self.h.scan_failure = False
+                    self.h.devices['2-1'] = self.entry.device
+                    self.m.tick()
+                self.stop()
+                self.h.control_busy.clear()
+                self.assertIsNone(self.result(1.1))
+                self.assertEqual(self.result(45), 1)
+                self.assertEqual(self.entry.phase, 'blocked')
+                self.assertEqual(self.h.calls, [('end', '2-1')])
+
+    def test_paused_timeout_cannot_shorten_stop_after_conflict_or_change(self):
+        for mode in ('sigint', 'no-job', 'changed-job', 'changed-service-job', 'scan', 'port-error',
+                     'binding', 'instance', 'other', 'absent', 'new-port', 'unsafe', 'busy', 'guard-race',
+                     'tokens', 'saved-proof', 'cleanup', 'unconfirmed-end', 'pending', 'retry', 'tmr'):
+            with self.subTest(mode=mode):
+                self.paused_timeout()
+                if mode == 'changed-service-job':
+                    self.query.side_effect = [None, 'restart', 'stop']
+                else:
+                    self.query.side_effect = None
+                    self.query.return_value = None if mode == 'no-job' else 'reboot.target'
+                self.stop(signal.SIGINT if mode == 'sigint' else signal.SIGTERM)
+                self.assertIsNone(self.result(.2))
+                if mode == 'changed-job':
+                    self.query.return_value = 'poweroff.target'
+                elif mode == 'scan':
+                    self.h.scan_failure = True
+                elif mode == 'port-error':
+                    scan = s.Scan()
+                    scan.update(self.h.devices)
+                    scan.errors['2-1'] = 'incomplete'
+                    self.h.scan = lambda: scan
+                elif mode == 'binding':
+                    self.h.devices['2-1'] = replace(self.entry.device, driver='xpad')
+                elif mode == 'instance':
+                    self.h.devices['2-1'] = replace(self.entry.device, token='other')
+                elif mode == 'other':
+                    self.h.devices['2-1'] = device('2-1', '109c', 5)
+                elif mode == 'absent':
+                    self.h.devices.clear()
+                elif mode == 'new-port':
+                    self.h.devices['2-2'] = device('2-2', '106b')
+                elif mode == 'unsafe':
+                    self.h.block.add('2-1')
+                elif mode == 'busy':
+                    self.h.control_busy.add('2-1')
+                elif mode == 'guard-race':
+                    self.h.guard = lambda d: self.h.devices.clear()
+                elif mode == 'tokens':
+                    self.entry.kernel_tokens[0] += 1
+                elif mode == 'saved-proof':
+                    self.m.leases['2-1']['end_succeeded'] = False
+                elif mode == 'cleanup':
+                    self.entry.cleanup_attempted = True
+                elif mode == 'unconfirmed-end':
+                    self.entry.end_succeeded = False
+                elif mode == 'retry':
+                    self.entry.status_conflict = 'busy'
+                elif mode == 'pending':
+                    self.entry.job = {'result': None}
+                    self.entry.deadline = 100
+                elif mode == 'tmr':
+                    self.m.tmr = Mock(runs={'2-1': object()})
+                self.assertIsNone(self.result(1.1))
+                self.assertFalse(self.m.returned())
+                self.assertTrue(self.m.paused)
+                self.assertIn('2-1', self.m.leases)
+                self.assertEqual(self.h.calls, [('end', '2-1')])
+                self.assertIsNone(self.m.blocked_at_stop)
+
+    def test_106b_late_stock_return_or_stable_absence_wins_before_early_failure(self):
+        for stock in (False, True):
+            self.paused_timeout()
+            self.stop()
+            self.assertIsNone(self.result(.2))
+            if stock:
+                self.h.devices['2-1'] = device('2-1', '100a', 8)
+            else:
+                self.h.devices.clear()
+            self.assertIsNone(self.result(1.1))
+            if not stock:
+                self.assertIsNone(self.result(9.9))
+                self.assertIsNone(self.result(.2))
+            self.assertIsNone(self.result(.1))
+            self.assertEqual(self.result(1.1), 0)
+            self.assertTrue(self.m.paused)
+            self.assertTrue(self.m.returned())
+            self.assertFalse(self.m.leases)
+            self.assertEqual(self.h.calls, [('end', '2-1')])
+            self.assertEqual(self.m.recent_failures[-1]['resolution'],
+                             'observed_100a_xpad' if stock else 'physically_absent')
+
     def test_receiver_service_stop_prefers_observed_stock_return(self):
         for pid in ('109c', '106b'):
             self.boot(pid=pid)

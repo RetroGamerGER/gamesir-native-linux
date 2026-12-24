@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Read-only public display, with a fake receiver, virtual clock and private tmpdir."""
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import test_receiver_wait as standby
+import test_service_manager as fixture
+
+s = fixture.service
+
+
+class ServiceDesktop(unittest.TestCase):
+    def setUp(self):
+        self.wait = standby.ReceiverWait()
+        self.device = self.wait.boot('106b')
+        self.host = self.wait.h
+        self.manager = self.wait.m
+
+    def phase(self, phase):
+        before = self.host.load()
+        calls = self.host.calls[:]
+        result = s.desktop_status(self.manager)
+        self.assertEqual(result['phase'], phase)
+        self.assertEqual(self.host.saved, before)
+        self.assertEqual(calls, self.host.calls)
+        return result
+
+    def expire(self):
+        self.manager.command('release')
+        self.wait.tick()
+        self.host.complete('end')
+        self.wait.tick()
+        self.assertEqual(self.phase('returning')['remaining'], 30)
+        self.host.now += 30.1
+        self.wait.tick()
+        self.assertTrue(self.phase('blocked')['paused'])
+
+    def test_wait_becomes_active_even_with_historical_wait_record(self):
+        self.assertEqual(self.phase('receiver_wait')['pid'], '106b')
+        self.host.attest[self.device.port] = (0, fixture.proof(self.device).replace('pad=1', 'pad=0'))
+        self.wait.poll()
+        self.phase('active')
+        entry = self.manager.entries[self.device.port]
+        self.assertEqual(entry.bootstrap_diagnostic['reported_kernel_status']['state'], 9)
+        entry.status_conflict = 'unknown reader'
+        self.phase('unknown')
+
+    def test_block_wins_over_pause_and_xpad_on_native_id(self):
+        self.expire()
+        d = self.device
+        self.host.devices[d.port] = fixture.device(d.port, '106b', 8, 'xpad')
+        self.wait.tick()
+        self.assertEqual(self.phase('blocked')['driver'], 'xpad')
+        self.assertFalse(self.manager.returned())
+        self.host.devices[d.port] = fixture.device(d.port, '100a', 9, 'xpad')
+        self.wait.tick()
+        self.host.now += 1.1
+        self.wait.tick()
+        self.phase('paused')
+
+    def test_pause_survives_reboot_and_history_does_not_authorize_resume(self):
+        self.expire()
+        self.host.boot_id = 'next-boot'
+        self.host.devices.clear()
+        self.manager = s.Manager(self.host, lambda: self.host.now)
+        self.manager.tick()
+        self.phase('unknown')
+        self.host.now += 2
+        self.manager.tick()
+        self.assertTrue(self.manager.recent_failures)
+        self.assertFalse(self.manager.entries)
+        self.phase('paused')
+        self.host.devices[self.device.port] = self.device
+        self.manager.tick()
+        self.phase('unknown')
+
+    def test_incomplete_scan_and_maintenance_never_report_ready(self):
+        self.manager.scan_error = 'scan failed'
+        self.phase('unknown')
+        self.manager.scan_error = ''
+        self.manager.port_errors[self.device.port] = 'unavailable'
+        self.phase('unknown')
+        self.manager.port_errors.clear()
+        self.manager.upgrade_targets = {}
+        self.phase('unknown')
+
+    def test_heartbeat_redaction_and_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(s.time, 'clock_gettime_ns', return_value=100) as now:
+            path = Path(tmp) / 'status'
+            status = s.DesktopStatus(path)
+            status.publish(self.manager)
+            row = json.loads(path.read_bytes())
+            self.assertEqual(row, dict(schema=1, daemon=os.getpid(), stamp=100, phase='receiver_wait',
+                                       paused=False, pid='106b', driver='gs_native', remaining=0))
+            self.assertEqual(path.stat().st_mode & 0o777, 0o644)
+            now.return_value += 300000000
+            status.publish(self.manager)
+            self.assertEqual(json.loads(path.read_bytes()), row)
+            now.return_value += 1000000000
+            status.publish(self.manager)
+            self.assertEqual(json.loads(path.read_bytes())['stamp'], now.return_value)
+            self.manager.scan_error = 'private text'
+            status.publish(self.manager)
+            self.assertEqual(json.loads(path.read_bytes())['phase'], 'unknown')
+            self.assertNotIn('private', path.read_text())
+            status.close()
+            self.assertEqual(list(path.parent.iterdir()), [])
+
+    def test_display_write_failure_does_not_abort_usb_management(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            status = s.DesktopStatus(Path(tmp) / 'status')
+            with patch.object(s.os, 'replace', side_effect=PermissionError):
+                status.publish(self.manager)
+                status.publish(self.manager)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+            self.assertEqual(sum(log == ('desktop_status_unavailable',) for log, _ in self.host.logs), 1)
+            self.phase('receiver_wait')
+
+
+if __name__ == '__main__':
+    unittest.main()
