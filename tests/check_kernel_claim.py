@@ -15,6 +15,7 @@ names = ['gsn_describe', 'gsn_claim_parse', 'gsn_claim_identity', 'gsn_claim_fin
          'gsn_probe_authorize',
          'gsn_return_interface', 'gsn_return_find', 'gsn_return_driver', 'gsn_return_store',
          'return_xpad_100a_store', 'return_xpad_105e_store', 'return_xpad_0924_store',
+         'return_xpad_109c_store', 'return_xpad_106b_store', 'gsn_detach_quiesced',
          'gsn_root', 'gsn_boot_route',
          'gsn_boot_owned_route', 'gsn_upgrade_prepare', 'gsn_release_upgrade',
          'release_upgrade_109c_store', 'release_upgrade_106b_store']
@@ -54,7 +55,7 @@ for pid in ('109c', '106b'):
     assert f'USB_DEVICE_INTERFACE_NUMBER(0x3537, 0x{pid}, 0)' in source
     assert f'&driver_attr_acquire_{pid}.attr,' in source
     assert f'&driver_attr_release_upgrade_{pid}.attr,' in source
-    assert f'return_xpad_{pid}' not in source
+    assert f'&driver_attr_return_xpad_{pid}.attr,' in source
 report = {'passed': True, 'hardware_access': False,
           'method': 'Actual extracted claim/parser/descriptor/probe gate C functions; fake USB core and locks',
           'functions': names, 'sanitizers': ['address', 'undefined'], 'coverage': result.stdout.strip(),

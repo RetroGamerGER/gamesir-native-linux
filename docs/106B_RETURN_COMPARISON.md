@@ -1,4 +1,21 @@
-# Dragon’s Dogma 2 Edition · Return to Xbox mode on drivers -33 and -34
+# Dragon’s Dogma 2 Edition · Direct xpad pause and stock return
+
+## Optional direct pause comparison on driver -35
+
+Use the precautions and read-only identity checks below. Start with one
+active, paired controller and note the original claim ID, current USB ID,
+bus, address and IF0 owner. Run `sudo gamesir-native pause` once. Record
+elapsed time, `return_state`, `end_confirmed`, `xpad_confirmed` and the
+new USB observations. With `106b/xpad`, verify the **same** USB instance
+and try both sticks, triggers, D-pad and face buttons in a local input
+viewer. Record missing inputs separately. A natural `100a/xpad` return
+answers a different question. Close the viewer, then use
+`sudo gamesir-native resume` only after a confirmed pause and check the
+native connection again. Stop on any uncertainty. Do not retry an
+unconfirmed handoff, delete state or force a USB mode. Keep personal
+paths, serial numbers and raw tokens private.
+
+## Original stock-return comparison on drivers -33 and -34
 
 Does [the difference between `100a` and `106b` starts](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8032370321)
 persist with the controller on and the manager `active` in both cases?

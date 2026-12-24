@@ -156,7 +156,7 @@ static unsigned enumerations, attaches, releases, requested_pid;
 static bool acquire;
 static int mutation;
 enum return_event { RETURN_NORMAL, RETURN_REMOVE, RETURN_XPAD_BOUND, RETURN_OTHER_BOUND,
-	RETURN_PROBE_ERROR, RETURN_IF_CHANGED };
+	RETURN_PROBE_ERROR, RETURN_IF_CHANGED, RETURN_STILL_BINDING, RETURN_NEW_INODE };
 static enum return_event return_event;
 static bool return_mode, upgrade_mode, xpad_present;
 static int xpad_match_result;
@@ -213,7 +213,7 @@ static void device_release_driver(struct device *device)
 	if (upgrade_mode) {
 		assert(!interface_lock.held && !session.io_lock.held && !session.lock.held);
 		assert(!boot.lock.held && session.upgrade_releasing);
-		assert(device->driver == &gsn_driver.driver && !xpad_module.refs);
+		assert(device->driver == &gsn_driver.driver && xpad_module.refs == (unsigned)return_mode);
 		target_intf.condition = USB_INTERFACE_UNBOUND;
 		target_intf.data = NULL;
 	} else if (return_mode)
@@ -227,6 +227,8 @@ static void device_release_driver(struct device *device)
 		target_usb.state = USB_STATE_NOTATTACHED;
 	if (upgrade_mode && mutation == 2)
 		device->driver = &foreign_driver;
+	if (upgrade_mode && mutation == 3)
+		target_intf.data = &session;
 }
 static int usb_for_each_dev(void *data, int (*callback)(struct usb_device *, void *))
 {
@@ -267,9 +269,16 @@ static int device_driver_attach(const struct device_driver *driver, struct devic
 		case RETURN_PROBE_ERROR:
 			ret = -EIO;
 			break;
+		case RETURN_NEW_INODE:
+			interface_node.id++;
+			device->driver = &xpad;
+			break;
 		default:
 			device->driver = &xpad;
 		}
+		if (device->driver == &xpad)
+			target_intf.condition = return_event == RETURN_STILL_BINDING ?
+				USB_INTERFACE_BINDING : USB_INTERFACE_BOUND;
 		usb_unlock_device(&target_usb);
 		return ret;
 	}
@@ -368,6 +377,10 @@ static ssize_t run_return(unsigned int pid, const char *request)
 	return_mode = true;
 	if (pid == 0x100a)
 		ret = return_xpad_100a_store(&gsn_driver.driver, request, strlen(request));
+	else if (pid == 0x109c)
+		ret = return_xpad_109c_store(&gsn_driver.driver, request, strlen(request));
+	else if (pid == 0x106b)
+		ret = return_xpad_106b_store(&gsn_driver.driver, request, strlen(request));
 	else if (pid == 0x105e)
 		ret = return_xpad_105e_store(&gsn_driver.driver, request, strlen(request));
 	else {
@@ -422,7 +435,13 @@ static ssize_t run_upgrade(const char *request)
 	return ret;
 }
 
-static unsigned int upgrade_cases(unsigned int pid)
+static ssize_t run_handoff(bool to_xpad, const char *request)
+{
+	return to_xpad ? run_return(requested_pid, request) : run_upgrade(request);
+}
+
+/* Both actions require the same END, close, ownership and instance proof. */
+static unsigned int quiesced_cases(unsigned int pid, bool to_xpad)
 {
 	unsigned int other = pid == 0x109c ? 0x106b : 0x109c;
 	const char *invalid[] = {valid, "1 4-3.1:1.0 4 42 10001 20002 30003 2",
@@ -432,10 +451,10 @@ static unsigned int upgrade_cases(unsigned int pid)
 
 	for (unsigned int n = 0; n < ARRAY_SIZE(invalid); n++) {
 		setup_upgrade(pid);
-		assert(run_upgrade(invalid[n]) == -EINVAL && !enumerations && !releases);
+		assert(run_handoff(to_xpad, invalid[n]) == -EINVAL && !enumerations && !releases);
 		checks++;
 	}
-	for (unsigned int n = 0; n < 43; n++) {
+	for (unsigned int n = 0; n < 47; n++) {
 		setup_upgrade(pid);
 		switch (n) {
 		case 0: admin = false; break;
@@ -481,35 +500,67 @@ static unsigned int upgrade_cases(unsigned int pid)
 		case 40: boot.core.device.pid = other; break;
 		case 41: requested_pid = other; break;
 		case 42: target_usb.descriptor.idProduct = other; break;
+		case 43: target_intf.dev.driver = &foreign_driver; break;
+		case 44: session.resume_ready = true; break;
+		case 45: session.resuming = true; break;
+		case 46: target_usb.descriptor.idProduct = 0x1022; break;
 		}
-		assert(run_upgrade(release_request) < 0 && !releases && !session.upgrade_releasing);
+		assert(run_handoff(to_xpad, release_request) < 0 && !releases && !session.upgrade_releasing);
+		assert(!return_attaches && !session.lock.held && !boot.lock.held);
 		assert(session.io_lock.held == (n == 32) && interface_lock.held == (n == 33));
 		checks++;
 	}
-	for (int n = 1; n <= 2; n++) {
+	for (int n = 1; n <= 3; n++) {
 		setup_upgrade(pid);
 		mutation = n;
-		assert(run_upgrade(release_request) < 0 && releases == 1);
-		assert(target_intf.dev.driver == (n == 1 ? NULL : &foreign_driver));
+		assert(run_handoff(to_xpad, release_request) < 0 && releases == 1 && !return_attaches);
+		assert(target_intf.dev.driver == (n == 2 ? &foreign_driver : NULL));
 		checks++;
 	}
 	for (unsigned int waiting = 0; waiting < 2; waiting++) {
 		setup_upgrade(pid);
 		session.output_used = session.stop_sent = !waiting;
-		assert(run_upgrade(release_request) == (ssize_t)strlen(release_request));
-		assert(releases == 1 && !target_intf.dev.driver && !target_intf.data);
-		assert(run_upgrade(release_request) < 0 && releases == 1);
+		assert(run_handoff(to_xpad, release_request) == (ssize_t)strlen(release_request));
+		assert(releases == 1 && target_intf.dev.driver == (to_xpad ? &xpad : NULL));
+		assert(run_handoff(to_xpad, release_request) < 0 && releases == 1);
+		assert(return_attaches == (unsigned)to_xpad);
 		/* A fresh probe still needs a new, explicit direct acquisition. */
-		upgrade_mode = false;
+		upgrade_mode = return_mode = false;
 		acquire = true;
 		requested_pid = other;
 		assert(run(valid) == -ENODEV && !attaches && releases == 1);
 		requested_pid = pid;
-		assert(run(valid) == (ssize_t)strlen(valid) && attaches == 1 && releases == 1);
+		assert(run(valid) == (ssize_t)strlen(valid) && attaches == 1 && releases == 1u + to_xpad);
 		assert(target_intf.dev.driver == &gsn_driver.driver);
 		checks++;
 	}
 	return checks;
+}
+
+static unsigned int direct_xpad_cases(unsigned int pid)
+{
+	for (unsigned int n = 0; n < 5; n++) {
+		setup_upgrade(pid);
+		if (n == 0) xpad_present = false;
+		if (n == 1) xpad_match_result = 0;
+		if (n == 2) xpad_match_result = -EAGAIN;
+		if (n == 3) xpad_module.unloading = true;
+		if (n == 4) return_event = RETURN_IF_CHANGED;
+		assert(run_return(pid, release_request) < 0 && !releases && !return_attaches);
+		assert(!session.upgrade_releasing && target_intf.dev.driver == &gsn_driver.driver);
+	}
+	const enum return_event events[] = { RETURN_REMOVE, RETURN_OTHER_BOUND, RETURN_PROBE_ERROR,
+		RETURN_STILL_BINDING, RETURN_NEW_INODE, RETURN_XPAD_BOUND };
+	for (unsigned int n = 0; n < ARRAY_SIZE(events); n++) {
+		setup_upgrade(pid);
+		return_event = events[n];
+		ssize_t ret = run_return(pid, release_request);
+		assert(return_event == RETURN_XPAD_BOUND ? ret == (ssize_t)strlen(release_request) : ret < 0);
+		assert(releases == 1 && return_attaches == 1);
+		if (return_event == RETURN_OTHER_BOUND)
+			assert(target_intf.dev.driver == &foreign_driver);
+	}
+	return 5 + ARRAY_SIZE(events);
 }
 
 static unsigned int return_cases(void)
@@ -737,11 +788,14 @@ int main(void)
 			target_intf.dev.driver = &xpad; mutation = n;
 			assert(run(valid) < 0 && releases == 1 && attaches == 1); cases++;
 		}
-		if (pids[pid] == 0x109c || pids[pid] == 0x106b)
-			cases += upgrade_cases(pids[pid]);
+		if (pids[pid] == 0x109c || pids[pid] == 0x106b) {
+			cases += quiesced_cases(pids[pid], false);
+			cases += quiesced_cases(pids[pid], true);
+			cases += direct_xpad_cases(pids[pid]);
+		}
 	}
 	cases += return_cases();
-	printf("PASS: %u actual-kernel claim/acquire/return scenarios; upgrade detach and direct re-acquire, optional xpad, exact instance/inodes, auto/manual gate, "
+	printf("PASS: %u actual-kernel claim/acquire/return scenarios; 109c/106b direct xpad, upgrade detach and direct re-acquire, optional xpad, exact instance/inodes, auto/manual gate, "
 		"concurrent task, single consume, malformed input, disconnect/replacement/attach failure, "
 		"balanced refs and no surviving permission\n", cases);
 	return 0;

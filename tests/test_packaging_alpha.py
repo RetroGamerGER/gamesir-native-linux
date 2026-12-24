@@ -598,6 +598,7 @@ class RemovalReadbackTests(unittest.TestCase):
         metadata = SimpleNamespace(st_mode=stat.S_IFREG | 0o600, st_uid=0, st_size=100)
         for text, expected in (
                 ('{"paused":true,"leases":{},"attempted":["old"],"error":"old"}', False),
+                ('{"paused":true,"leases":{},"paused_xpad":{"2-3.4":{}}}', True),
                 ('{"leases":{"2-3.4":{"phase":"bootstrapping","candidate":null}}}', True)):
             with self.subTest(text=text), patch.object(Path, 'lstat', return_value=metadata), \
                     patch.object(Path, 'read_text', return_value=text):

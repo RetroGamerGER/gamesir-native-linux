@@ -113,7 +113,7 @@ struct gsn_claim {
 	struct task_struct *task;
 	bool consumed;
 	bool allow_xpad;
-	bool returning, native_owner, upgrade;
+	bool returning, native_owner, require_tokens;
 };
 
 static DEFINE_MUTEX(claim_lock);
@@ -1153,14 +1153,15 @@ static int gsn_describe(struct usb_interface *intf, struct gs_boot_device *d)
 }
 
 /* Private version-1 text ABI: version interface bus address device-ino parent-ino.
- * xpad return appends interface-ino owner. Upgrade instead appends
- * interface-ino port-token instance-token and only accepts a native owner.
+ * 100a/105e/0924 xpad return appends interface-ino owner. On 109c/106b
+ * both xpad return and upgrade require interface-ino port-token
+ * instance-token and only accept a quiesced native owner.
  */
 static int gsn_claim_parse(struct gsn_claim *claim, const char *buf, size_t count)
 {
 	char text[192], *cursor = text, *fields[9], *p;
 	u64 values[9] = {0};
-	unsigned int i, nr_fields = claim->upgrade ? 9 : claim->returning ? 8 : 6;
+	unsigned int i, nr_fields = claim->require_tokens ? 9 : claim->returning ? 8 : 6;
 
 	if (!count || count >= sizeof(text) || memchr(buf, '\0', count))
 		return -EINVAL;
@@ -1181,7 +1182,7 @@ static int gsn_claim_parse(struct gsn_claim *claim, const char *buf, size_t coun
 			return -EINVAL;
 	}
 	if (cursor || values[0] != 1 || values[2] > 65535 || values[3] > 127 ||
-	    (claim->returning && values[7] != 1 && values[7] != 2) ||
+	    (claim->returning && !claim->require_tokens && values[7] != 1 && values[7] != 2) ||
 	    strlen(fields[1]) >= sizeof(claim->interface))
 		return -EINVAL;
 	memcpy(claim->interface, fields[1], strlen(fields[1]) + 1);
@@ -1190,8 +1191,8 @@ static int gsn_claim_parse(struct gsn_claim *claim, const char *buf, size_t coun
 	claim->device_inode = values[4];
 	claim->parent_inode = values[5];
 	claim->interface_inode = values[6];
-	claim->native_owner = claim->returning && values[7] == 2;
-	if (claim->upgrade) {
+	claim->native_owner = claim->require_tokens || (claim->returning && values[7] == 2);
+	if (claim->require_tokens) {
 		claim->port_token = values[7];
 		claim->instance_token = values[8];
 	}
@@ -1374,6 +1375,8 @@ static int gsn_return_find(struct usb_device *udev, void *data)
 	return intf ? 1 : 0;
 }
 
+static int gsn_detach_quiesced(struct gsn_claim *claim);
+
 static int gsn_return_driver(struct device_driver *drv, void *data)
 {
 	struct gsn_claim *claim = data;
@@ -1401,8 +1404,16 @@ static int gsn_return_driver(struct device_driver *drv, void *data)
 			ret = -ENODEV;
 		goto unlock;
 	}
-	if (claim->native_owner)
+	/* Only close the final open gate after xpad has matched the pinned IF0.
+	 * A missing or unsuitable xpad leaves the native binding intact.
+	 */
+	if (claim->require_tokens) {
+		ret = gsn_detach_quiesced(claim);
+		if (ret)
+			goto unlock;
+	} else if (claim->native_owner) {
 		device_release_driver(&intf->dev);
+	}
 	usb_unlock_device(udev);
 	/* attach takes the parent lock internally. Only the referenced interface
 	 * can be probed; a different winner of this interval is never detached.
@@ -1411,9 +1422,9 @@ static int gsn_return_driver(struct device_driver *drv, void *data)
 	usb_lock_device(udev);
 	if (gsn_return_interface(claim, udev) != intf)
 		ret = -ENODEV;
-	else if (intf->dev.driver == drv)
+	else if (intf->dev.driver == drv && intf->condition == USB_INTERFACE_BOUND)
 		ret = 1;
-	else if (!ret)
+	else if (ret >= 0)
 		ret = -EBUSY;
 unlock:
 	usb_unlock_device(udev);
@@ -1423,7 +1434,8 @@ unlock:
 
 static ssize_t gsn_return_store(const char *buf, size_t count, unsigned int pid)
 {
-	struct gsn_claim claim = { .pid = pid, .returning = true };
+	struct gsn_claim claim = { .pid = pid, .returning = true,
+				   .require_tokens = gs_pid_transition_target(pid) };
 	int ret;
 
 	if (!capable(CAP_SYS_ADMIN) || !persistent_mode || !bootstrap_mode || !enable_output)
@@ -1461,6 +1473,18 @@ static ssize_t return_xpad_0924_store(struct device_driver *driver, const char *
 	return gsn_return_store(buf, count, 0x0924);
 }
 static DRIVER_ATTR_WO(return_xpad_0924);
+
+static ssize_t return_xpad_109c_store(struct device_driver *driver, const char *buf, size_t count)
+{
+	return gsn_return_store(buf, count, 0x109c);
+}
+static DRIVER_ATTR_WO(return_xpad_109c);
+
+static ssize_t return_xpad_106b_store(struct device_driver *driver, const char *buf, size_t count)
+{
+	return gsn_return_store(buf, count, 0x106b);
+}
+static DRIVER_ATTR_WO(return_xpad_106b);
 
 /* USB parent and interface locked. Only an explicit successful END plus
  * close authorizes this transition. In particular a PM pause is insufficient.
@@ -1506,12 +1530,34 @@ out:
 	return ready;
 }
 
+/* The caller holds the USB parent lock from validating the pinned IF0
+ * through unbinding. Disconnect takes io_lock and may free g.
+ */
+static int gsn_detach_quiesced(struct gsn_claim *claim)
+{
+	struct usb_interface *intf = claim->intf;
+	struct usb_device *udev = interface_to_usbdev(intf);
+	bool ready;
+
+	if (!device_trylock(&intf->dev))
+		return -EBUSY;
+	ready = gsn_upgrade_prepare(claim);
+	device_unlock(&intf->dev);
+	if (!ready)
+		return -EBUSY;
+	device_release_driver(&intf->dev);
+	if (gsn_return_interface(claim, udev) != intf || intf->dev.driver ||
+	    intf->condition != USB_INTERFACE_UNBOUND || usb_get_intfdata(intf))
+		return -ENODEV;
+	return 0;
+}
+
 /* Leave only the exact, quiescent native IF0 free for a new owner. Never
  * bind a fallback, change the USB mode or issue another motor command.
  */
 static ssize_t gsn_release_upgrade(const char *buf, size_t count, unsigned int pid)
 {
-	struct gsn_claim claim = { .pid = pid, .upgrade = true };
+	struct gsn_claim claim = { .pid = pid, .require_tokens = true };
 	struct usb_interface *intf;
 	struct usb_device *udev;
 	int ret;
@@ -1530,24 +1576,8 @@ static ssize_t gsn_release_upgrade(const char *buf, size_t count, unsigned int p
 		goto out;
 	udev = interface_to_usbdev(intf);
 	usb_lock_device(udev);
-	if (gsn_return_interface(&claim, udev) != intf)
-		goto unlock;
-	ret = -EBUSY;
-	if (!device_trylock(&intf->dev))
-		goto unlock;
-	if (gsn_upgrade_prepare(&claim))
-		ret = 0;
-	device_unlock(&intf->dev);
-	if (ret)
-		goto unlock;
-	/* As for xpad return, retain the USB parent lock across unbinding.
-	 * Disconnect takes io_lock and may free g. Never dereference it here.
-	 */
-	device_release_driver(&intf->dev);
-	if (gsn_return_interface(&claim, udev) != intf || intf->dev.driver ||
-	    intf->condition != USB_INTERFACE_UNBOUND || usb_get_intfdata(intf))
-		ret = -ENODEV;
-unlock:
+	if (gsn_return_interface(&claim, udev) == intf)
+		ret = gsn_detach_quiesced(&claim);
 	usb_unlock_device(udev);
 	usb_put_intf(intf);
 out:
@@ -1581,6 +1611,8 @@ static struct attribute *gsn_driver_attrs[] = {
 	&driver_attr_return_xpad_100a.attr,
 	&driver_attr_return_xpad_105e.attr,
 	&driver_attr_return_xpad_0924.attr,
+	&driver_attr_return_xpad_109c.attr,
+	&driver_attr_return_xpad_106b.attr,
 	&driver_attr_release_upgrade_109c.attr,
 	&driver_attr_release_upgrade_106b.attr,
 	NULL

@@ -1,5 +1,34 @@
 # Alpha-Laufzeit und Besitzregeln
 
+## Lokale Revision -35 · Pause mit direkter Übergabe an xpad
+
+Die App ab alpha31 sendet für den neuen Treiber `pause`. Der Dienst prüft
+die verwalteten Sitzungen vor der Pause, speichert die Übernahmesperre
+und beendet jede Sitzung einmal. Für `109c` und `106b` beobachtet er nach
+erfolgreichem END zunächst eine Sekunde lang, ob der Empfänger von selbst
+zu `100a/xpad` wechselt. Bleibt die ursprüngliche Instanz an `gs_native`,
+prüfen Dienst und Kernel die Identität des Geräts, des Hubs und der
+Schnittstelle 0 sowie beide Sitzungstoken. Der Kernel prüft vor dem Lösen
+der Bindung, ob `xpad` passt und die Sitzung vollständig beendet ist.
+ZZZ (`105e`) und Sunset BLVD (`0924`) behalten ihren bisherigen direkten Weg.
+Ein bereits angeforderter Wechsel darf beim Dienststopp zu Ende laufen.
+Der Stopp selbst erteilt keine Erlaubnis für diesen Wechsel.
+
+`return_state=xpad` im Einzelbetrieb bestätigt die Bindung an derselben
+USB-Instanz. `stock` setzt tatsächlich beobachtetes `100a/xpad` voraus.
+Der Dienst prüft die Bindung erneut und wartet eine Sekunde auf Stabilität.
+Die gespeicherte Bestätigung für `109c` und `106b` bleibt beim Dienstneustart
+eine reine Beobachtung. Sie erlaubt keine weiteren Schreibzugriffe.
+`resume` fordert die normale Übernahme neu an. Bleibt eine Antwort unklar,
+gibt es keinen zweiten Versuch auf Verdacht. Die Sperre bleibt bestehen.
+
+Für `109c` und `106b` erfordert die Deinstallation weiter `release` mit
+beobachtetem `100a/xpad` oder bestätigter Abwesenheit. Das gilt auch bei
+gestopptem Dienst. Für Updates und Reparaturen vorher fortsetzen.
+Ein erfolgreicher Wechsel zu `xpad` belegt keine Tasteneingaben. Am roten
+G7 Pro gelangen solche Eingaben in einem separaten manuellen Versuch unter
+`109c/xpad` mit Revision -34. Für `106b/xpad` steht dieser Nachweis aus.
+
 ## Lokale Revision -34 · GameSir wieder verbinden
 
 Bei einer späteren Rückkehr zu `100a/xpad` erkennt der pausierte Dienst

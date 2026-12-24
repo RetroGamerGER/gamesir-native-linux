@@ -284,6 +284,25 @@ indiscriminately. Flatpak and other session arrangements need separate validatio
 
 ## 6. Release ownership and recover safely
 
+### Pause for xpad on driver -35
+
+Close games and controller tools. Use **Pause** in alpha31 or run
+`sudo gamesir-native pause`. Check `sudo gamesir-native status` and the
+USB bindings below. The same receiver can stay plugged in. For a single
+receiver, `return_state: xpad` means that interface 0 is now on xpad
+under its own ID (`109c`, `106b`, `105e` or `0924`). Check actual inputs
+separately, especially on Dragon’s Dogma 2. A spontaneous switch to
+`100a/xpad` is reported as `stock`. Leave a blocked receiver paused and
+follow the recovery steps below. To return to native play after a verified
+pause use **Resume** or `sudo gamesir-native resume`.
+
+### Strict release before removal
+
+With a paused `109c/xpad` or `106b/xpad` receiver, resume before updating or
+repairing the driver. To uninstall, wait for `100a/xpad` or unplug only
+that receiver and wait for confirmed absence. An ordinary pause alone
+cannot satisfy the uninstaller. Do not delete the manager state.
+
 ```sh
 sudo gamesir-native release
 sudo gamesir-native status
@@ -292,7 +311,8 @@ sudo gamesir-native status
 Require `returned: true` with no unresolved managed ownership, plus an independent check of the
 actual USB identity and interface bindings. Read these from sysfs; USB addresses and port names can
 change. Standard-model fallback means observed `3537:100a` with interface 0 bound to `xpad`
-(normally interface 1 `usbhid`). ZZZ can return to `3537:105e` with `xpad`.
+(normally interface 1 `usbhid`). ZZZ and Sunset BLVD can return to `xpad`
+under `3537:105e` and `3537:0924`, respectively.
 For `109c` or `106b`, require an observed return to `100a/xpad`. An xpad
 binding on the native ID does not establish that return. Confirm ordinary
 inputs separately.

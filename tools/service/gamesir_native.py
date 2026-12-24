@@ -41,6 +41,7 @@ INFO = re.compile(r"pid=(" + "|".join(sorted(START_PIDS)) + r") state=(\d+) erro
 PAD = re.compile(r"\bpad=(\d+)\b")
 BOOT = re.compile(r"^bootstrap state=(\d+) error=(-?\d+) failed_stage=(\d+) pad=([01]) imu=([01]) handover=([01]) port_token=(\d+) instance_token=(\d+)$", re.M)
 RETURN_SECONDS = 30
+XPAD_GRACE_SECONDS = 1  # Observe a spontaneous stock transition before touching IF0.
 HANDOFF_SECONDS = 5
 START_LIMIT = 3
 START_WINDOW_SECONDS = 600
@@ -331,6 +332,25 @@ class Manager:
         # A warm handoff is never authorized by a state file or a prior
         # daemon. Only a live root request may create this set of targets.
         self.upgrade_targets = None
+        # Only an explicit pause in this process can authorize a write.
+        # A saved receipt inhibits removal and can only be observed.
+        self.pause_targets = {}
+        self.paused_xpad = saved.get('paused_xpad', {})
+        if type(self.paused_xpad) is not dict:
+            raise Unsafe('Invalid xpad pause records')
+        for port, receipt in self.paused_xpad.items():
+            try:
+                device = Device(**receipt['device'])
+                origin = receipt['origin_pid']
+                if (not self.paused or not self.budget_boot or port in self.leases
+                        or not PORT.fullmatch(port) or device.port != port
+                        or device.pid not in RECEIVER_PIDS or device.driver != 'xpad'
+                        or device.token not in self.attempted or origin not in ('100a', device.pid)):
+                    raise Unsafe('Invalid xpad pause identity')
+            except (TypeError, KeyError) as error:
+                raise Unsafe('Invalid xpad pause record') from error
+            self.entries[port] = Entry(device, 'released', origin_pid=origin,
+                                       end_attempted=True, end_succeeded=True, cleanup_attempted=True)
         # A manual reconnect is never inferred from a recovered lease.
         self.recovery = None
         self.upgrade_since = None
@@ -444,6 +464,8 @@ class Manager:
                  "boot_id": getattr(self.host, "boot_id", None) or self.budget_boot}
         if restart_xpad is not None:
             state['restart_xpad'] = {'device': asdict(restart_xpad), 'at': self.clock()}
+        if self.paused_xpad:
+            state['paused_xpad'] = self.paused_xpad
         self.host.save(state)
 
     @property
@@ -706,6 +728,48 @@ class Manager:
         self.upgrade_targets = targets
         self.scan_error = 'Upgrade verification pending'
 
+    def begin_pause(self):
+        """Snapshot healthy sessions before persisting a deliberate xpad pause."""
+        if (self.paused or self.stopping or self.tmr.runs or self.scan_error or self.port_errors
+                or not self.budget_boot or getattr(self.host, 'input_error', '')):
+            raise Unsafe('Cannot start a new pause during recovery or uncertain ownership')
+        devices = self.host.scan()
+        if (getattr(devices, 'errors', {}) or devices != self.observed
+                or self.budget_boot != self.host.boot_id or self.leases.keys() != self.entries.keys()
+                or any(d.driver == 'gs_native' and p not in self.leases for p, d in devices.items())):
+            raise Unsafe('Pause needs a complete, unchanged ownership scan')
+        targets = {}
+        for port, entry in self.entries.items():
+            device, record = entry.device, self.leases[port]
+            if (devices.get(port) != device or device.driver != 'gs_native'
+                    or device.pid not in NATIVE_PIDS or entry.phase not in ('active', 'receiver_wait')
+                    or (entry.job is not None and entry.operation not in READ_ONLY)
+                    or entry.error or entry.status_conflict or entry.candidate or entry.cleanup_attempted
+                    or entry.publication_failure or entry.acquisition_failure or entry.end_attempted
+                    or entry.end_succeeded or not entry.bootstrap_started or not valid_kernel_tokens(entry.kernel_tokens)
+                    or record.get('device') != asdict(device) or record.get('phase') != entry.phase
+                    or record.get('origin_pid') != entry.origin_pid or record.get('end_attempted') is not False
+                    or record.get('bootstrap_started') is not True or record.get('kernel_tokens') != entry.kernel_tokens
+                    or not (entry.origin_pid == device.pid or
+                            entry.origin_pid == '100a' and device.pid in RECEIVER_PIDS)):
+                raise Unsafe('Pause needs an attested, healthy native session')
+            # A running passive getter may still hold our own exclusive FD.
+            # The normal start('end') gate checks again after it completes.
+            if entry.job is None:
+                self.host.guard(device)
+            if device.pid in RECEIVER_PIDS:
+                self.host.check_xpad_support(device, entry.kernel_tokens)
+                targets[port] = (device, tuple(entry.kernel_tokens))
+        self.paused = True
+        try:
+            self.save()
+        except OSError:
+            self.paused = False
+            raise
+        self.pause_targets = targets
+        self.normal_since = None
+        self.scan_error = 'Pause verification pending'
+
     def command(self, command):
         if self.recovery is not None and command != 'status':
             raise Unsafe('Receiver recovery in progress')
@@ -721,8 +785,14 @@ class Manager:
         if command == 'recover':
             self.begin_recovery()
         elif command == 'release-upgrade':
+            if self.pause_targets or self.paused_xpad:
+                raise Unsafe('Resolve the xpad pause before upgrading')
             self.begin_upgrade()
+        elif command == 'pause':
+            self.begin_pause()
         elif command == "release":
+            if self.pause_targets or self.paused_xpad:
+                raise Unsafe('Same-ID xpad pause is not a stock return. Verify 100a/xpad or physical absence.')
             self.paused = True
             self.save()  # Inhibit takeover before the first END/cancel.
             self.tmr.close()
@@ -737,15 +807,26 @@ class Manager:
             if any(port not in self.entries or self.entries[port].phase not in ("active", "receiver_wait")
                    for port in self.leases):
                 raise Unsafe("Unresolved ownership/recovery; verify return before resuming")
+            if self.paused_xpad:
+                fresh = self.host.scan()
+                if (not self.returned() or self.port_errors or getattr(fresh, 'errors', {})
+                        or self.host.boot_id != self.budget_boot or fresh != self.observed
+                        or any(not self.confirmed_xpad(p) for p in self.paused_xpad)):
+                    raise Unsafe('Receiver changed after xpad pause')
+            previous = (self.paused, self.pause_targets, self.paused_xpad, self.attempted, self.budgets)
+            self.pause_targets, self.paused_xpad = {}, {}
             self.paused = False
+            self.attempted, self.budgets = set(), {}
+            try:
+                self.save()
+            except OSError:
+                self.paused, self.pause_targets, self.paused_xpad, self.attempted, self.budgets = previous
+                raise
             self.discovery_reason = 'resume'
             self.absent_port = None
-            self.attempted.clear()
-            self.budgets.clear()
             self.entries = {p: e for p, e in self.entries.items() if e.phase in ("active", "receiver_wait")}
-            self.save()
         elif command != "status":
-            raise Unsafe("Only status, release, release-upgrade, resume and recover are accepted")
+            raise Unsafe("Only status, pause, release, release-upgrade, resume and recover are accepted")
         return self.status()
 
     def status(self):
@@ -766,6 +847,7 @@ class Manager:
                                 "claim_reason": e.claim_reason,
                                 "claim_driver": e.claim_driver,
                                 "end_confirmed": e.end_attempted is True and e.end_succeeded is True,
+                                "xpad_confirmed": self.confirmed_xpad(p),
                                 "error": e.error, "busy": bool(e.job),
                                 "present": None if self.scan_error or p in self.port_errors else p in self.observed,
                                 "observed_pid": self.observed[p].pid if p in self.observed else None,
@@ -1090,6 +1172,19 @@ class Manager:
             return 1
         return None
 
+    def confirmed_xpad(self, port):
+        entry = self.entries.get(port)
+        if (not self.paused or self.scan_error or self.port_errors or not entry
+                or entry.phase != 'released' or port in self.leases or entry.error
+                or entry.status_conflict or not entry.end_attempted or not entry.end_succeeded
+                or not entry.cleanup_attempted or entry.device.driver != 'xpad'
+                or self.observed.get(port) != entry.device):
+            return False
+        if entry.device.pid in SAME_INSTANCE_PIDS:
+            return entry.origin_pid == entry.device.pid
+        return (entry.device.pid in RECEIVER_PIDS and self.paused_xpad.get(port) ==
+                {'device': asdict(entry.device), 'origin_pid': entry.origin_pid})
+
     def returned(self):
         if (not self.inhibited or self.scan_error or self.leases or
                 any(e.job for e in self.entries.values())):
@@ -1135,8 +1230,13 @@ class Manager:
                 # removal client is told that return has been verified.
                 return False
             origin = self.entries[port].origin_pid if port in self.entries else "100a"
-            # xpad on a native receiver is not proof of a usable fallback. Keep the same
-            # manual-recovery requirement as a transitioned standard device.
+            if port in self.paused_xpad:
+                # This proof grants a pause only. A missing IF0 still needs
+                # the continuous absence window, and upgrades need their own proof.
+                if upgrade or not self.confirmed_xpad(port) or current != self.entries[port].device:
+                    return False
+                continue
+            # A driver name alone cannot complete a stock return.
             fallback = "100a" if origin in RECEIVER_PIDS else origin
             if current and (current.pid != fallback or current.driver != "xpad"):
                 return False
@@ -1385,7 +1485,7 @@ class Manager:
                 entry.deadline = self.clock() + RETURN_SECONDS
             entry.next_check = self.clock() + (2 if entry.phase == 'receiver_wait' else 0)
             self.remember(entry)
-            if entry.phase == "active":
+            if entry.phase == "active" and not self.inhibited:
                 if (getattr(self.host, 'readiness_enabled', False) and
                         current.pid in NATIVE_PIDS and
                         (current.pid != '105e' or getattr(self.host, 'readiness_105e_enabled', False))):
@@ -1481,6 +1581,10 @@ class Manager:
                 entry.next_check = self.clock()
         elif operation in ("end", "shutdown-end"):
             entry.end_succeeded = rc == 0 and not entry.timed_out
+            if entry.device.port in self.pause_targets and (
+                    not entry.end_succeeded or entry.cancel_requested or self.clock() >= entry.deadline
+                    or current != entry.device or entry.phase != 'ending'):
+                self.pause_targets.pop(entry.device.port)
             if self.direct_stop and (not entry.end_succeeded or self.clock() >= entry.deadline
                                      or entry.phase != 'ending' or current != entry.device):
                 self.direct_stop = None
@@ -1582,6 +1686,55 @@ class Manager:
         entry.phase = 'upgrade_released'
         entry.device = free
 
+    def pause_receiver(self, entry, current):
+        """One kernel-checked handoff. No generic restore and no attach retries."""
+        port = entry.device.port
+        original, tokens = self.pause_targets[port]
+        # A concurrent stop may drain a pause accepted before the signal,
+        # just as for 105e/0924. A stop alone can never create a target.
+        if (not self.paused or self.tmr.runs or self.port_errors
+                or getattr(self.host, 'input_error', '') or self.upgrade_targets is not None
+                or self.budget_boot != self.host.boot_id or entry.device != original
+                or current != original or entry.kernel_tokens != list(tokens)
+                or entry.error or entry.status_conflict or entry.cleanup_attempted
+                or entry.phase != 'returning' or entry.return_phase not in ('active', 'receiver_wait')
+                or not entry.end_succeeded or entry.cancel_requested or entry.timed_out
+                or self.clock() >= entry.deadline):
+            raise Unsafe('Unverified pause after END. No xpad handoff.')
+        if self.clock() < entry.deadline - RETURN_SECONDS + XPAD_GRACE_SECONDS:
+            return
+        saved = self.host.load()
+        record = self.leases[port]
+        if (record.get('device') != asdict(original) or record.get('kernel_tokens') != list(tokens)
+                or record.get('phase') != 'returning' or record.get('end_succeeded') is not True
+                or record.get('end_attempted') is not True or record.get('cleanup_attempted') is not False
+                or record.get('origin_pid') != entry.origin_pid or saved.get('paused') is not True
+                or saved.get('boot_id') != self.budget_boot or saved.get('leases', {}).get(port) != record):
+            raise Unsafe('Saved ownership changed during pause')
+        self.pause_targets.pop(port)
+        entry.cleanup_attempted = True
+        self.remember(entry)
+        self.host.handoff_xpad(original, entry.kernel_tokens)
+        fresh = self.host.scan()
+        self.merge_scan_errors(fresh)
+        restored = replace(original, driver='xpad')
+        if self.port_errors or fresh.get(port) != restored or self.host.boot_id != self.budget_boot:
+            raise Unsafe('Exact receiver not verified on xpad after pause')
+        # A receipt is observation only. Persist it in the same transaction
+        # that retires ownership. Never give a saved receipt write authority.
+        self.paused_xpad[port] = {'device': asdict(restored), 'origin_pid': entry.origin_pid}
+        self.attempted.add(restored.token)
+        lease = self.leases.pop(port)
+        try:
+            self.save()
+        except OSError:
+            self.leases[port] = lease
+            self.paused_xpad.pop(port)
+            raise
+        entry.phase, entry.device = 'released', restored
+        self.normal_since = None
+        self.notice('pause_xpad', restored, f'Confirmed {restored.pid}/xpad on the same IF0 after END')
+
     def return_one(self, entry, current):
         if not current:
             return
@@ -1611,6 +1764,7 @@ class Manager:
             self.fail(entry, f"Unexpected {current.pid} replacement of standard model; no return commands", "blocked")
             return
         if current.pid == "100a":
+            self.pause_targets.pop(current.port, None)
             if current.token != entry.device.token:
                 if current.driver == "xpad":
                     if self.retire_returned_timeout(entry, current):
@@ -1660,8 +1814,10 @@ class Manager:
             self.start(entry, "shutdown-end" if shutdown else "end")
             entry.phase = "ending"
             self.remember(entry)
+        elif current.port in self.pause_targets:
+            self.pause_receiver(entry, current)
         elif self.clock() >= entry.deadline:
-            # Never issue a guessed mode packet or bind a native receiver to xpad.
+            # Strict release remains observation only. Never guess a mode packet.
             if (self.paused and not self.stopping and not entry.error and not entry.status_conflict
                     and entry.phase == 'returning' and entry.return_phase in ('active', 'receiver_wait')
                     and entry.end_succeeded and current == entry.device and valid_kernel_tokens(entry.kernel_tokens)):
@@ -1782,6 +1938,7 @@ class Manager:
         except (OSError, Unsafe) as error:
             self.scan_error = str(error)
             self.direct_stop = None
+            self.pause_targets.clear()
             self.normal_since = None
             self.upgrade_since = None
             for entry in self.entries.values():
@@ -1815,6 +1972,8 @@ class Manager:
                 # Keep explicit pause, discard only obsolete epoch ownership.
                 self.entries.clear()
                 self.leases.clear()
+                self.pause_targets.clear()
+                self.paused_xpad.clear()
                 self.attempted.clear()
             self.budget_boot = live_boot
             self.save()
@@ -1841,6 +2000,7 @@ class Manager:
                 current = devices.get(port)
                 if current != entry.device or port in self.port_errors:
                     entry.paused_timeout = None
+                    self.pause_targets.pop(port, None)
                 if (current != entry.device or port in self.port_errors or
                         entry.phase != 'active' or entry.error or self.inhibited or
                         getattr(self.host, 'input_error', '')):
@@ -1878,6 +2038,7 @@ class Manager:
                         if entry.error and not self.inhibited:
                             continue  # Unresolved transition requires explicit release.
                         self.record_failure(entry, "physically_absent")
+                        self.paused_xpad.pop(port, None)
                         self.leases.pop(port, None)
                         self.entries.pop(port)
                         self.save()
@@ -1899,6 +2060,17 @@ class Manager:
                         self.leases.pop(port)
                         self.entries.pop(port)
                         self.discovery_deferred.add(port)
+                        self.save()
+                    continue
+                if port in self.paused_xpad:
+                    if (current.pid == '100a' and current.driver == 'xpad'
+                            and current.parent == entry.device.parent and current.token != entry.device.token):
+                        # The radio may return later. Observe only, never attach
+                        # the new object with a previous session's authority.
+                        self.paused_xpad.pop(port)
+                        entry.device = current
+                        self.attempted.add(current.token)
+                        self.normal_since = None
                         self.save()
                     continue
                 if entry.phase == "released" and same and current.driver == "xpad":
@@ -2344,8 +2516,27 @@ class Host:
         if not path.is_file() or path.is_symlink():
             raise Unsafe('Loaded gs_native lacks scoped receiver acquisition')
 
+    def check_xpad_support(self, device, kernel_tokens):
+        if (device.pid not in RECEIVER_PIDS or device.driver != 'gs_native'
+                or not valid_kernel_tokens(kernel_tokens)):
+            raise Unsafe('Invalid xpad handoff owner or tokens')
+        self.claim_request(device)
+        drivers = self.sysfs / 'bus/usb/drivers'
+        attribute = drivers / 'gs_native' / ('return_xpad_' + device.pid)
+        if (not attribute.is_file() or attribute.is_symlink() or not (drivers / 'xpad/bind').is_file()):
+            raise Unsafe('Exact xpad handoff unavailable. Keep native binding.')
+        return attribute
+
+    def handoff_xpad(self, device, kernel_tokens):
+        attribute = self.check_xpad_support(device, kernel_tokens)
+        self._release_quiesced(device, kernel_tokens, attribute, 'xpad')
+
     def detach_quiesced(self, device, kernel_tokens):
         attribute = self.check_upgrade_support(device, kernel_tokens)
+        self._release_quiesced(device, kernel_tokens, attribute, None)
+
+    def _release_quiesced(self, device, kernel_tokens, attribute, owner):
+        action = 'xpad handoff' if owner else 'upgrade release'
         interface = self.sysfs / 'bus/usb/devices' / device.port / device.interface
         fd = os.open(interface, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
         try:
@@ -2354,16 +2545,16 @@ class Host:
             request = (f'{self.claim_request(device).rstrip()} {identity.st_ino} '
                        f'{kernel_tokens[0]} {kernel_tokens[1]}\n').encode('ascii')
             if not 0 < identity.st_ino < 2**64 or len(request) >= 192:
-                raise Unsafe(f'Invalid exact {device.pid} upgrade release request')
+                raise Unsafe(f'Invalid exact {device.pid} {action} request')
             out = os.open(attribute, os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
             try:
                 if os.write(out, request) != len(request):
-                    raise Unsafe(f'Incomplete {device.pid} upgrade release')
+                    raise Unsafe(f'Incomplete {device.pid} {action}')
             finally:
                 os.close(out)
-            self.guard(replace(device, driver=None))
+            self.guard(replace(device, driver=owner))
             if not os.path.samestat(identity, interface.lstat()):
-                raise Unsafe(f'{device.pid} interface changed during upgrade release')
+                raise Unsafe(f'{device.pid} interface changed during {action}')
         finally:
             os.close(fd)
 
@@ -2609,15 +2800,15 @@ class ControlServer:
             # Legacy callers may send one full management verb without newline.
             # A distinct prefix is required: old peers also send "release"
             # without a newline. A fragmented upgrade must never invoke it.
-            verbs = ('status', 'release', 'resume', 'upgrade-release', 'recover')
+            verbs = ('status', 'pause', 'release', 'resume', 'upgrade-release', 'recover')
             if part and b'\n' not in data and word not in verbs and any(v.startswith(word) for v in verbs):
                 return
             if word not in verbs:
                 raise Unsafe('Invalid control command')
-            if word == 'recover' and data != b'recover\n':
-                if part and data == b'recover':
+            if word in ('pause', 'recover') and data != word.encode() + b'\n':
+                if part and data == word.encode():
                     return
-                raise Unsafe('Expected one complete recovery request')
+                raise Unsafe('Expected one complete pause or recovery request')
             client.command = 'release-upgrade' if word == 'upgrade-release' else word
         # Mark a complete request. tick() serializes state changes with device work.
         self.selector.modify(conn, selectors.EVENT_WRITE, self)
@@ -2807,7 +2998,7 @@ def desktop_status(manager):
             for port, entry in entries.items():
                 current = observed.get(port)
                 if (entry.phase != 'released' or entry.status_conflict
-                        or entry.device.pid not in FALLBACK_PIDS):
+                        or entry.device.pid not in FALLBACK_PIDS and not manager.confirmed_xpad(port)):
                     return view('unknown')
                 if current is None:
                     return view('returning')
@@ -2820,6 +3011,8 @@ def desktop_status(manager):
                 current = next(iter(observed.values()))
                 if current.pid == '100a' and current.driver == 'xpad':
                     return view('paused', current, result='stock')
+                if manager.confirmed_xpad(current.port):
+                    return view('paused', current, result='xpad')
                 if current.pid in RECEIVER_PIDS:
                     return view('paused', current, result='native')
             if not observed and manager.absent_port:
@@ -3019,14 +3212,15 @@ def control(args):
                 break
             time.sleep(0.25)
             result = request("status")
-    elif args.command == "release" or upgrade:
+    elif args.command in ("release", "pause") or upgrade:
         deadline = time.monotonic() + RETURN_SECONDS + 15
         while True:
             success = ((result.get('upgrade_ready') is True and result.get('paused') is True)
                        if upgrade else result.get('returned') is True)
             if success or time.monotonic() >= deadline:
                 break
-            if upgrade and any(e['phase'] == 'blocked' for e in result.get('devices', {}).values()):
+            if (upgrade or args.command == 'pause') and any(
+                    e['phase'] == 'blocked' for e in result.get('devices', {}).values()):
                 break
             time.sleep(0.25)
             result = request("status")
@@ -3036,7 +3230,7 @@ def control(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("daemon", "status", "release", "release-upgrade", "resume", "recover"))
+    parser.add_argument("command", choices=("daemon", "status", "pause", "release", "release-upgrade", "resume", "recover"))
     parser.add_argument("--runtime", type=Path, default=Path("/run/gamesir-native"))
     parser.add_argument("--state", type=Path, default=Path("/var/lib/gamesir-native"))
     parser.add_argument("--client", type=Path, default=Path("/usr/lib/gamesir-native/gsnative-ctl"))

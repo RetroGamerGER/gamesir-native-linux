@@ -65,9 +65,11 @@ class Host:
         state = json.loads(path.read_text())
         if not isinstance(state, dict) or not isinstance(state.get('leases'), dict):
             raise RemovalBlocked('Invalid manager recovery state; no removal')
-        # Only leases describe unresolved ownership. Persistent pause, previous
-        # errors and the attempt budget are not an automatic removal block.
-        if not state['leases']:
+        # A same-ID receiver pause ends ownership but does not prove stock.
+        # An inactive manager must not bypass the live release guard either.
+        if not isinstance(state.get('paused_xpad', {}), dict):
+            raise RemovalBlocked('Invalid xpad handoff state; no removal')
+        if not state['leases'] and not state.get('paused_xpad'):
             return False
         saved_boot = state.get('boot_id')
         if (allow_prior_boot and isinstance(saved_boot, str) and
