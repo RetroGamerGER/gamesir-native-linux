@@ -32,16 +32,18 @@ def bitmap_codes(value):
 
 
 # Keep the expected identity independent of the installed session helper.
-# Issue #2 reports 106b/0153. SDL derives the name CRC in the sandbox.
+# Issue #2 reports 106b/0153. The Sunset receiver exposed 0924/0153 on
+# xpad. SDL derives both native and xpad name CRCs in the sandbox.
 HINT_GUIDS = {'105e': '03004535373500005e10000007060000',
-              '106b': '03004535373500006b10000053010000'}
+              '106b': '03004535373500006b10000053010000',
+              '0924': '03004535373500002409000053010000'}
 
 
 def native_hint(product):
     source = (ROOT / 'tools/sdl/gamesir-plasma-env.sh').read_text()
     value = re.search(r'(' + HINT_GUIDS[product] + r',[^"\n]+)', source)[1]
     assert value.endswith(',') and ',crc:3545,' in value
-    assert 'misc1:b16,' in value and ('misc2:b15,' in value) == (product == '106b')
+    assert 'misc1:b16,' in value and ('misc2:b15,' in value) == (product in ('106b', '0924'))
     return value
 
 
@@ -72,7 +74,8 @@ def main():
     results = []
     for version in (3,2):
         for product, profile in (('109c', 'native15'), ('109c', 'alpha17'), ('105e', 'alpha17'),
-                                 ('105e', 'xpad11'), ('106b', 'alpha17'), ('106b', 'xpad11')):
+                                 ('105e', 'xpad11'), ('106b', 'alpha17'), ('106b', 'xpad11'),
+                                 ('0924', 'alpha17'), ('0924', 'xpad11')):
             guid = None
             variants = (('native-hint',) if profile == 'xpad11' else
                         ('automatic', 'mapped', 'steam-proposal') if profile == 'alpha17' else ('automatic', 'mapped'))
@@ -110,7 +113,7 @@ def main():
                 name = f'sdl{version}-{scenario}.log'
                 (REPORT/name).write_text(output)
                 guid = re.search(r'guid=([0-9a-f]{32})',output)[1]
-                identity_version = {'105e': '0607', '106b': '0153', '109c': '0001'}[product]
+                identity_version = {'105e': '0607', '106b': '0153', '0924': '0153', '109c': '0001'}[product]
                 if product in HINT_GUIDS and profile == 'alpha17':
                     assert guid == HINT_GUIDS[product], guid
                 if profile == 'xpad11':

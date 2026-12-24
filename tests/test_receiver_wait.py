@@ -39,7 +39,7 @@ class ReceiverWait(unittest.TestCase):
         self.tick(2)
 
     def test_day_of_waiting_never_reinitializes_or_declares_ready(self):
-        for pid in ('100a', '109c', '105e'):
+        for pid in ('100a', '109c', '105e', '0924'):
             with self.subTest(pid=pid):
                 d = self.boot(pid)
                 for _ in range(24):

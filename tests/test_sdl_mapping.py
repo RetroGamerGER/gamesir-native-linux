@@ -11,6 +11,7 @@ mapper = importlib.util.module_from_spec(spec); spec.loader.exec_module(mapper)
 GUID = '03004535373500009c10000001000000'  # Synthetic fixture only; no hardware GUID claim.
 ZZZ_GUID = '03004535373500005e10000007060000'  # SDL fixture-derived 105e/0607 candidate, not a live Steam GUID.
 DD2_GUID = '03004535373500006b10000053010000'  # Synthetic 106b/0153 SDL candidate.
+SUNSET_GUID = '03004535373500002409000053010000'  # Synthetic native 0924/0153 candidate.
 
 
 class Mapping(unittest.TestCase):
@@ -39,8 +40,9 @@ class Mapping(unittest.TestCase):
         self.assertNotIn('misc1',self.fields('native15'))
 
     def test_rejects_xpad_other_vid_and_non_evdev(self):
-        for base in (GUID, ZZZ_GUID, DD2_GUID):
+        for base in (GUID, ZZZ_GUID, DD2_GUID, SUNSET_GUID):
             for guid in (base[:16] + '0a10' + base[20:],
+                         base[:16] + '2509' + base[20:],
                          base[:16] + '2210' + base[20:],
                          base[:16] + '5d10' + base[20:],
                          base[:16] + 'bb10' + base[20:],
@@ -65,6 +67,12 @@ class Mapping(unittest.TestCase):
         self.assertEqual(line, mapper.mapping(GUID).replace(GUID, DD2_GUID))
         self.assertIn(',misc1:b16,misc2:b15,', line)
         self.assertNotIn('misc2:', mapper.mapping(DD2_GUID, 'native15'))
+
+    def test_sunset_preserves_native_controls_without_reusing_another_guid(self):
+        self.assertEqual(mapper.native_guid_pid(SUNSET_GUID), 0x0924)
+        line = mapper.mapping(SUNSET_GUID)
+        self.assertEqual(line, mapper.mapping(DD2_GUID).replace(DD2_GUID, SUNSET_GUID))
+        self.assertIn(',misc1:b16,misc2:b15,', line)
 
     def test_unknown_profile_and_case(self):
         self.assertEqual(mapper.mapping(GUID.upper()),mapper.mapping(GUID))

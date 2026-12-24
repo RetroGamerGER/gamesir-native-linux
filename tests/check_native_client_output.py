@@ -19,7 +19,7 @@ prefix = ["start_call", "started", "help"]
 normal = prefix + ["info", "sample", "pulse", "stop"]
 cases = (
     ("normal", 0, normal + ["ended"], ""),
-    *((f"family-{pid}", 0, ["info"] + normal + ["ended"], "") for pid in ("109c", "105e", "106b")),
+    *((f"family-{pid}", 0, ["info"] + normal + ["ended"], "") for pid in ("109c", "105e", "106b", "0924")),
     ("deadline", 0, prefix + ["ended"], ""),
     ("limit-300", 0, ["info"] + prefix + ["ended"], ""),
     ("limit-301", 2, [], ""),

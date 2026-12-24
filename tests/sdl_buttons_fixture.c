@@ -20,6 +20,7 @@ static int alpha(void) { return strstr(scenario(), "alpha17") != NULL || (!strcm
 static int xpad(void) { return strstr(scenario(), "xpad11") != NULL; }
 /* Synthetic evdev identities, never actual USB/evdev traffic. */
 static int dd2(void) { return getenv("GS_VARIANT") && !strcmp(getenv("GS_VARIANT"), "106b"); }
+static int sunset(void) { return getenv("GS_VARIANT") && !strcmp(getenv("GS_VARIANT"), "0924"); }
 static int zzz(void) { return getenv("GS_VARIANT") && !strcmp(getenv("GS_VARIANT"), "105e"); }
 int open(const char *p, int flags, ...)
 {
@@ -43,8 +44,8 @@ int ioctl(int fd, unsigned long req, ...)
     if ((k == 1 || k == 2) && _IOC_TYPE(req) == 'E' && n == 0x02) {
         /* Both halves of a synthetic pair keep the real variant identity. */
         *(struct input_id *)arg = (struct input_id){BUS_USB, 0x3537,
-            zzz() ? 0x105e : dd2() ? 0x106b : 0x109c,
-            zzz() ? 0x0607 : dd2() ? 0x0153 : 1};
+            zzz() ? 0x105e : dd2() ? 0x106b : sunset() ? 0x0924 : 0x109c,
+            zzz() ? 0x0607 : (dd2() || sunset()) ? 0x0153 : 1};
         return 0;
     }
     if (k == 1 && _IOC_TYPE(req) == 'E') {
@@ -52,7 +53,7 @@ int ioctl(int fd, unsigned long req, ...)
         if (n == 0x18) { memset(arg, 0, size); memcpy(arg, pressed, size < sizeof(pressed) ? size : sizeof(pressed)); return (int)size; }
         if (n == 0x20 + EV_FF) {
             memset(arg, 0, size); bit(arg, size, FF_RUMBLE);
-            if (zzz()) {
+            if (zzz() || (sunset() && xpad())) {
                 const unsigned effects[] = {FF_PERIODIC, FF_SQUARE, FF_TRIANGLE, FF_SINE, FF_GAIN};
                 for (unsigned i = 0; i < sizeof(effects)/sizeof(*effects); i++) bit(arg, size, effects[i]);
             }

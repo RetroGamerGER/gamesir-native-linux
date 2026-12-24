@@ -250,7 +250,7 @@ static void run_profile(unsigned pid, bool zzz) {
 
 /* Exact model/gate matrix, including simultaneous standard + ZZZ pairing. */
 static void profile_matrix(void) {
-    const unsigned pids[]={0x109c,0x105e,0x106b,0x100a,0x0575,0x1022,0xffff};
+    const unsigned pids[]={0x109c,0x105e,0x106b,0x0924,0x100a,0x0575,0x1022,0xffff};
     struct usb_device u={.descriptor.bcdDevice=0x607};
     struct usb_interface intf={.dev.name="2-3.4:1.0"};
     unsigned cases=0;
@@ -267,10 +267,10 @@ static void profile_matrix(void) {
             assert(result==-EINVAL && !g.gyro_registered && !g.input_registered);
         } else {
             bool sensor=experimental_gyro && (pids[model]==0x109c || pids[model]==0x106b ||
-                                               (pids[model]==0x105e && experimental_gyro_105e));
+                                               pids[model]==0x0924 || (pids[model]==0x105e && experimental_gyro_105e));
             bool deferred=sensor && experimental_accel && persistent_mode && defer_input;
             assert(!result && g.gyro_registered==sensor && !!g.input->uniq==sensor);
-            bool native=pids[model]==0x109c || pids[model]==0x105e || pids[model]==0x106b;
+            bool native=pids[model]==0x109c || pids[model]==0x105e || pids[model]==0x106b || pids[model]==0x0924;
             assert(g.input->has_ff==(persistent_mode && native));
             assert(g.input_deferred==deferred && g.input_registered==!deferred);
         }
@@ -290,6 +290,7 @@ int main(void) {
     run_profile(0x109c,false);
     run_profile(0x109c,true);
     run_profile(0x106b,false);
+    run_profile(0x0924,false);
     run_profile(0x105e,true);
     profile_matrix();
 }

@@ -158,7 +158,7 @@ def target_identity():
         require(name not in found, 'More than one GameSir; no automatic selection')
         product = (device/'id/product').read_text().strip()
         require((device/'id/vendor').read_text().strip() == '3537' and
-                product in ('109c', '105e', '106b'), 'Unexpected GameSir ID')
+                product in ('109c', '105e', '106b', '0924'), 'Unexpected GameSir ID')
         interface = next((p for p in device.resolve().parents if (p/'bInterfaceNumber').exists()), None)
         require(interface is not None, 'No USB interface parent')
         require((interface/'bInterfaceNumber').read_text().strip() == '00' and

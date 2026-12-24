@@ -267,6 +267,25 @@ class Shutdown(unittest.TestCase):
         self.h.complete('shutdown-end', output=self.receipt() if receipt is None else receipt)
         self.assertIsNone(self.result(.1))
 
+    def test_sunset_stop_always_restores_xpad_on_exact_instance(self):
+        for action, standby in product(('poweroff.target', 'reboot.target', 'stop', 'restart'), (True, False)):
+            with self.subTest(action=action, standby=standby):
+                self.query.side_effect = lambda *, service_only=False: (
+                    action if service_only == (not action.endswith('.target')) else None)
+                self.boot(standby=standby, pid='0924')
+                original = self.entry.device
+                self.stop()
+                self.assertEqual(self.h.calls, [('end', '2-1')])
+                self.h.complete('end')
+                # Finish END, restore the binding, then observe xpad in a fresh scan.
+                for _ in range(3):
+                    self.assertIsNone(self.result(.1))
+                self.assertEqual(self.result(1.1), 0)
+                self.assertTrue(self.m.returned())
+                self.assertFalse(self.h.saved['leases'])
+                self.assertEqual(self.h.calls, [('end', '2-1'), ('restore', '2-1')])
+                self.assertEqual(self.h.devices['2-1'], replace(original, driver='xpad'))
+
     def test_106b_system_shutdown_direct_and_stock_transition(self):
         for target in ('poweroff.target', 'reboot.target'):
             self.query.return_value = target

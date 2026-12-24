@@ -18,6 +18,7 @@ GUID = "03004535373500009c10000001000000"
 OTHER_GUID = "03008665373500009c10000001000000"
 ZZZ_GUID = "03004535373500005e10000007060000"  # SDL fixture-derived 105e/0607 candidate; log below is synthetic.
 DD2_GUID = '03004535373500006b10000053010000'  # Synthetic 106b/0153 SDL candidate.
+SUNSET_GUID = '03004535373500002409000053010000'  # Synthetic native 0924/0153 candidate.
 
 
 def log_line(value, stamp="2026-01-01 12:00:00", pid="109c"):
@@ -90,7 +91,8 @@ class SteamMappingAudit(unittest.TestCase):
         self.assertNotIn("physical_paddle_labels", standard)
 
     def test_declared_product_must_match_guid_even_in_an_unselected_record(self):
-        for guid, declared in ((GUID, "105e"), (ZZZ_GUID, "109c"), (DD2_GUID, "109c"), (GUID, "106b")):
+        for guid, declared in ((GUID, "105e"), (ZZZ_GUID, "109c"), (DD2_GUID, "109c"), (GUID, "106b"),
+                               (SUNSET_GUID, "106b"), (GUID, "0924")):
             bad = log_line(mapping(guid), pid=declared)
             for text, selected in ((bad, None), (bad, guid),
                                    (log_line(mapping(GUID)) + bad, GUID)):

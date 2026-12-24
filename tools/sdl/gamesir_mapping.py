@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Generate a native 109c/105e/106b SDL evdev mapping; never open any device.
+"""Generate a native 109c/105e/106b/0924 SDL evdev mapping; never open any device.
 
 Use the target application's SDL evdev GUID or an explicitly identified offline
 candidate. Native capabilities must be established separately: the GUID alone
 does not prove the driver or button order. The physical L4/R4/L5/R5 labels for
-105e are unconfirmed. The 106b order matches the key events reported in
-issue #2. The SDL and Steam behavior of both editions needs hardware tests.
+105e and 0924 are unconfirmed. The 106b order matches the key events reported in
+issue #2. The SDL and Steam behavior of these editions needs hardware tests.
 """
 import argparse
 import re
@@ -19,7 +19,7 @@ BUTTONS = {'a': 304, 'b': 305, 'x': 307, 'y': 308,
            'back': 314, 'start': 315, 'guide': 316,
            'leftstick': 317, 'rightstick': 318,
            'paddle1': 705, 'paddle2': 704, 'paddle3': 707, 'paddle4': 706}
-NATIVE_PIDS = frozenset((0x109c, 0x105e, 0x106b))
+NATIVE_PIDS = frozenset((0x109c, 0x105e, 0x106b, 0x0924))
 
 
 def native_guid_pid(guid):
@@ -31,7 +31,7 @@ def native_guid_pid(guid):
     pid = int.from_bytes(value[8:10], 'little')
     if (int.from_bytes(value[0:2], 'little') != 3 or
             int.from_bytes(value[4:6], 'little') != 0x3537 or pid not in NATIVE_PIDS):
-        raise ValueError('Only native USB 3537:109c/105e/106b evdev GUIDs are supported; never remap xpad100a or 1022')
+        raise ValueError('Only native USB 3537:109c/105e/106b/0924 evdev GUIDs are supported; never remap xpad100a or 1022')
     if value[14:16] != b'\0\0':
         raise ValueError('Expected the Linux evdev backend, not HIDAPI, virtual or XInput GUIDs')
     return pid

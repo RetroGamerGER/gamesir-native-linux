@@ -30,7 +30,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 if (Path(__file__).resolve().parent.parent / 'sdl/input_pair_readiness.py').is_file():
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'sdl'))
-from g7_family import NATIVE_PIDS, RECEIVER_PIDS, START_PIDS
+from g7_family import NATIVE_PIDS, RECEIVER_PIDS, SAME_INSTANCE_PIDS, START_PIDS
 from input_pair_readiness import Action, Binding, PublicationGate
 from input_readiness import ProcessedInputs, ReadinessError
 from tmr_maintenance import Maintenance, TmrError
@@ -52,6 +52,9 @@ JOB_SECONDS = {"bootstrap": 40, "boot-info": 3, "info": 3, "end": 5, "shutdown-e
                "input-info": 3, "publish-input": 3}
 READ_ONLY = frozenset(("info", "boot-info", "input-info"))
 INPUT_READY_SECONDS = 10
+FALLBACK_PIDS = SAME_INSTANCE_PIDS | {"100a"}
+RETURN_RESOLUTIONS = (None, "physically_absent") + tuple(
+    f"{kind}_{pid}_xpad" for kind in ("observed", "verified") for pid in FALLBACK_PIDS)
 
 
 def input_status(output, tokens):
@@ -69,7 +72,6 @@ def input_status(output, tokens):
             not value['flags'] & 4):
         raise Unsafe('Invalid exact-instance six-axis publication status')
     return value
-FALLBACK_PIDS = frozenset(("100a", "105e"))
 # Discovery never adopts a foreign or unexplained existing native binding.
 # xpad is an optional previous owner, not a source of initialization or input.
 START_OWNERS = (None, "xpad")
@@ -202,15 +204,13 @@ def checked_failures(value):
     if type(value) is not list or len(value) > RECENT_FAILURES:
         raise Unsafe("Invalid or oversized saved failure history")
     fields = {"port", "source_instance", "origin_pid", "message", "bootstrap_diagnostic", "resolution"}
-    resolutions = (None, "physically_absent", "observed_100a_xpad", "verified_100a_xpad",
-                   "observed_105e_xpad", "verified_105e_xpad")
     for item in value:
         if (type(item) is not dict or item.keys() != fields or
                 type(item["port"]) is not str or len(item["port"]) > 63 or not PORT.fullmatch(item["port"]) or
                 type(item["source_instance"]) is not str or not 0 < len(item["source_instance"].encode()) <= 4096 or
                 type(item["origin_pid"]) is not str or item["origin_pid"] not in START_PIDS or
                 type(item["message"]) is not str or len(item["message"].encode()) > 1024 or
-                item["resolution"] not in resolutions):
+                item["resolution"] not in RETURN_RESOLUTIONS):
             raise Unsafe("Invalid or oversized saved failure record")
         checked_diagnostic(item["bootstrap_diagnostic"])
     return value
@@ -325,12 +325,14 @@ class Manager:
             # kernel attestation and must never authorize a new receiver END.
             if "device" not in record:
                 continue
+            # A historical 100a origin is never inferred for a direct-only PID.
+            default_origin = "" if record["device"]["pid"] in SAME_INSTANCE_PIDS else "100a"
             entry = Entry(Device(**record["device"]), record["phase"],
                           error=record.get("error", ""),
                           kernel_tokens=record.get("kernel_tokens", []),
                           end_attempted=record.get("end_attempted", False),
                           cleanup_attempted=record.get("cleanup_attempted", False),
-                          origin_pid=record.get("origin_pid", "100a" if record["device"]["pid"] != "105e" else ""),
+                          origin_pid=record.get("origin_pid", default_origin),
                           bootstrap_started=record.get("bootstrap_started", False),
                           end_succeeded=record.get("end_succeeded", False),
                           bootstrap_diagnostic=checked_diagnostic(record.get("bootstrap_diagnostic", {})))
@@ -981,7 +983,8 @@ class Manager:
         discovery and its start budget. Old tokens grant no authority on it.
         Faulted sessions, bootstrap handoffs and changed hubs stay fail-closed.
         """
-        family = ("105e",) if entry.device.pid == "105e" else ("100a", entry.device.pid)
+        family = (("100a", entry.device.pid) if entry.device.pid in RECEIVER_PIDS
+                  else (entry.device.pid,))
         if (entry.phase not in ("active", "receiver_wait") or entry.error or entry.timed_out or
                 entry.device.pid not in NATIVE_PIDS or entry.origin_pid not in family or
                 entry.end_attempted or entry.cleanup_attempted or len(entry.kernel_tokens) != 2):
@@ -1195,8 +1198,8 @@ class Manager:
             self.remember(entry)
             if entry.phase == "active":
                 if (getattr(self.host, 'readiness_enabled', False) and
-                        (current.pid in RECEIVER_PIDS or current.pid == '105e' and
-                         getattr(self.host, 'readiness_105e_enabled', False))):
+                        current.pid in NATIVE_PIDS and
+                        (current.pid != '105e' or getattr(self.host, 'readiness_105e_enabled', False))):
                     entry.phase = 'input_check'
                     if not entry.publication_deadline:
                         entry.publication_deadline = self.clock() + INPUT_READY_SECONDS
@@ -1406,14 +1409,14 @@ class Manager:
             # An intent alone cannot prove who attached the native driver.
             self.fail(entry, "Acquisition unconfirmed; native binding needs manual recovery", "blocked")
             return
-        if entry.origin_pid == "105e":
+        if entry.origin_pid in SAME_INSTANCE_PIDS:
             self.return_direct(entry, current)
             return
         if entry.origin_pid != "100a" and entry.origin_pid not in RECEIVER_PIDS:
             self.fail(entry, "Unknown original PID; no return commands", "blocked")
             return
-        if current.pid == "105e":
-            self.fail(entry, "Unexpected 105e replacement of standard model; no return commands", "blocked")
+        if current.pid in SAME_INSTANCE_PIDS:
+            self.fail(entry, f"Unexpected {current.pid} replacement of standard model; no return commands", "blocked")
             return
         if current.pid == "100a":
             if current.token != entry.device.token:
@@ -1485,25 +1488,26 @@ class Manager:
             self.remember(entry)
 
     def return_direct(self, entry, current):
-        """105e stays 105e: quiesce our exact instance, then verify xpad."""
-        if current.pid != "105e":
+        """Quiesce only the original same-PID instance, then verify xpad."""
+        pid = entry.origin_pid
+        if entry.device.pid != pid or current.pid != pid:
             self.fail(entry, "Direct-start PID changed; no speculative return commands", "blocked")
             return
         if current.token != entry.device.token:
             if current.driver == "xpad":
                 # Only observe a replacement's existing normal binding.
                 entry.phase = "released"
-                self.record_failure(entry, "observed_105e_xpad")
+                self.record_failure(entry, f"observed_{pid}_xpad")
                 entry.device = current
                 self.attempted.add(current.token)
                 self.leases.pop(current.port, None)
                 self.save()
             else:
-                self.fail(entry, "Unowned new 105e instance; no END or rebind", "blocked")
+                self.fail(entry, f"Unowned new {pid} instance; no END or rebind", "blocked")
             return
         if current.driver == "xpad":
             entry.phase = "released"
-            self.record_failure(entry, "observed_105e_xpad")
+            self.record_failure(entry, f"observed_{pid}_xpad")
             entry.device = current
             self.attempted.add(current.token)
             self.leases.pop(current.port, None)
@@ -1539,11 +1543,11 @@ class Manager:
             return  # Uncertain metadata cannot verify the persisted restore.
         restored = fresh.get(current.port)
         if (not restored or restored.token != current.token or restored.parent != current.parent or
-                restored.pid != "105e" or restored.driver != "xpad"):
-            self.fail(entry, "105e xpad return not verified", "blocked")
+                restored.pid != pid or restored.driver != "xpad"):
+            self.fail(entry, f"{pid} xpad return not verified", "blocked")
             return
         entry.phase = "released"
-        self.record_failure(entry, "verified_105e_xpad")
+        self.record_failure(entry, f"verified_{pid}_xpad")
         entry.device = restored
         self.attempted.add(restored.token)
         self.leases.pop(restored.port, None)
@@ -1674,8 +1678,7 @@ class Manager:
                         self.start(entry, "boot-info", current)
                     continue
                 if self.inhibited or entry.phase in ("failed", "returning", "ending", "blocked"):
-                    # Start inhibition is not cleanup inhibition. Known 100a
-                    # ownership still authorizes one bounded xpad return.
+                    # Inhibited starts do not suppress a verified owner's bounded return.
                     self.return_one(entry, current)
                     if self.scan_error:
                         return
@@ -2176,7 +2179,7 @@ class Host:
     def restore(self, device):
         self.guard(device)
         if device.pid not in FALLBACK_PIDS or device.driver not in (None, "gs_native", "xpad"):
-            raise Unsafe("Only known 100a/105e can be returned to xpad")
+            raise Unsafe("Only known fallback products can be returned to xpad")
         if device.driver == "xpad":
             return
         if not (self.sysfs / "bus/usb/drivers/xpad/bind").is_file():

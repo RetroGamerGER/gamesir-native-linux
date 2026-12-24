@@ -660,7 +660,7 @@ class StartBudgetRecovery(unittest.TestCase):
             self.host.now += 2
 
     def test_exact_expiry_rechecks_each_supported_pid_and_free_owner(self):
-        for pid in ('100a', '109c', '105e'):
+        for pid in ('100a', '109c', '105e', '106b', '0924'):
             for owner in ('xpad', None):
                 with self.subTest(pid=pid, owner=owner):
                     self.setUp(); self.exhaust(pid, owner)
@@ -784,7 +784,7 @@ class StartBudgetRecovery(unittest.TestCase):
                     self.assertEqual(entry.error, 'original fault')
 
     def test_stable_successful_reconnects_do_not_exhaust_budget(self):
-        for pid in ('100a', '109c', '105e'):
+        for pid in ('100a', '109c', '105e', '106b', '0924'):
             with self.subTest(pid=pid):
                 self.setUp()
                 for generation in range(1, 6):

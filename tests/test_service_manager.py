@@ -103,7 +103,7 @@ class Fake:
 
     def restore(self, d):
         self.guard(d)
-        if d.pid not in ("100a", "105e"):
+        if d.pid not in ("100a", "105e", "0924"):
             raise AssertionError("Speculative restore of 109c")
         self.calls.append(("restore", d.port))
         self.devices[d.port] = replace(d, driver="xpad")
@@ -126,7 +126,7 @@ class Fake:
     def start(self, operation, d, kernel_tokens=None):
         (self.observe_guard if operation in service.READ_ONLY else self.guard)(d)
         job = {"operation": operation, "device": d, "result": None}
-        if operation in ("info", "resume") and d.pid in ("109c", "106b", "105e"):
+        if operation in ("info", "resume") and d.pid in ("109c", "106b", "105e", "0924"):
             job["kernel_tokens"] = kernel_tokens
         if operation == "info" and d.pid == "100a":
             job["result"] = (0, f"pid=100a state=1 error=0 OUT=0 session=0 pad={self.pad}")
@@ -228,8 +228,8 @@ class Policy(unittest.TestCase):
         self.manager.tick()
         self.assertEqual(entry.phase, "active")
 
-    def direct_boot(self):
-        self.setup_manager([device(pid="105e")])
+    def direct_boot(self, pid="105e"):
+        self.setup_manager([device(pid=pid)])
         self.manager.tick()
         self.host.complete("bootstrap", output=proof(self.host.devices["2-3.4"]))
         self.manager.tick()
@@ -310,17 +310,18 @@ class Policy(unittest.TestCase):
                     self.assertEqual(new.entries[target.port].device, target)
 
     def test_upgrade_preserves_standard_fallback_or_empty_manager(self):
-        for pid in (None, '100a', '105e'):
+        for pid in (None, '100a', '105e', '0924'):
             with self.subTest(pid=pid):
-                if pid == '105e':
-                    self.direct_boot()
+                direct = pid in ('105e', '0924')
+                if direct:
+                    self.direct_boot(pid)
                 else:
                     self.setup_manager([device()] if pid else [])
                     if pid:
                         self.manager.command('release')  # Existing xpad and user pause.
                     self.manager.tick()
                 self.manager.command('release-upgrade')
-                self.finish_upgrade(end=pid == '105e')
+                self.finish_upgrade(end=direct)
                 self.assertTrue(self.manager.returned())
                 self.assertTrue(self.manager.upgrade_ready())
                 self.assertNotIn('release_upgrade_109c', [op for op, _ in self.host.calls])
@@ -446,8 +447,13 @@ class Policy(unittest.TestCase):
                 expected_writes = int(reason in ('write', 'replaced', 'rebound', 'scan', 'save'))
                 self.assertEqual(self.host.detach_quiesced.call_count, expected_writes)
 
-    def test_direct_release_stops_then_restores_same_105e_not_100a(self):
-        entry = self.direct_boot()
+    def test_direct_release_stops_then_restores_same_pid_not_100a(self):
+        for pid in ("105e", "0924"):
+            with self.subTest(pid=pid):
+                self.check_direct_release(pid)
+
+    def check_direct_release(self, pid):
+        entry = self.direct_boot(pid)
         self.manager.command("release")
         self.manager.tick()
         self.assertEqual(self.host.calls[-1][0], "end")
@@ -458,11 +464,57 @@ class Policy(unittest.TestCase):
         self.manager.tick()
         self.host.now += 1
         self.manager.tick()
-        self.assertEqual(self.host.devices[entry.device.port].pid, "105e")
+        self.assertEqual(self.host.devices[entry.device.port].pid, pid)
         self.assertEqual(self.host.devices[entry.device.port].driver, "xpad")
         self.assertTrue(self.manager.returned())
         self.assertEqual([op for op, _ in self.host.calls].count("restore"), 1)
         self.assertEqual([op for op, _ in self.host.calls].count("end"), 1)
+
+    def test_sunset_failed_bootstrap_retains_verified_cleanup_history(self):
+        self.setup_manager([device(pid="0924")])
+        self.manager.tick()
+        current = self.host.devices["2-3.4"]
+        payload = proof(current, failed=True)
+        self.host.attest[current.port] = (1, payload)
+        self.host.complete("bootstrap", rc=1, output=payload)
+        for _ in range(3):
+            self.manager.tick()
+        self.host.complete("end")
+        for _ in range(3):
+            self.manager.tick()
+        self.assertEqual(self.host.devices[current.port], replace(current, driver="xpad"))
+        self.assertEqual(self.host.calls[-2:], [("end", current.port), ("restore", current.port)])
+        restarted = service.Manager(self.host, lambda: self.host.now)
+        self.assertEqual(restarted.recent_failures[-1]["resolution"], "verified_0924_xpad")
+
+    def test_direct_products_cannot_inherit_each_others_return_authority(self):
+        for original, new in (("105e", "0924"), ("0924", "105e"), ("0924", "100a")):
+            with self.subTest(original=original, new=new):
+                entry = self.direct_boot(original)
+                self.manager.command("release")
+                self.host.devices[entry.device.port] = device(pid=new, generation=2)
+                before = list(self.host.calls)
+                for _ in range(3):
+                    self.manager.tick()
+                self.assertEqual(self.host.calls, before)
+                self.assertEqual(entry.phase, "blocked")
+                self.assertIn(entry.device.port, self.manager.leases)
+                self.assertFalse(self.manager.returned())
+
+    def test_sunset_never_accepted_as_100a_transition(self):
+        self.setup_manager()
+        self.start_boot()
+        replacement = device(pid="0924", generation=2, driver="gs_native")
+        self.host.devices[replacement.port] = replacement
+        self.host.complete("bootstrap", output=proof(replacement))
+        self.manager.tick()
+        self.host.now += service.HANDOFF_SECONDS + 1
+        for _ in range(3):
+            self.manager.tick()
+        self.assertEqual(self.manager.entries[replacement.port].phase, "blocked")
+        self.assertNotIn("boot-info", [op for op, _ in self.host.calls])
+        self.assertNotIn("end", [op for op, _ in self.host.calls])
+        self.assertNotIn("restore", [op for op, _ in self.host.calls])
 
     def test_direct_restart_after_verified_end_restores_once_without_second_end(self):
         entry = self.direct_boot()
@@ -744,9 +796,14 @@ class Policy(unittest.TestCase):
         self.assertEqual([op for op, _ in self.host.calls].count("claim"), 1)
 
     def test_direct_pm_resume_uses_shared_runtime_and_keeps_identity(self):
-        entry = self.direct_boot()
+        for pid in ("105e", "0924"):
+            with self.subTest(pid=pid):
+                self.check_direct_pm_resume(pid)
+
+    def check_direct_pm_resume(self, pid):
+        entry = self.direct_boot(pid)
         self.manager.tick()
-        self.host.complete("info", output="pid=105e state=3 error=0 OUT=1 session=0 pad=0 imu=9")
+        self.host.complete("info", output=f"pid={pid} state=3 error=0 OUT=1 session=0 pad=0 imu=9")
         self.manager.tick()
         self.manager.tick()
         self.assertEqual(self.host.calls[-1][0], "resume")
@@ -758,7 +815,7 @@ class Policy(unittest.TestCase):
         self.host.complete("resume")
         self.manager.tick()
         self.assertEqual(entry.phase, "active")
-        self.assertEqual(entry.device.pid, "105e")
+        self.assertEqual(entry.device.pid, pid)
         self.assertEqual([op for op, _ in self.host.calls].count("bootstrap"), 1)
 
     def test_fragmented_upgrade_release_prevents_resume_from_clean_pm_pause(self):
@@ -2496,8 +2553,8 @@ class Adapter(unittest.TestCase):
         claim = self.sysfs / "bus/usb/drivers/gs_native/claim_100a"
         claim.parent.mkdir(parents=True)
         claim.write_text("")
-        (claim.parent / "claim_105e").write_text("")
-        for name in ('acquire_100a', 'acquire_105e', 'acquire_109c', 'acquire_106b', 'return_xpad_100a', 'return_xpad_105e'):
+        for name in ('claim_105e', 'claim_0924', 'acquire_100a', 'acquire_105e', 'acquire_109c',
+                     'acquire_106b', 'acquire_0924', 'return_xpad_100a', 'return_xpad_105e', 'return_xpad_0924'):
             (claim.parent / name).write_text('')
         fallback = self.sysfs / 'bus/usb/drivers/xpad/bind'
         fallback.parent.mkdir(parents=True)
@@ -2607,39 +2664,46 @@ class Adapter(unittest.TestCase):
             self.assertIn("base 16", scanned.errors[target.name])
             path.write_text(original)
 
-    def test_105e_scan_uses_exact_existing_gip_descriptor_contract(self):
-        # Synthetic metadata, using the observed 105e interface shape. No
+    def test_direct_scan_uses_exact_existing_gip_descriptor_contract(self):
+        # Synthetic metadata, using the observed 105e and 0924 interface shape. No
         # payload or authorization is inferred from these matching fields.
         p = self.fixture(pid="109c")
         interface = p / "6-2.3:1.0"
         (interface / "ep_82/bInterval").write_text("02")
         (interface / "ep_02/bInterval").write_text("04")
         self.assertEqual(self.host.scan()["6-2.3"].pid, "109c")
-        (p / "idProduct").write_text("105e")
-        with patch.object(self.host, "write_xpad_return") as bind, \
-                patch.object(self.host, "write_claim") as claim:
-            result = self.host.scan()
-            self.assertEqual(result["6-2.3"].pid, "105e")
-            self.assertEqual(result.errors, {})
-            bind.assert_not_called()
-            claim.assert_not_called()
+        for pid in ("105e", "0924"):
+            (p / "idProduct").write_text(pid)
+            with self.subTest(pid=pid), patch.object(self.host, "write_xpad_return") as bind, \
+                    patch.object(self.host, "write_acquire") as claim:
+                result = self.host.scan()
+                self.assertEqual(result["6-2.3"].pid, pid)
+                self.assertEqual(result.errors, {})
+                bind.assert_not_called()
+                claim.assert_not_called()
         self.assertEqual((interface / "driver").resolve().name, "xpad")
 
     def test_105e_claim_uses_only_its_pid_pinned_attribute_and_verified_restore(self):
-        p = self.fixture(pid="105e")
+        self.check_direct_claim("105e")
+
+    def test_0924_claim_uses_only_its_pid_pinned_attribute_and_verified_restore(self):
+        self.check_direct_claim("0924")
+
+    def check_direct_claim(self, pid):
+        p = self.fixture(pid=pid)
         original = self.host.scan()[p.name]
         calls = []
         real_return = self.host.write_xpad_return
         def write(d):
             real_return(d)
-            calls.append(('gs_native', 'return_xpad_105e'))
+            calls.append(('gs_native', f'return_xpad_{pid}'))
             link = p / d.interface / "driver"
             link.unlink()
             link.symlink_to(self.sysfs / 'bus/usb/drivers/xpad')
         real_claim = self.host.write_acquire
         def claim(d):
             real_claim(d)
-            calls.append(("gs_native", "acquire_105e"))
+            calls.append(("gs_native", f"acquire_{pid}"))
             (p / d.interface / "driver").unlink()
             (p / d.interface / "driver").symlink_to(self.sysfs / "bus/usb/drivers/gs_native")
         with patch.object(self.host, "write_xpad_return", side_effect=write), \
@@ -2649,15 +2713,33 @@ class Adapter(unittest.TestCase):
             self.assertEqual(current.token, original.token)
             self.assertEqual(current.driver, "gs_native")
             self.host.restore(current)
-        self.assertEqual(calls, [('gs_native', 'acquire_105e'), ('gs_native', 'return_xpad_105e')])
+        self.assertEqual(calls, [('gs_native', f'acquire_{pid}'), ('gs_native', f'return_xpad_{pid}')])
         expected = f"1 6-2.3:1.0 6 9 {original.sysfs_inode} {original.parent_inode}\n"
-        self.assertEqual((self.sysfs / "bus/usb/drivers/gs_native/acquire_105e").read_text(), expected)
+        self.assertEqual((self.sysfs / f"bus/usb/drivers/gs_native/acquire_{pid}").read_text(), expected)
         inode = (p / original.interface).stat().st_ino
-        self.assertEqual((self.sysfs / 'bus/usb/drivers/gs_native/return_xpad_105e').read_text(),
+        self.assertEqual((self.sysfs / f'bus/usb/drivers/gs_native/return_xpad_{pid}').read_text(),
                          f'{expected.rstrip()} {inode} 2\n')
         self.assertEqual((self.sysfs / "bus/usb/drivers/gs_native/claim_100a").read_text(), "")
-        self.assertEqual(self.host.scan()[p.name].pid, "105e")
+        self.assertEqual(self.host.scan()[p.name].pid, pid)
         self.assertEqual(self.host.scan()[p.name].driver, "xpad")
+
+    def test_sunset_malformed_metadata_and_nearby_ids_are_not_acquired(self):
+        path = self.fixture(pid="0924")
+        interface = path / "6-2.3:1.0"
+        for field, altered in (("ep_82/wMaxPacketSize", "0020"), ("ep_02/bInterval", "00"),
+                               ("bInterfaceProtocol", "01"), ("bInterfaceClass", "03")):
+            item = interface / field
+            original = item.read_text()
+            item.write_text(altered)
+            with self.subTest(field=field):
+                scan = self.host.scan()
+                self.assertIn(path.name, scan.errors)
+                self.assertNotIn(path.name, scan)
+            item.write_text(original)
+        for pid in ('0923', '0925', '1022'):
+            (path / 'idProduct').write_text(pid)
+            self.assertNotIn(path.name, self.host.scan())
+        self.assertEqual((interface / "driver").resolve().name, "xpad")
 
     def test_105e_missing_claim_contract_and_foreign_owner_leave_xpad_untouched(self):
         p = self.fixture(pid="105e")
@@ -2911,9 +2993,12 @@ class Adapter(unittest.TestCase):
 
     def test_old_module_is_detected_before_lease_recovery(self):
         self.host.check_return_support()
-        (self.sysfs / 'bus/usb/drivers/gs_native/return_xpad_100a').unlink()
-        with self.assertRaisesRegex(service.Unsafe, 'matching manager'):
-            self.host.check_return_support()
+        for pid in ('100a', '105e', '0924'):
+            path = self.sysfs / f'bus/usb/drivers/gs_native/return_xpad_{pid}'
+            path.unlink()
+            with self.subTest(pid=pid), self.assertRaisesRegex(service.Unsafe, 'matching manager'):
+                self.host.check_return_support()
+            path.write_text('')
 
     def test_unbound_return_records_the_free_owner_and_interface_inode(self):
         p = self.fixture()

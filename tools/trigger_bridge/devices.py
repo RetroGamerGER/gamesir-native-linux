@@ -16,7 +16,7 @@ from .protocol import EVENT_PATH, VERSION
 
 IDENTITY = re.compile(r"[0-9a-f]{64}\Z")
 PORT = re.compile(r"[1-9][0-9]*-[1-9][0-9]*(?:\.[1-9][0-9]*)*\Z")
-NATIVE_PRODUCTS = (0x109c, 0x105e, 0x106b)
+NATIVE_PRODUCTS = (0x109c, 0x105e, 0x106b, 0x0924)
 
 
 class IdentityError(RuntimeError):

@@ -228,22 +228,29 @@ class Integration(unittest.TestCase):
 
 
 class ZZZIntegration(Integration):
-    """Run the entire readiness/failure suite through direct105e startup too."""
+    """Run the entire readiness/failure suite through direct startup too."""
+    pid = '105e'
+
     def setUp(self):
         super().setUp()
-        self.host.devices = {'2-3.4': device(pid='105e', driver=None)}
-        self.host.readiness_105e_enabled = True
+        self.host.devices = {'2-3.4': device(pid=self.pid, driver=None)}
+        self.host.readiness_105e_enabled = self.pid == '105e'
 
     def waiting(self):
         self.manager.tick()
         current = self.host.devices['2-3.4']
-        self.assertEqual(current.pid, '105e')
+        self.assertEqual(current.pid, self.pid)
         self.host.complete('bootstrap', output=proof(current))
         for _ in range(3):
             self.manager.tick()
         self.assertEqual(self.manager.entries[current.port].phase, 'awaiting_sensor')
         self.assertNotIn(('info', current.port), self.host.calls)
         return self.manager.entries[current.port]
+
+
+class SunsetIntegration(ZZZIntegration):
+    """Sunset uses the common motion profile even with ZZZ disabled."""
+    pid = '0924'
 
 
 class ZZZProfileSelection(unittest.TestCase):

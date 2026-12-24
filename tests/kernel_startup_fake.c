@@ -1756,7 +1756,7 @@ static unsigned xinput_query_cases(void)
 static unsigned receiver_wait_adapter_cases(void)
 {
 	unsigned cases = 0;
-	const unsigned pids[] = {0x100a, 0x109c, 0x105e, 0x106b};
+	const unsigned pids[] = {0x100a, 0x109c, 0x105e, 0x106b, 0x0924};
 	for (unsigned pid_index = 0; pid_index < ARRAY_SIZE(pids); pid_index++) {
 		unsigned pid = pids[pid_index];
 		for (unsigned action = 0; action < 7; action++) {
@@ -1907,7 +1907,7 @@ static unsigned tmr_adapter_cases(void)
 	struct gsn_tmr_request q;
 	unsigned cases = 0;
 	assert(sizeof(q) == 48 && sizeof(s) == 144);
-	const unsigned pids[] = {0x109c, 0x105e, 0x106b};
+	const unsigned pids[] = {0x109c, 0x105e, 0x106b, 0x0924};
 	for (unsigned model = 0; model < ARRAY_SIZE(pids); model++) {
 		for (unsigned scenario_tmr = 0; scenario_tmr < 10; scenario_tmr++) {
 			setup_native(pids[model], true);
@@ -2124,6 +2124,7 @@ int main(int argc, char **argv)
 	cases += 2;
 	cases += failed_boot_end_cases();
 	cases += direct_native_cases(0x105e);
+	cases += direct_native_cases(0x0924);
 	cases += direct_native_cases(0x109c);
 	cases += direct_native_cases(0x106b);
 	printf(
@@ -2131,7 +2132,7 @@ int main(int argc, char **argv)
 	    "root/hub ports, handover permission/race, signal/disconnect/deadline/transfer "
 	    "failures, parallel reservation isolation, balanced refs, finite/persistent runtime, "
 	    "atomic bounded FF, explicit END, failed suspend STOP, one-shot checked PM resume, "
-	    "one-shot captured 100a control-IN query and post-transfer gates, actual-ioctl failed-bootstrap attestation and local END, direct109c/experimental105e/106b/PM/same-instance rejection, TMR on all three PIDs and unknown PID denial, "
+	    "one-shot captured 100a control-IN query and post-transfer gates, actual-ioctl failed-bootstrap attestation and local END, direct 109c/105e/106b/0924/PM/same-instance rejection, TMR on all four PIDs and unknown PID denial, "
 	    "delayed USB removal/RX completion/resubmit ordering with strict final OUT/deadline/ownership gates, "
 	    "immutable first RX cause, narrow post-OUT9 EPIPE/EPROTO wait, logical RX retirement, READY and supervisor-signal fault races\n",
 	    cases);

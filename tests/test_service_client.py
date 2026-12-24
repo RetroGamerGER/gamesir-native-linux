@@ -97,10 +97,10 @@ class ServiceClient(unittest.TestCase):
         failed = ("open-busy", "open-disconnected", "fstat-busy", "proof-read-failure",
                   "proof-instance", "proof-port", "proof-state", "proof-abi", "proof-reserved",
                   "proof-failed", "proof-error", "proof-stage", "proof-no-imu", "proof-bad-flag",
-                  "pre-disconnect", "pre-pm", "pre-abi", "pre-zzz", "pre-100a", "pre-106b",
+                  "pre-disconnect", "pre-pm", "pre-abi", "pre-zzz", "pre-sunset", "pre-100a", "pre-106b",
                   "pre-dd2-wrong", "post-dd2-wrong", "post-106b",
                   "pre-error", "pre-off", "pre-inactive", "pre-wait-active", "end-fail",
-                  "post-disconnect", "post-abi", "post-zzz", "post-pm", "post-error",
+                  "post-disconnect", "post-abi", "post-zzz", "post-sunset", "post-pm", "post-error",
                   "post-active", "post-running", "post-gone", "close-busy")
         for mode in ("active", "waiting", "dd2", "dd2-waiting", "explicit-109c", *invalid, *failed):
             with self.subTest(mode=mode):
@@ -123,7 +123,7 @@ class ServiceClient(unittest.TestCase):
         cases += [("session", "stock", 1), ("session", "unknown-pid", 1)]
         cases += [(command, identity, status)
                   for command in ("info", "checked-info")
-                  for identity, status in (("zzz", 0), ("dd2", 0), ("unknown-pid", 1))]
+                  for identity, status in (("zzz", 0), ("dd2", 0), ("sunset", 0), ("unknown-pid", 1))]
         cases += [("checked-info", failure, status) for failure, status in (
             ("none", 0), ("pm", 1), ("failed", 1), ("open-busy", 4),
             ("open-access", 1), ("open-absent", 1), ("open-disconnected", 1),
@@ -152,6 +152,8 @@ class ServiceClient(unittest.TestCase):
                     self.assertIn("pid=105e", result.stdout)
                 if failure == "dd2":
                     self.assertIn("pid=106b", result.stdout)
+                if failure == "sunset":
+                    self.assertIn("pid=0924", result.stdout)
                 if failure == "stock":
                     self.assertIn("Motor tests are unavailable", result.stderr)
                     self.assertNotIn("START_CALL", result.stdout)
@@ -187,6 +189,7 @@ class ServiceClient(unittest.TestCase):
         cases = {"bootstrap-fail": 1, "bootstrap-ok": 0, "bootstrap-false-ready": 1,
                  "bootstrap-zzz": 0, "bootstrap-zzz-fail": 1,
                  "bootstrap-dd2": 0, "bootstrap-dd2-fail": 1,
+                 "bootstrap-sunset": 0, "bootstrap-sunset-fail": 1,
                  "bootstrap-unknown-pid": 1,
                  "boot-info-fail": 1, "end-failed-owned": 0, "end-owned": 0,
                  "end-mismatch": 1, "end-state": 1, "end-abi": 1,
@@ -205,8 +208,9 @@ class ServiceClient(unittest.TestCase):
                     self.assertIn("port_token=91 instance_token=9223372036854775811", result.stdout)
                 if mode.startswith("bootstrap-") and status:
                     self.assertNotIn("Native startup completed.", result.stdout)
-                if mode in ("bootstrap-zzz", "bootstrap-dd2"):
-                    self.assertIn("pid=105e" if mode == "bootstrap-zzz" else "pid=106b", result.stdout)
+                direct = {"bootstrap-zzz": "105e", "bootstrap-dd2": "106b", "bootstrap-sunset": "0924"}
+                if mode in direct:
+                    self.assertIn("pid=" + direct[mode], result.stdout)
                     self.assertIn("Native startup completed.", result.stdout)
                     self.assertNotIn("New 109c", result.stdout)
                 if mode == "bootstrap-unknown-pid":
@@ -277,6 +281,7 @@ static int fake_ioctl(int fd, unsigned long request, ...)
         struct gsn_info *info = va_arg(ap, struct gsn_info *);
         memset(info, 0, sizeof(*info)); info->abi_version = 1; info->pid = 0x109c;
         if (!strcmp(failure, "zzz")) info->pid = 0x105e;
+        if (!strcmp(failure, "sunset")) info->pid = 0x0924;
         if (!strcmp(failure, "stock")) info->pid = 0x100a;
         if (strstr(failure, "dd2")) info->pid = 0x106b;
         if (!strcmp(failure, "unknown-pid")) info->pid = 0x105f;
@@ -290,6 +295,7 @@ static int fake_ioctl(int fd, unsigned long request, ...)
         if (shutdown_op && calls == 2) {
             if (!strcmp(failure, "pre-abi")) info->abi_version++;
             if (!strcmp(failure, "pre-zzz")) info->pid = 0x105e;
+            if (!strcmp(failure, "pre-sunset")) info->pid = 0x0924;
             if (!strcmp(failure, "pre-100a")) info->pid = 0x100a;
             if (!strcmp(failure, "pre-106b")) info->pid = 0x106b;
             if (!strcmp(failure, "pre-dd2-wrong")) info->pid = 0x109c;
@@ -302,6 +308,7 @@ static int fake_ioctl(int fd, unsigned long request, ...)
             info->state = 3; info->output_enabled = info->session_active = 0;
             if (!strcmp(failure, "post-abi")) info->abi_version++;
             if (!strcmp(failure, "post-zzz")) info->pid = 0x105e;
+            if (!strcmp(failure, "post-sunset")) info->pid = 0x0924;
             if (!strcmp(failure, "post-106b")) info->pid = 0x106b;
             if (!strcmp(failure, "post-dd2-wrong")) info->pid = 0x109c;
             if (!strcmp(failure, "post-pm")) info->output_enabled = 1;
@@ -436,11 +443,12 @@ static int fake_ioctl(int fd, unsigned long request, ...)
         memset(i, 0, sizeof(*i)); i->abi_version = 1; i->pid = 0x100a; i->state = 1;
         if (strstr(mode, "zzz")) i->pid = 0x105e;
         if (strstr(mode, "dd2")) i->pid = 0x106b;
+        if (strstr(mode, "sunset")) i->pid = 0x0924;
         if (!strcmp(mode, "bootstrap-unknown-pid")) i->pid = 0x105f;
     } else if (request == GSN_BOOTSTRAP) {
         struct gsn_boot_request *b = va_arg(ap, struct gsn_boot_request *);
         assert(calls == 2 && b->abi_version == 1);
-        assert(b->flags == (strstr(mode, "zzz") || strstr(mode, "dd2") ? 0 : GSN_BOOT_ALLOW_XPAD_HANDOVER));
+        assert(b->flags == (strstr(mode, "zzz") || strstr(mode, "dd2") || strstr(mode, "sunset") ? 0 : GSN_BOOT_ALLOW_XPAD_HANDOVER));
         if (strstr(mode, "fail") && strcmp(mode, "bootstrap-false-ready")) {
             va_end(ap); errno = EIO; return -1;
         }
@@ -499,7 +507,7 @@ int main(int argc, char **argv)
     else if (!strcmp(mode, "end-overflow")) args[6] = "18446744073709551616";
     else if (!strcmp(mode, "end-whitespace")) args[4] = " 91";
     else if (strstr(mode, "-incomplete")) count = 5;
-    if (strstr(mode, "zzz") || strstr(mode, "dd2")) count = 3;
+    if (strstr(mode, "zzz") || strstr(mode, "dd2") || strstr(mode, "sunset")) count = 3;
     result = client_main(count, args);
     assert(opens == !invalid && closes == !invalid);
     assert(!invalid || calls == 0);

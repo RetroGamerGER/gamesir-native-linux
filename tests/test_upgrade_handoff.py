@@ -79,7 +79,7 @@ class Handoff(unittest.TestCase):
                        else [SECOND, SECOND])
         desktop.RuntimeTests.start(self.system)
         self.system.fields['MainPID'] = str(70 + self.generation)
-        for name in ('return_xpad_100a', 'return_xpad_105e', 'release_upgrade_109c', 'release_upgrade_106b'):
+        for name in ('return_xpad_100a', 'return_xpad_105e', 'return_xpad_0924', 'release_upgrade_109c', 'release_upgrade_106b'):
             self.system.write(rt.DRIVER / name, '')
         self.host = service.Host('/never/executed', rt.STATE.parent, self.sysfs, self.system.root / 'proc')
         self.host.load = lambda: rt._saved() or {}

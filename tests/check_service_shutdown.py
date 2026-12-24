@@ -122,7 +122,7 @@ int main(int argc, char **argv)
     unsigned before = tx_count;
     unsigned expected = wrong_pid ? (native == 0x106b ? 0x109c : 0x106b) : native;
     int ret = shutdown_end(123, g->identity.port, g->identity.instance + changed, expected);
-    if (pid == 0x105e || pm || changed || wrong_pid || pulse_failed) {
+    if (pid == 0x105e || pid == 0x0924 || pm || changed || wrong_pid || pulse_failed) {
         assert(ret && !ends && tx_count == before && !g->end_succeeded);
         if (pulse_failed) {
             gsn_shutdown(g->intf);
@@ -175,8 +175,8 @@ def main():
              "motors", "stop-failed", "short-stop", "pulse-failed", "already-stopped")
     cases = 0
     for pid, native in (("100a", "109c"), ("100a", "106b"), ("109c", "109c"),
-                        ("106b", "106b"), ("105e", "105e")):
-        for mode in modes if pid != "105e" else modes[:2]:
+                        ("106b", "106b"), ("105e", "105e"), ("0924", "0924")):
+        for mode in modes[:2] if pid in ("105e", "0924") else modes:
             run = subprocess.run([binary, pid, mode, native], capture_output=True, text=True, timeout=15)
             assert run.returncode == 0, (pid, native, mode, run.stderr, run.stdout)
             cases += 1

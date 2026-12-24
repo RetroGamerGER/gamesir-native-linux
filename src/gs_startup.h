@@ -75,7 +75,7 @@ int gs_boot_poll(struct gs_startup *s, gs_u64 now_us);
 /* Preserve a transport/adapter failure; completed handoff is immutable. */
 void gs_boot_abort(struct gs_startup *s, int error);
 /* 100a transitions to correlated 109c or experimental 106b. Direct native
- * starts, including 105e, initialize only the same owned instance.
+ * starts, including 105e and 0924, initialize only the same owned instance.
  */
 int gs_boot_begin(struct gs_startup *s, const struct gs_boot_device *device,
 		  int authorized, gs_u64 now_us);

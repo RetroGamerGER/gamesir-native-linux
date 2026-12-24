@@ -218,7 +218,11 @@ int main(void)
     if (!j) { fprintf(stderr, "count=%d %s\n", count, SDL_GetError()); return 2; }
     char guid[33]; SDL_GUIDToString(SDL_GetJoystickGUID(j), guid, sizeof(guid));
 #endif
-    unsigned expected_pid = getenv("GS_VARIANT") && !strcmp(getenv("GS_VARIANT"),"105e") ? 0x105e : 0x109c;
+    const char *variant = getenv("GS_VARIANT");
+    if (!variant) return 2;
+    unsigned expected_pid = !strcmp(variant, "105e") ? 0x105e : !strcmp(variant, "106b") ? 0x106b :
+                            !strcmp(variant, "0924") ? 0x0924 : !strcmp(variant, "109c") ? 0x109c : 0;
+    if (!expected_pid) return 2;
 #ifdef TEST_SDL2
     if (SDL_JoystickGetVendor(j)!=0x3537 || SDL_JoystickGetProduct(j)!=expected_pid) return 2;
 #else

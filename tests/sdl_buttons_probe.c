@@ -123,11 +123,12 @@ int main(void)
     if (!pad) { fprintf(stderr,"Open failed: %s\n",SDL_GetError()); return 2; }
     printf("guid=%s raw_buttons=%d scenario=%s\n",guid,JCOUNT(j),scenario);
     int dd2 = getenv("GS_VARIANT") && !strcmp(getenv("GS_VARIANT"), "106b");
+    int sunset = getenv("GS_VARIANT") && !strcmp(getenv("GS_VARIANT"), "0924");
     int zzz = getenv("GS_VARIANT") && !strcmp(getenv("GS_VARIANT"), "105e");
     printf("synthetic_identity=%04x:%04x version=%04x hardware_guid_observed=0\n",
            JVENDOR(j), JPRODUCT(j), JVERSION(j));
-    ok &= JVENDOR(j) == 0x3537 && JPRODUCT(j) == (zzz ? 0x105e : dd2 ? 0x106b : 0x109c) &&
-          JVERSION(j) == (zzz ? 0x0607 : dd2 ? 0x0153 : 1);
+    ok &= JVENDOR(j) == 0x3537 && JPRODUCT(j) == (zzz ? 0x105e : dd2 ? 0x106b : sunset ? 0x0924 : 0x109c) &&
+          JVERSION(j) == (zzz ? 0x0607 : (dd2 || sunset) ? 0x0153 : 1);
     ok &= JCOUNT(j) == count_expected;
     if (xpad) {
         /* Same USB identity/version, different evdev name CRC and capabilities.

@@ -22,6 +22,7 @@ spec.loader.exec_module(package)
 GUID = '03004535373500009c10000053010000'
 ZZZ_GUID = '03004535373500005e10000007060000'
 DD2_GUID = '03004535373500006b10000053010000'
+SUNSET_GUID = '03004535373500002409000053010000'
 INSTALLED_HELPER = '/usr/share/gamesir-native-steam/session.sh'
 
 
@@ -84,7 +85,7 @@ class SteamPackageTests(unittest.TestCase):
     def test_arch_recipe_has_no_activation_or_kernel_dependency(self):
         recipe = (ROOT / 'packaging/steam/PKGBUILD.in').read_text()
         self.assertIn("pkgname=gamesir-native-steam", recipe)
-        self.assertIn("pkgrel=1", recipe)
+        self.assertIn("pkgrel=2", recipe)
         self.assertIn("arch=('any')", recipe)
         self.assertIn("depends=('bash')", recipe)
         self.assertIn("makedepends=('python')", recipe)
@@ -210,11 +211,11 @@ class SteamPackageTests(unittest.TestCase):
         self.assertEqual(data['argv'], args)
         self.assertEqual(data['env']['SENTINEL'], 'preserved')
         mapping = data['env']['SDL_GAMECONTROLLERCONFIG']
-        self.assertEqual(len(mapping.splitlines()), 3)
-        for guid, line in zip((GUID, ZZZ_GUID, DD2_GUID), mapping.splitlines()):
+        self.assertEqual(len(mapping.splitlines()), 4)
+        for guid, line in zip((GUID, ZZZ_GUID, DD2_GUID, SUNSET_GUID), mapping.splitlines()):
             self.assertTrue(line.startswith(guid + ',GameSir G7 Pro,'))
             self.assertIn('misc1:b16,', line)
-            self.assertEqual('misc2:b15,' in line, guid == DD2_GUID)
+            self.assertEqual('misc2:b15,' in line, guid in (DD2_GUID, SUNSET_GUID))
             self.assertIn('crc:3545,', line)
             for field in ('paddle1:b12,', 'paddle2:b11,', 'paddle3:b14,', 'paddle4:b13,'):
                 self.assertIn(field, line)
@@ -238,9 +239,14 @@ class SteamPackageTests(unittest.TestCase):
         standard = '03000000373500009C10000000000000,My standard,a:b15,'
         zzz = '0300abCd373500005E10000001230000,My ZZZ,a:b7,'
         dd2 = '03000000373500006B10000001230000,My DD2,a:b9,'
-        for prior, missing in ((standard, [ZZZ_GUID, DD2_GUID]), (zzz, [GUID, DD2_GUID]),
-                               (dd2, [GUID, ZZZ_GUID]), (standard + '\n' + zzz, [DD2_GUID]),
-                               ('\n'.join((dd2, standard, zzz)), [])):
+        sunset = '03000000373500002409000001230000,My Sunset,a:b7,'
+        for prior, missing in ((standard, [ZZZ_GUID, DD2_GUID, SUNSET_GUID]),
+                               (zzz, [GUID, DD2_GUID, SUNSET_GUID]),
+                               (dd2, [GUID, ZZZ_GUID, SUNSET_GUID]),
+                               (sunset, [GUID, ZZZ_GUID, DD2_GUID]),
+                               (standard + '\n' + zzz, [DD2_GUID, SUNSET_GUID]),
+                               ('\n'.join((dd2, standard, zzz)), [SUNSET_GUID]),
+                               ('\n'.join((sunset, dd2, standard, zzz)), [])):
             with self.subTest(prior=prior):
                 hints = {'PATH': '/usr/bin:/bin', 'SDL_GAMECONTROLLERCONFIG': prior}
                 wrapper = subprocess.run(['/bin/sh', str(tmp / 'gamesir-native-steam')],
@@ -282,7 +288,8 @@ class SteamPackageTests(unittest.TestCase):
         self.assertEqual(result.stdout.count(GUID + ','), 1)
         self.assertEqual(result.stdout.count(ZZZ_GUID + ','), 1)
         self.assertEqual(result.stdout.count(DD2_GUID + ','), 1)
-        self.assertEqual(len(result.stdout.splitlines()), 3)
+        self.assertEqual(result.stdout.count(SUNSET_GUID + ','), 1)
+        self.assertEqual(len(result.stdout.splitlines()), 4)
         self.assertEqual(result.stderr, '')
 
 

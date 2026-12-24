@@ -132,7 +132,7 @@ def main():
         converted.extend(out)
     assert converted == [10000, 0, -10000, 9000, -9000, 0]
     results = []
-    for version, variant in itertools.product(([3] if library is not None else [3, 2]), ("109c", "105e")):
+    for version, variant in itertools.product(([3] if library is not None else [3, 2]), ("109c", "105e", "106b", "0924")):
         candidate = (c.c_int32 * 3)()
         assert lib.gs_gyro_convert_observed(int(variant, 16), 1, variant == "105e",
                                            (c.c_int16 * 3)(*axes[:3]), candidate) == 1
@@ -169,7 +169,7 @@ def main():
             filename = f"sdl{version}-{variant}-{scenario}.log"
             (report / filename).write_text(output)
             results.append({"api": f"SDL{version}", "variant": variant, "scenario": scenario,
-                "passed": "result=PASS" in output and "iio opens=0;" in output and '"all_six_separate": true' in output
+                "passed": f"fixture_identity=3537:{variant}" in output and "result=PASS" in output and "iio opens=0;" in output and '"all_six_separate": true' in output
                     and (version != 3 or scenario != "experimental-six-axis"
                          or "guide_independent_sensor_events_and_cache=PASS" in output),
                 "guide_independence_checked": version == 3 and scenario == "experimental-six-axis",

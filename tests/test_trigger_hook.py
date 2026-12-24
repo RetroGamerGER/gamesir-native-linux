@@ -25,7 +25,7 @@ FAKE_SDL = r"""#include <stdint.h>
 static int invalidated;
 void SDL_TestInvalidate(void) { invalidated=1; }
 uint16_t SDL_JoystickGetVendor(void *j) { return invalidated || j == (void*)2 ? 0x045e : 0x3537; }
-uint16_t SDL_JoystickGetProduct(void *j) { return j == (void*)3 ? 0x105e : j == (void*)7 ? 0x106b : j == (void*)8 ? 0x100a : 0x109c; }
+uint16_t SDL_JoystickGetProduct(void *j) { return j == (void*)3 ? 0x105e : j == (void*)7 ? 0x106b : j == (void*)8 ? 0x100a : j == (void*)9 ? 0x0924 : 0x109c; }
 int32_t SDL_JoystickInstanceID(void *j) { return invalidated || j == (void*)6 ? -1 : 7; }
 #ifndef NO_PATH
 const char *SDL_JoystickPath(void *j) {
@@ -121,7 +121,7 @@ FAKE_USB = r"""
 #include <libusb-1.0/libusb.h>
 int libusb_get_device_descriptor(libusb_device *d,struct libusb_device_descriptor *v) {
     v->idVendor=d==(void*)2 ? 0x045e : 0x3537;
-    v->idProduct=d==(void*)3 ? 0x105e : d==(void*)6 ? 0x106b : d==(void*)7 ? 0x100a : 0x109c;return 0;
+    v->idProduct=d==(void*)3 ? 0x105e : d==(void*)6 ? 0x106b : d==(void*)7 ? 0x100a : d==(void*)8 ? 0x0924 : 0x109c;return 0;
 }
 uint8_t libusb_get_bus_number(libusb_device *d) { return d==(void*)4 ? 9 : 8; }
 uint8_t libusb_get_device_address(libusb_device *d) { return d==(void*)5 ? 25 : 24; }
@@ -135,7 +135,7 @@ int main(void) {
     void *s=dlopen("libusb-1.0.so.0",RTLD_NOW);
     int (*f)(libusb_device*,libusb_device_handle**)=dlsym(s,"libusb_open");
     if(!f) return 90;
-    for(unsigned long i=1;i<=7;i++) {
+    for(unsigned long i=1;i<=8;i++) {
         libusb_device_handle *h=(void*)999;
         int result=libusb_open((void*)i,&h);
         printf("%d:%d ",result,h==0);
@@ -250,15 +250,15 @@ class Hook(unittest.TestCase):
                 self.assertEqual((result, packets), ("-77", []))
 
     def test_exact_product_is_mandatory_even_at_the_same_input_path(self):
-        for product, selected in (("109c", 1), ("105e", 3), ("106b", 7)):
-            for joystick in (1, 3, 7, 8):
+        for product, selected in (("109c", 1), ("105e", 3), ("106b", 7), ("0924", 9)):
+            for joystick in (1, 3, 7, 8, 9):
                 with self.subTest(product=product, joystick=joystick):
                     env = self.environment(GSN_TRIGGER_USB_PRODUCT=product)
                     result, packets, _, _ = self.run_probe("one", extra=(str(joystick),), env=env)
                     self.assertEqual((result, len(packets)), ("0", 1) if joystick==selected else ("-77", 0))
 
     def test_missing_unknown_or_noncanonical_product_never_activates(self):
-        for product in (None, "", "100a", "106a", "106B", "0x109c", "109c ", "105e,106b"):
+        for product in (None, "", "100a", "106a", "106B", "924", "0925", "0x109c", "109c ", "105e,106b"):
             with self.subTest(product=product):
                 env = self.environment()
                 if product is None:
@@ -267,7 +267,7 @@ class Hook(unittest.TestCase):
                     env["GSN_TRIGGER_USB_PRODUCT"] = product
                 result, packets, _, _ = self.run_probe(env=env)
                 self.assertEqual((result, packets), ("-77 -77 -77", []))
-                self.assertEqual(self.usb_results(env), ["42:0 42"] * 7)
+                self.assertEqual(self.usb_results(env), ["42:0 42"] * 8)
 
     def test_sdl3_and_sdl2_without_path_are_not_intercepted(self):
         for library in ("libSDL3-fake.so", "libSDL2-no-path.so"):
@@ -322,14 +322,14 @@ class Hook(unittest.TestCase):
         return [" ".join(values[i:i+2]) for i in range(0, len(values), 2)]
 
     def test_usb_filter_requires_exact_authorized_bus_address_and_native_vid_pid(self):
-        for product, selected in (("109c", 1), ("105e", 3), ("106b", 6)):
+        for product, selected in (("109c", 1), ("105e", 3), ("106b", 6), ("0924", 8)):
             with self.subTest(product=product):
                 env = self.environment(GSN_TRIGGER_USB_PRODUCT=product)
-                expected = ["42:0 42"] * 7
+                expected = ["42:0 42"] * 8
                 expected[selected-1] = "-3:1 -3"
                 self.assertEqual(self.usb_results(env), expected)
                 env.pop("GSN_TRIGGER_SESSION")
-                self.assertEqual(self.usb_results(env), ["42:0 42"] * 7)
+                self.assertEqual(self.usb_results(env), ["42:0 42"] * 8)
 
 
 if __name__ == "__main__":

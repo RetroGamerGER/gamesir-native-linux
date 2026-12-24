@@ -50,7 +50,7 @@ cases = ["immediate", "control", "deferred", "deferred-control",
          "input-allocation-failure", "ff-create-failure", "input-register-failure"]
 fixed = build("fixed", source)
 env = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:halt_on_error=1", UBSAN_OPTIONS="halt_on_error=1")
-pids = ("109c", "105e", "106b")
+pids = ("109c", "105e", "106b", "0924")
 for pid in pids:
     for case in cases:
         args = [str(fixed), case, pid]

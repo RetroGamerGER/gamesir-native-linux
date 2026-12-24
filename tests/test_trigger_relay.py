@@ -157,7 +157,7 @@ class IdentityTests(FixtureCase):
     def test_exact_native_product_required_across_broker_metadata_and_manifest(self):
         usb = Path(self.target.sysfs_usb) / "idProduct"
         pad = Path(self.target.sysfs_input) / "id/product"
-        for product in ("109c", "105e", "106b"):
+        for product in ("109c", "105e", "106b", "0924"):
             with self.subTest(product=product):
                 usb.write_text(product)
                 pad.write_text(product)
@@ -173,7 +173,7 @@ class IdentityTests(FixtureCase):
                     self.metadata.verify(target, self.entries)
 
     def test_xpad_other_products_and_wrong_bus_are_never_candidates(self):
-        for product in ("100a", "106a", "109d", "0106b", "0x105e"):
+        for product in ("100a", "106a", "0925", "924", "109d", "0106b", "0x105e"):
             with self.subTest(product=product):
                 (Path(self.target.sysfs_usb) / "idProduct").write_text(product)
                 (Path(self.target.sysfs_input) / "id/product").write_text(product)

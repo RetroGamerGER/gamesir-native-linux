@@ -109,6 +109,7 @@ static void initialize(void)
     if (!strcmp(product, "109c")) usb_product = 0x109c;
     else if (!strcmp(product, "105e")) usb_product = 0x105e;
     else if (!strcmp(product, "106b")) usb_product = 0x106b;
+    else if (!strcmp(product, "0924")) usb_product = 0x0924;
     else return;
     unsigned int nonzero = 0;
     for (size_t i = 0; i < sizeof(session); i++) {

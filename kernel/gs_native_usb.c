@@ -48,7 +48,7 @@ module_param(test_interface, charp, 0400);
 MODULE_PARM_DESC(test_interface, "Exact sysfs interface (e.g. 8-6:1.0); required, single binding only");
 static ushort test_pid;
 module_param(test_pid, ushort, 0400);
-MODULE_PARM_DESC(test_pid, "Exact expected PID: 0x100a, 0x109c, experimental 0x106b or 0x105e; required");
+MODULE_PARM_DESC(test_pid, "Exact expected PID: 0x100a, 0x109c, 0x106b, 0x105e or 0x0924; required");
 static bool enable_output;
 static bool experimental_tmr;
 module_param(experimental_tmr, bool, 0400);
@@ -63,7 +63,7 @@ static bool defer_input;
 module_param(defer_input, bool, 0400);
 MODULE_PARM_DESC(defer_input, "Opt-in two-phase persistent motion-profile input; requires updated manager, default false");
 module_param(experimental_gyro, bool, 0400);
-MODULE_PARM_DESC(experimental_gyro, "Opt-in 109c/106b evdev gyro: experimental axes and 0.07 dps/raw; no accelerometer calibration");
+MODULE_PARM_DESC(experimental_gyro, "Opt-in 109c/106b/0924 evdev gyro: experimental axes and 0.07 dps/raw; no accelerometer calibration");
 static uint accel_counts_per_g_num = 8192;
 module_param(accel_counts_per_g_num, uint, 0400);
 MODULE_PARM_DESC(accel_counts_per_g_num, "EXPERIMENTAL replaceable acceleration counts/g numerator");
@@ -1305,6 +1305,12 @@ static ssize_t claim_105e_store(struct device_driver *driver, const char *buf, s
 }
 static DRIVER_ATTR_WO(claim_105e);
 
+static ssize_t claim_0924_store(struct device_driver *driver, const char *buf, size_t count)
+{
+	return gsn_claim_store(buf, count, 0x0924, false);
+}
+static DRIVER_ATTR_WO(claim_0924);
+
 /* Separate attributes keep the historical unbound-only claim contract intact. */
 static ssize_t acquire_100a_store(struct device_driver *driver, const char *buf, size_t count)
 {
@@ -1317,6 +1323,12 @@ static ssize_t acquire_105e_store(struct device_driver *driver, const char *buf,
 	return gsn_claim_store(buf, count, 0x105e, true);
 }
 static DRIVER_ATTR_WO(acquire_105e);
+
+static ssize_t acquire_0924_store(struct device_driver *driver, const char *buf, size_t count)
+{
+	return gsn_claim_store(buf, count, 0x0924, true);
+}
+static DRIVER_ATTR_WO(acquire_0924);
 
 static ssize_t acquire_109c_store(struct device_driver *driver, const char *buf, size_t count)
 {
@@ -1444,6 +1456,12 @@ static ssize_t return_xpad_105e_store(struct device_driver *driver, const char *
 }
 static DRIVER_ATTR_WO(return_xpad_105e);
 
+static ssize_t return_xpad_0924_store(struct device_driver *driver, const char *buf, size_t count)
+{
+	return gsn_return_store(buf, count, 0x0924);
+}
+static DRIVER_ATTR_WO(return_xpad_0924);
+
 /* USB parent and interface locked. Only an explicit successful END plus
  * close authorizes this transition. In particular a PM pause is insufficient.
  * Serialize with open, then reject future opens until misc_deregister().
@@ -1554,12 +1572,15 @@ static DRIVER_ATTR_WO(release_upgrade_106b);
 static struct attribute *gsn_driver_attrs[] = {
 	&driver_attr_claim_100a.attr,
 	&driver_attr_claim_105e.attr,
+	&driver_attr_claim_0924.attr,
 	&driver_attr_acquire_100a.attr,
 	&driver_attr_acquire_105e.attr,
+	&driver_attr_acquire_0924.attr,
 	&driver_attr_acquire_109c.attr,
 	&driver_attr_acquire_106b.attr,
 	&driver_attr_return_xpad_100a.attr,
 	&driver_attr_return_xpad_105e.attr,
+	&driver_attr_return_xpad_0924.attr,
 	&driver_attr_release_upgrade_109c.attr,
 	&driver_attr_release_upgrade_106b.attr,
 	NULL
@@ -1628,7 +1649,8 @@ static int gsn_probe_authorize(struct usb_interface *intf, unsigned int pid,
 			       bool *direct_native)
 {
 	*direct_native = false;
-	if (persistent_mode && (pid == 0x100a || pid == 0x105e) && !gsn_claim_consume(intf))
+	if (persistent_mode && (pid == 0x100a || gs_pid_same_instance(pid)) &&
+	    !gsn_claim_consume(intf))
 		return -ENODEV;
 	if (bootstrap_mode && gs_pid_transition_target(pid)) {
 		*direct_native = persistent_mode && gsn_claim_consume(intf);
@@ -2079,7 +2101,7 @@ static int gsn_bootstrap(struct gsn_device *g, const struct gsn_boot_request *re
 		return -EINVAL;
 	mutex_lock(&g->io_lock);
 	if (g->tmr.handle || g->stopping ||
-	    (g->identity.pid != 0x100a && g->identity.pid != 0x105e &&
+	    (g->identity.pid != 0x100a && !gs_pid_same_instance(g->identity.pid) &&
 	     !(gs_pid_transition_target(g->identity.pid) && g->direct_native)) ||
 	    !g->rt.owner || g->boot) {
 		ret = -EBUSY;
@@ -3126,6 +3148,7 @@ static const struct usb_device_id gsn_ids[] = {
 	{ USB_DEVICE_INTERFACE_NUMBER(0x3537, 0x109c, 0) },
 	{ USB_DEVICE_INTERFACE_NUMBER(0x3537, 0x106b, 0) },
 	{ USB_DEVICE_INTERFACE_NUMBER(0x3537, 0x105e, 0) },
+	{ USB_DEVICE_INTERFACE_NUMBER(0x3537, 0x0924, 0) },
 	{ }
 };
 

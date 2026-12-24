@@ -124,7 +124,7 @@ class ManagerTmr(unittest.TestCase):
         self.assertFalse(self.host.calls)
 
     def test_family_calibration_requires_matching_instance_and_explicit_start(self):
-        for pid in ('109c', '105e', '106b'):
+        for pid in ('109c', '105e', '106b', '0924'):
             with self.subTest(pid=pid):
                 self.family(pid)
                 found = self.manager.command({'version': 1, 'tmr': 'list'})['targets']
@@ -141,7 +141,7 @@ class ManagerTmr(unittest.TestCase):
                 self.assertFalse(self.manager.tmr.busy(self.d.port))
 
     def test_family_rejects_stock_unknown_or_changed_edition(self):
-        for pid in ('100a', '0575', '106c'):
+        for pid in ('100a', '0575', '106c', '1022', '0925'):
             self.family(pid)
             self.assertFalse(self.manager.command({'version': 1, 'tmr': 'list'})['targets'])
             with self.assertRaises(service.Unsafe):
@@ -493,7 +493,7 @@ int main(void) {
         self.assertEqual((REQUEST.size, STATUS.size), (48, 144))
         self.assertEqual((GET, COMMAND), (0x8090477b, 0x4030477c))
         self.assertEqual(decode_status(self.packed())['report_number'], 5)
-        for pid in (0x109c, 0x105e, 0x106b):
+        for pid in (0x109c, 0x105e, 0x106b, 0x0924):
             self.assertEqual(decode_status(self.packed(pid=pid))['pid'], pid)
         for fields in ({'abi': 2}, {'reserved': 1}, {'flags': 8}, {'phase': 6},
                        {'pid': 0x100a}, {'instance_token': 0}):

@@ -201,7 +201,7 @@ class BackendContract(unittest.TestCase):
             closed.assert_called_once_with(123)
 
     def test_all_native_family_members_route_four_channels_and_exclude_calibration(self):
-        for pid in ('109c', '105e', '106b', '100a', '0575', '106c'):
+        for pid in ('109c', '105e', '106b', '0924', '100a', '0575', '106c', '1022', '0925'):
             with self.subTest(pid=pid):
                 d = service.Device('4-3', 'generation', 'parent', pid, 4, 9, 'gs_native')
                 host = service.Host("never", "never")
@@ -214,7 +214,7 @@ class BackendContract(unittest.TestCase):
                 with (patch.object(host, "guard"), patch.object(service.os, "open", return_value=123) as opened,
                       patch.object(service.os, "fstat", return_value=SimpleNamespace(st_mode=stat.S_IFCHR)),
                       patch.object(service.os, "close"), patch.object(service.fcntl, "ioctl") as ioctl):
-                    if pid in ('100a', '0575', '106c'):
+                    if pid in ('100a', '0575', '106c', '1022', '0925'):
                         self.assertFalse(backend.devices())
                         with self.assertRaises(service.Unsafe):
                             host.haptics(d, commands)

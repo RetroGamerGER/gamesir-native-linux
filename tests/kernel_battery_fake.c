@@ -120,11 +120,11 @@ static void start_session(void)
 	assert(!gs_runtime_start_persistent(&g.rt, clock_ms));
 }
 
-static void bind(void)
+static void bind(unsigned int pid)
 {
 	release();
 	g = (struct gsn_device){ .intf = &intf };
-	assert(!gs_runtime_init(&g.rt, 0x105e, 1));
+	assert(!gs_runtime_init(&g.rt, pid, 1));
 	clock_ms = 10000;
 	assert(!gsn_battery_register(&g) && g.battery == &supply && supply.parent == &intf.dev);
 	assert(supply.drv_data == &g && !strcmp(supply.desc->name, "gsnative-battery-1-7:1.0"));
@@ -141,7 +141,7 @@ static void bind(void)
 
 static void setup(void)
 {
-	bind();
+	bind(0x105e);
 	start_session();
 }
 
@@ -257,7 +257,7 @@ int main(void)
 	/* Hardware regression: receiver-wait reports precede the active session.
 	 * An offline uevent there left UPower without any later online event.
 	 */
-	bind();
+	bind(0x105e);
 	report(100, 0);
 	clock_ms += 16;
 	report(100, 0);
@@ -329,6 +329,21 @@ int main(void)
 	assert(!gsn_stop(&g, true));
 	expect(0, POWER_SUPPLY_STATUS_UNKNOWN, 70);
 	assert(supply.changes == 2 && !g.battery_announced && !g.battery_seen);
+
+	/* Sunset BLVD uses the same battery parser. An invalid or stale level
+	 * must not report a live charge even if gamepad data is still arriving. */
+	bind(0x0924);
+	start_session();
+	report(255, 0);
+	expect(0, POWER_SUPPLY_STATUS_UNKNOWN, 0);
+	report(61, 0);
+	expect(1, POWER_SUPPLY_STATUS_DISCHARGING, 61);
+	clock_ms += 3000;
+	gs_runtime_note_input(&g.rt, GS_PAD_GIP, clock_ms);
+	assert(!gsn_check_idle(&g) && !g.rt.data_stale);
+	expect(0, POWER_SUPPLY_STATUS_UNKNOWN, 61);
+	report(62, 1);
+	expect(1, POWER_SUPPLY_STATUS_CHARGING, 62);
 
 	/* A physical disconnect unregisters the supply instead. */
 	setup();

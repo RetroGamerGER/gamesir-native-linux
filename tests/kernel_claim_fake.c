@@ -348,6 +348,8 @@ static ssize_t run(const char *request)
 		store = requested_pid == 0x109c ? acquire_109c_store : acquire_106b_store;
 	} else if (requested_pid == 0x105e) {
 		store = acquire ? acquire_105e_store : claim_105e_store;
+	} else if (requested_pid == 0x0924) {
+		store = acquire ? acquire_0924_store : claim_0924_store;
 	} else {
 		assert(requested_pid == 0x100a);
 		store = acquire ? acquire_100a_store : claim_100a_store;
@@ -366,8 +368,12 @@ static ssize_t run_return(unsigned int pid, const char *request)
 	return_mode = true;
 	if (pid == 0x100a)
 		ret = return_xpad_100a_store(&gsn_driver.driver, request, strlen(request));
-	else
+	else if (pid == 0x105e)
 		ret = return_xpad_105e_store(&gsn_driver.driver, request, strlen(request));
+	else {
+		assert(pid == 0x0924);
+		ret = return_xpad_0924_store(&gsn_driver.driver, request, strlen(request));
+	}
 	assert(!target_usb.locked && !claim_lock.held && !claim_gate_lock.held);
 	assert(!pending_claim && target_intf.refs == 1 && !xpad_module.refs);
 	return ret;
@@ -512,8 +518,9 @@ static unsigned int return_cases(void)
 	const char owned_request[] = "1 4-3.1:1.0 4 42 10001 20002 30003 2\n";
 	unsigned int checks = 0;
 
-	for (unsigned int p = 0; p < 2; p++) {
-		unsigned int pid = p ? 0x105e : 0x100a;
+	const unsigned int pids[] = {0x100a, 0x105e, 0x0924};
+	for (unsigned int p = 0; p < ARRAY_SIZE(pids); p++) {
+		unsigned int pid = pids[p];
 
 		for (unsigned int owned = 0; owned <= 1; owned++) {
 			const char *request = owned ? owned_request : free_request;
@@ -526,6 +533,17 @@ static unsigned int return_cases(void)
 			assert(releases == owned);
 			checks++;
 		}
+	}
+
+	/* A re-enumerated ZZZ or a changed interface cannot satisfy a Sunset return. */
+	for (int n = 0; n < 3; n++) {
+		reset();
+		native_descriptor(n == 0 ? 0x105e : 0x0924);
+		target_intf.dev.driver = &gsn_driver.driver;
+		if (n == 1) interface_node.id++;
+		if (n == 2) return_event = RETURN_IF_CHANGED;
+		assert(run_return(0x0924, owned_request) < 0 && !releases && !return_attaches);
+		checks++;
 	}
 
 	for (unsigned int n = 0; n < 12; n++) {
@@ -630,14 +648,13 @@ int main(void)
 	assert(claim_100a_store(&gsn_driver.driver, valid, sizeof(valid)) == -EINVAL);
 	assert(!enumerations); cases++;
 	/* Same shared gate, PID pinned by its attribute; no cross-edition takeover. */
+	const unsigned int direct_pids[] = {0x105e, 0x0924};
+	for (unsigned int model = 0; model < ARRAY_SIZE(direct_pids); model++)
 	for (unsigned int wrong = 0; wrong < 12; wrong++) {
 		reset();
-		target_usb.descriptor.idProduct = 0x105e;
-		alt.desc.bInterfaceSubClass = 0x47;
-		alt.desc.bInterfaceProtocol = 0xd0;
-		alt.endpoint[0].desc.wMaxPacketSize = alt.endpoint[1].desc.wMaxPacketSize = 64;
+		native_descriptor(direct_pids[model]);
 		alt.endpoint[0].desc.bInterval = 2; alt.endpoint[1].desc.bInterval = 4;
-		requested_pid = 0x105e;
+		requested_pid = direct_pids[model];
 		if (wrong == 1) requested_pid = 0x100a;
 		if (wrong == 2) target_usb.descriptor.idProduct = 0x109c;
 		if (wrong >= 3) mutation = wrong - 2;
@@ -647,7 +664,7 @@ int main(void)
 	}
 	/* New acquisition requires no xpad at all, and only releases exact IF0
 	 * when xpad happens to have won initial USB probing. No other owner. */
-	const unsigned pids[] = {0x100a, 0x105e, 0x109c, 0x106b};
+	const unsigned pids[] = {0x100a, 0x105e, 0x0924, 0x109c, 0x106b};
 	for (unsigned pid = 0; pid < ARRAY_SIZE(pids); pid++) {
 		for (unsigned owner = 0; owner < 4; owner++) {
 			reset(); acquire = true;
@@ -659,6 +676,26 @@ int main(void)
 			assert(releases == (owner == 1 ? 1u : 0u));
 			assert(attaches == (owner < 2 ? 1u : 0u)); cases++;
 		}
+	}
+	/* IF0 of the Sunset receiver was observed as ff/47/d0, 64-byte
+	 * interrupt endpoints 0x82/0x02 with intervals 2/4. No release of
+	 * xpad for a sibling PID, HID, malformed endpoint or replacement. */
+	for (int n = 0; n < 8; n++) {
+		reset(); acquire = true;
+		native_descriptor(requested_pid = 0x0924);
+		alt.endpoint[0].desc.bInterval = 2; alt.endpoint[1].desc.bInterval = 4;
+		target_intf.dev.driver = &xpad;
+		if (n == 0) requested_pid = 0x105e;
+		if (n == 1) target_usb.descriptor.idProduct = 0x105e;
+		if (n == 2) target_usb.descriptor.idProduct = 0x1022;
+		if (n == 3) alt.desc.bInterfaceNumber = 1;
+		if (n == 4) alt.endpoint[0].desc.wMaxPacketSize = 32;
+		if (n == 5) alt.endpoint[1].desc.bInterval = 0;
+		if (n == 6) device_node.id++;
+		if (n == 7) parent_node.id++;
+		assert(run(valid) < 0 && !attaches && !releases);
+		assert(target_intf.dev.driver == &xpad);
+		cases++;
 	}
 	for (int n = 1; n <= 9; n++) {
 		reset(); acquire = true; target_intf.dev.driver = &xpad; mutation = n;
@@ -686,19 +723,22 @@ int main(void)
 	boot_pending = true;
 	assert(!gsn_probe_authorize(&target_intf, 0x109c, &direct) && !direct);
 	assert(!gsn_probe_authorize(&target_intf, 0x106b, &direct) && !direct);
+	assert(gsn_probe_authorize(&target_intf, 0x0924, &direct) == -ENODEV && !direct);
 	boot_pending = false;
 	assert(gsn_probe_authorize(&target_intf, 0x100a, &direct) == -ENODEV);
 	assert(gsn_probe_authorize(&target_intf, 0x105e, &direct) == -ENODEV);
-	cases += 6;
+	assert(gsn_probe_authorize(&target_intf, 0x0924, &direct) == -ENODEV && !direct);
+	cases += 8;
 	/* Repeat all replacement/attach faults on explicit native-mode acquisition. */
-	for (unsigned pid = 2; pid < ARRAY_SIZE(pids); pid++) {
+	for (unsigned pid = 1; pid < ARRAY_SIZE(pids); pid++) {
 		for (int n = 1; n <= 9; n++) {
 			reset(); acquire = true; requested_pid = pids[pid];
 			native_descriptor(requested_pid);
 			target_intf.dev.driver = &xpad; mutation = n;
 			assert(run(valid) < 0 && releases == 1 && attaches == 1); cases++;
 		}
-		cases += upgrade_cases(pids[pid]);
+		if (pids[pid] == 0x109c || pids[pid] == 0x106b)
+			cases += upgrade_cases(pids[pid]);
 	}
 	cases += return_cases();
 	printf("PASS: %u actual-kernel claim/acquire/return scenarios; upgrade detach and direct re-acquire, optional xpad, exact instance/inodes, auto/manual gate, "

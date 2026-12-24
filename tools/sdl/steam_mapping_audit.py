@@ -17,7 +17,7 @@ from gamesir_mapping import mapping, native_guid_pid
 MAX_LOG_BYTES = 4 * 1024 * 1024
 MAX_MAPPING_CHARS = 4096
 TARGET_LINE = re.compile(
-    r"^(?:\[[0-9 :.-]+\]\s*)?SDL Mapping for 3537/(109c|105e|106b):\s*(.*)$",
+    r"^(?:\[[0-9 :.-]+\]\s*)?SDL Mapping for 3537/(109c|105e|106b|0924):\s*(.*)$",
     re.IGNORECASE,
 )
 PADDLE_FIELDS = frozenset(("paddle1", "paddle2", "paddle3", "paddle4"))
@@ -35,7 +35,7 @@ def _candidate(guid):
     try:
         return mapping(guid, "alpha17")
     except ValueError:
-        raise AuditError("Expected a native USB 3537:109c/105e/106b evdev GUID") from None
+        raise AuditError("Expected a native USB 3537:109c/105e/106b/0924 evdev GUID") from None
 
 
 def _fields(line):
@@ -108,7 +108,7 @@ def audit_text(text, guid=None):
         if match:
             records.append(_record(match.group(2), line_number, int(match.group(1), 16)))
     if not records:
-        raise AuditError("No native 3537:109c/105e/106b SDL mapping found")
+        raise AuditError("No native 3537:109c/105e/106b/0924 SDL mapping found")
     identities = sorted({record["guid"] for record in records})
     if selected_guid is None:
         if len(identities) != 1:
@@ -163,7 +163,7 @@ def audit_text(text, guid=None):
         ],
     }
     pid = native_guid_pid(selected_guid)
-    if pid in (0x105e, 0x106b):
+    if pid != 0x109c:
         result["physical_paddle_labels"] = "unconfirmed"
         result["limitations"].append(
             f"{pid:04x} paddle fields use the common native key order; physical L4/R4/L5/R5 labels remain unconfirmed")

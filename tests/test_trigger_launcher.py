@@ -54,7 +54,7 @@ class Launcher(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(launch.main(["plan", "--adapter", "steam-proton-sdl2"]), 0)
         plan = json.loads(out.getvalue())
-        self.assertEqual(plan["native_usb_ids"], ["3537:109c", "3537:105e", "3537:106b"])
+        self.assertEqual(plan["native_usb_ids"], ["3537:109c", "3537:105e", "3537:106b", "3537:0924"])
         self.assertFalse(plan["live_adapter_enabled"])
         self.assertFalse(plan["requires_root"])
         self.assertEqual(plan["rt_gain"], 1)

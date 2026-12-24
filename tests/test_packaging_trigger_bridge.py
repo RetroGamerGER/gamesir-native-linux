@@ -94,7 +94,7 @@ class TriggerBridgePackage(unittest.TestCase):
     def test_recipe_separates_build_checks_and_staging_without_activation(self):
         text = (ROOT / 'packaging/trigger-bridge/PKGBUILD.in').read_text()
         self.assertEqual(package.version(), '0.1.0.alpha2')
-        self.assertIn('pkgrel=1\n', text)
+        self.assertIn('pkgrel=2\n', text)
         self.assertIn("arch=('x86_64')", text)
         self.assertIn("license=('GPL-2.0-only')", text)
         self.assertIn("'gamesir-native-dkms>=0.1.0.alpha3'", text)

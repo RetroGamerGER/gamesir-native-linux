@@ -73,7 +73,7 @@ class Pipeline(unittest.TestCase):
         hook_fixture.Hook.tearDownClass()
 
     def test_actual_hook_stream_session_binding_stop_expiry_and_restart(self):
-        for product, joystick in (("109c", 1), ("105e", 3), ("106b", 7)):
+        for product, joystick in (("109c", 1), ("105e", 3), ("106b", 7), ("0924", 9)):
             with self.subTest(product=product):
                 self.run_pipeline(product, joystick)
 

@@ -1,5 +1,22 @@
 # Alpha-Laufzeit und Besitzregeln
 
+## Lokale Revision -32 · G7 Pro Sunset BLVD
+
+Für den Empfänger mit der Kennung `3537:0924` gelten die Regeln des
+Direktstarts. Wie bei `105e` bleiben Anschluss, USB-Instanz und
+Produktkennung während der Übernahme erhalten. Die Rückgabe prüft
+`0924` und `xpad` auf Schnittstelle 0. Ein Austausch gegen einen anderen
+Controller gibt dem Dienst keine Rechte an der Ersatzinstanz. Der Übergang
+aus `100a` bleibt auf `109c` und `106b` beschränkt.
+
+Der Empfänger meldete sich mit `bcdDevice=0153`, Schnittstellenklasse
+`ff/47/d0` und Interrupt-Endpunkten `02/82` für bis zu 64 Byte. Auch
+`3537:1022` wurde am selben Anschluss beobachtet. Dieser HID-Modus bleibt
+separat. Das Startprotokoll für `0924`, die Sensorwerte, die tatsächliche
+Zuordnung der Zusatztasten und Motoren und die Kalibrierung benötigen
+noch Bestätigung an der Hardware. Die erste Messung verwendete `xpad`
+und den HID-Treiber aus Revision -31.
+
 ## Lokale Revision -31 · Rückgabe und Status
 
 Ein explizites Pausieren sperrt die automatische Übernahme sofort und bleibt

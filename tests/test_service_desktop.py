@@ -40,6 +40,23 @@ class ServiceDesktop(unittest.TestCase):
         self.wait.tick()
         self.assertTrue(self.phase('blocked')['paused'])
 
+    def test_sunset_standby_wake_release_and_pause(self):
+        self.device = self.wait.boot('0924')
+        self.host, self.manager = self.wait.h, self.wait.m
+        self.assertEqual(self.phase('receiver_wait')['pid'], '0924')
+        self.host.attest[self.device.port] = (0, fixture.proof(self.device))
+        self.wait.poll()
+        self.assertEqual(self.phase('active')['pid'], '0924')
+        self.manager.command('release')
+        self.wait.tick()
+        self.host.complete('end')
+        self.wait.tick(3)
+        self.host.now += 1.1
+        self.wait.tick()
+        self.assertTrue(self.phase('paused')['paused'])
+        self.assertEqual(self.host.devices[self.device.port].driver, 'xpad')
+        self.assertEqual(self.host.devices[self.device.port].pid, '0924')
+
     def test_wait_becomes_active_even_with_historical_wait_record(self):
         self.assertEqual(self.phase('receiver_wait')['pid'], '106b')
         self.host.attest[self.device.port] = (0, fixture.proof(self.device).replace('pad=1', 'pad=0'))
@@ -64,7 +81,7 @@ class ServiceDesktop(unittest.TestCase):
         self.phase('paused')
 
     def test_replacement_is_never_named_as_a_receiver_to_unplug(self):
-        for pid, driver in (('109c', 'xpad'), ('105e', 'gs_native'), ('106b', 'gs_native')):
+        for pid, driver in (('109c', 'xpad'), ('105e', 'gs_native'), ('106b', 'gs_native'), ('0924', 'xpad')):
             with self.subTest(pid=pid, driver=driver):
                 self.setUp()
                 self.expire()

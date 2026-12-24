@@ -21,12 +21,18 @@ static inline int gs_pid_transition_target(unsigned int pid)
 	return pid == 0x109c || pid == 0x106b;
 }
 
-/* G7 Pro family: common input, motor and opt-in TMR protocol. 105e
- * starts on the same instance and never follows a 100a transition.
+/* ZZZ and Sunset BLVD start and return on the same USB instance.
+ * Neither can complete a pending 100a transition.
  */
+static inline int gs_pid_same_instance(unsigned int pid)
+{
+	return pid == 0x105e || pid == 0x0924;
+}
+
+/* G7 Pro family: common input, motor and opt-in TMR protocol. */
 static inline int gs_pid_native(unsigned int pid)
 {
-	return gs_pid_transition_target(pid) || pid == 0x105e;
+	return gs_pid_transition_target(pid) || gs_pid_same_instance(pid);
 }
 
 enum gs_kind { GS_UNKNOWN, GS_PAD_GIP, GS_PAD_XINPUT, GS_IMU, GS_GUIDE, GS_VENDOR };

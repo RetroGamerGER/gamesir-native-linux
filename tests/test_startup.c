@@ -156,7 +156,7 @@ static void capture_replay(unsigned int pid)
 	assert(!gs_runtime_accepts(&runtime, GS_PAD_XINPUT));
 }
 
-/* The recorded 109c native-init bytes are synthetic for 105e and 106b.
+/* The recorded 109c native-init bytes are synthetic for 105e, 106b and 0924.
  */
 static void direct_variant_start(unsigned int pid)
 {
@@ -305,7 +305,7 @@ static void enumeration_guards(unsigned int pid)
 {
 	unsigned int fault;
 
-	for (fault = 0; fault < 10; fault++) {
+	for (fault = 0; fault < 11; fault++) {
 		struct gs_startup s;
 		struct gs_boot_device d, candidate;
 		struct gs_boot_tx tx;
@@ -341,6 +341,7 @@ static void enumeration_guards(unsigned int pid)
 		if (fault == 6) candidate.enumerated_us = s.removed_us - 1;
 		if (fault == 7) candidate.enumerated_us = s.now_us + 1;
 		if (fault == 9) candidate.pid = 0x105e; /* Only direct startup. */
+		if (fault == 10) candidate.pid = 0x0924;
 		assert(gs_boot_arrived(&s, &candidate, fault == 8 ? deadline : s.now_us) < 0);
 		no_more(&s, &d);
 	}
@@ -674,7 +675,7 @@ static void direct_sensor_evidence(void)
 
 static void receiver_wait_cases(void)
 {
-	const unsigned int pids[] = {0x100a, 0x109c, 0x105e, 0x106b};
+	const unsigned int pids[] = {0x100a, 0x109c, 0x105e, 0x106b, 0x0924};
 	for (unsigned int pid_index = 0; pid_index < sizeof(pids) / sizeof(pids[0]); pid_index++) {
 		unsigned int pid = pids[pid_index];
 		for (unsigned int test = 0; test < 9; test++) {
@@ -750,6 +751,7 @@ int main(void)
 	capture_replay(0x109c);
 	capture_replay(0x106b); /* Synthetic transition, not a 106b recording. */
 	direct_variant_start(0x105e);
+	direct_variant_start(0x0924);
 	direct_variant_start(0x109c);
 	direct_variant_start(0x106b);
 	transfer_failures();
@@ -764,6 +766,6 @@ int main(void)
 	moved_and_reconnected();
 	direct_sensor_evidence();
 	receiver_wait_cases();
-	puts("PASS: 15 captured TX packets; 75 per-transfer failures; 109c/experimental 105e and 106b direct 6-TX start/failure/same-instance guards, identity, ownership, pacing, deadlines, cancellation, idle-pad liveness, independent IMU, one-shot sequence handoff, four arbitrary topology tokens, two concurrent dongles, port moves and new reconnect sessions; 37 persistent standby cases including day-long no-TX waits and late IMU");
+	puts("PASS: 15 captured TX packets; 75 per-transfer failures; 109c/105e/106b/0924 direct 6-TX start/failure/same-instance guards, identity, ownership, pacing, deadlines, cancellation, idle-pad liveness, independent IMU, one-shot sequence handoff, four arbitrary topology tokens, two concurrent dongles, port moves and new reconnect sessions; 46 persistent standby cases including day-long no-TX waits and late IMU");
 	return 0;
 }
