@@ -27,7 +27,9 @@ DKMS_SOURCE_FILES = (
 )
 DOCUMENT_FILES = (
     'README.md', 'README.de.md', 'AGENTS.md', 'docs/COMPACT_UPDATES.md', 'docs/COMPACT_REBUILD.md',
-    'docs/images/gamesir-alpha33-de.png', 'docs/images/gamesir-alpha33-en.png',
+    'MAINTENANCE.md', 'docs/RELEASE_ALPHA_1.md', 'docs/SHOWCASE.md',
+    'docs/images/gamesir-alpha1-dashboard.png', 'docs/images/gamesir-alpha1-gyro.png',
+    'docs/images/gamesir-alpha1-calibration.png', 'docs/images/gamesir-alpha1-inputs.png',
     'docs/CONTROL_CENTER_TMR_PERMISSION.md',
     'docs/CONTROL_CENTER_NORMAL_CALIBRATION.md',
     'docs/TMR_SETUP.md', 'docs/RELEASE_PRE_ALPHA_4.md', 'docs/CONTROL_CENTER_ALPHA2_RELEASE.md',

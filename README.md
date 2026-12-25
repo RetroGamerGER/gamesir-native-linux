@@ -5,11 +5,11 @@
 An independent Linux kernel driver and graphical Control Center for the GameSir G7 Pro over its 2.4 GHz USB receiver.
 
 **ALPHA.1** · Control Center alpha33 · driver `0.1.0.alpha3-37`  
-Installer: CachyOS and Garuda Linux (x86-64).
+The app installs the driver on CachyOS and Garuda Linux (x86-64).
 
 ![GameSir Control Center showing a connected G7 Pro, battery and driver status on CachyOS](docs/images/gamesir-alpha1-dashboard.png)
 
-*Recorded on a real standard G7 Pro with driver -37, not a simulated controller.*
+*Captured on CachyOS with a standard G7 Pro connected and driver `-37` running.*
 
 [More screenshots](docs/SHOWCASE.md)
 
@@ -20,11 +20,11 @@ Installer: CachyOS and Garuda Linux (x86-64).
 - Four individually accessible extra buttons (L4, R4, L5, R5), assignable in Steam Input
 - Gyroscope data in supported applications, including Steam Input and Eden
 - Battery level and charging status through UPower/KDE
-- Live stick, trigger and button tests; guided stick calibration
+- Live stick, trigger and button tests with guided stick calibration
 - Independent testing of both grip motors and both trigger motors
 - Graphical installation, signed updates, repair, Pause/Resume and removal
 
-Actual in-game trigger effects depend on the title. The gyro visualization is experimental. See [controller tests and limitations](docs/DESKTOP_SETUP.md) and [Steam Input and Eden](docs/SDL_EDEN_GYRO.md).
+In **Test gyro**, a cube turns as you rotate the controller. **Recenter** resets the view only. The visualization is experimental and may drift. Trigger effects depend on the game. See [controller tests and limitations](docs/DESKTOP_SETUP.md) and [Steam Input and Eden](docs/SDL_EDEN_GYRO.md).
 
 ## Downloads
 
@@ -34,7 +34,7 @@ Actual in-game trigger effects depend on the title. The gyro visualization is ex
 
 **[Download the ALPHA AppImage](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.16/GameSir-Control-Center-ALPHA-0.1.0.alpha33-x86_64.AppImage)** · [SHA256SUMS](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.16/SHA256SUMS) · [Release history](https://github.com/RetroGamerGER/gamesir-native-linux/releases)
 
-One AppImage includes the driver and calibration helper. The identical PRE-ALPHA asset and technical release tag exist for compatibility with earlier updaters; you do not need both files.
+One AppImage includes the driver and calibration helper. The identical PRE-ALPHA asset and technical release tag exist for compatibility with earlier updaters. Download just one file.
 
 [Verify the download and read the release notes](docs/RELEASE_ALPHA_1.md#english) before installation.
 
@@ -50,11 +50,13 @@ One AppImage includes the driver and calibration helper. The identical PRE-ALPHA
 
 The driver continues running after the Control Center closes. See [installation and recovery](docs/DESKTOP_SETUP.md), including [system requirements](docs/DESKTOP_SETUP.md#build-and-policy).
 
-For updates from alpha25 or newer, open the Control Center. Signed AppImage updates are available from the app. Older versions require a manual AppImage replacement; see [update instructions](docs/COMPACT_UPDATES.md). Use **Resume** before updating or repairing a driver paused on `109c/xpad` or `106b/xpad`.
+Starting with alpha25, the app checks the signed update catalog at startup by default. Under **Check for updates**, you can turn **Update automatically at startup** on or off. For older versions, [replace the AppImage manually](docs/COMPACT_UPDATES.md#which-update-do-i-need) once. [What happens to my menu shortcut?](docs/COMPACT_UPDATES.md#what-happens-to-my-menu-shortcut)
 
 ### Receiver status
 
-**Pause** passes the receiver to xpad; **Resume** returns it to the native driver. This does not necessarily change the USB ID to `100a`. If a return fails, follow the app's recovery message, and do not delete the saved state. [Receiver recovery](docs/DESKTOP_SETUP.md#receiver-status).
+If GameSir is paused on `109c/xpad` or `106b/xpad`, choose **Resume** before updating or repairing the driver.
+
+**Pause** hands the receiver to `xpad`. The USB ID can stay the same. A pause persists across reboots. Choose **Resume** to return to GameSir. If the receiver status is unclear, choose **Check status** and leave the saved state intact. [Receiver status and recovery](docs/DESKTOP_SETUP.md#receiver-status)
 
 Use **Uninstall** in the Control Center. Deleting the AppImage does not remove the driver. On `109c` and `106b`, removal requires a confirmed return to `100a/xpad` or physical removal of the receiver. [Complete removal](docs/INSTALLATION.md#7-complete-removal).
 
@@ -67,20 +69,22 @@ The current release recognizes 20 G7 Pro wireless receiver profiles. Four were s
 
 | Edition | Receiver ID | Hardware evidence |
 | --- | --- | --- |
-| Standard | `3537:109c` | Development reference; live input, gyro, battery, Pause/Resume and upgrade tested |
-| Dragon’s Dogma 2 | `3537:106b` | [Independent user tests](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8064232639): xpad handoff and native resume without unplugging, driver -36; earlier four motor tests |
-| Sunset BLVD | `3537:0924` | Verified live upgrade and input/gyro/battery samples; full travel, motor and calibration tests still pending |
-| Zenless Zone Zero | `3537:105e` | Limited physical testing; experimental |
+| Standard | `3537:109c` | Live input, gyro, battery and Pause/Resume verified. Upgraded from `-36` to `-37` with the receiver plugged in and no reboot. |
+| Dragon’s Dogma 2 | `3537:106b` | [Independent user tests](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8064232639) on `-36` confirmed handoff to `106b/xpad` and resume without unplugging. Earlier tests covered all four motors. |
+| Sunset BLVD | `3537:0924` | Verified upgrade, stick, trigger, gyro and battery readings. Full travel, motor and calibration tests are still pending. |
+| Zenless Zone Zero | `3537:105e` | Limited hardware testing so far. |
 
-White and T4 Kaleid share USB ID `3537:1004`; the driver also checks the product name and interfaces. If inputs disappear after pausing White, choose Resume. No claims are made for wired, Bluetooth, 8K or Championship variants.
+White and T4 Kaleid share USB ID `3537:1004`. The driver also checks the product name and interfaces. If inputs disappear after pausing White, choose Resume. No claims are made for wired, Bluetooth, 8K or Championship variants.
 
-CachyOS is the primary hardware test platform. Garuda has isolated installation checks; a clean physical installation remains to be verified. Other distributions, including Bazzite and SteamOS, are not currently supported by the installer. Long idle/reconnect and full suspend/wake remain open test cases. Firmware updates are not supported.
+CachyOS is the primary hardware test platform. Garuda has isolated installation checks. A clean physical installation remains to be verified. Other distributions, including Bazzite and SteamOS, are not currently supported by the installer. Long idle/reconnect and full suspend/wake remain open test cases. Firmware updates are not supported.
 
 [Hardware evidence and known limitations](docs/RELEASE_AUDIT.md) · [Roadmap](docs/ROADMAP.md)
 
 ## Help and development
 
-[Report a problem](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new/choose) or [report a receiver test](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new?template=controller.yml) in English or German. Include controller edition, receiver USB ID, distribution/kernel, app and driver versions, and what happened. Remove private details and serial numbers.
+**Does your edition work?** [Report your test](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new?template=controller.yml) with the edition, receiver USB ID and features you tried. For preview profiles, **Open GitHub** leads to the same form. For unknown devices, **Copy USB diagnostics** puts the details on your clipboard for review.
+
+[Report a problem](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new/choose) in English or German. Include the distribution, kernel, app and driver versions, and what happened. Remove private details and serial numbers.
 
 [Architecture](docs/ARCHITECTURE.md) · [Tests](docs/TESTING.md) · [Recovery](docs/INSTALLATION.md#6-release-ownership-and-recover-safely) · [Rebuild guide](docs/COMPACT_REBUILD.md) · [Maintenance and security reporting](MAINTENANCE.md)
 

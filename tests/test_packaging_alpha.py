@@ -225,9 +225,10 @@ class PackageTests(unittest.TestCase):
             for link in re.findall(r'\]\(([^)]+)\)', licensing.read_text()):
                 if not link.startswith(('https:', 'http:', '#')):
                     self.assertTrue((licensing.parent / link.split('#')[0]).is_file(), link)
-            # README links stay valid after installation: retaining docs/ is
-            # necessary, not merely copying all Markdown by basename.
-            for name in ('README.md', 'README.de.md', 'docs/RELEASE_PRE_ALPHA_6.md',
+            # Check links and screenshots in the installed guides, including
+            # relative references from the gallery back to both READMEs.
+            for name in ('README.md', 'README.de.md', 'MAINTENANCE.md', 'docs/SHOWCASE.md',
+                         'docs/RELEASE_ALPHA_1.md', 'docs/RELEASE_PRE_ALPHA_6.md',
                          'docs/COMPACT_UPDATES.md', 'docs/RELEASE_AUDIT.md'):
                 guide = docroot / name
                 for link in re.findall(r'\]\(([^)]+)\)', guide.read_text()):

@@ -61,6 +61,6 @@ sha256sum GameSir-Control-Center-ALPHA-0.1.0.alpha33-x86_64.AppImage
 
 ## Update catalog · Update-Katalog
 
-Revision 15 of the [signed compact catalog](../updates/compact.json) expires on **24 January 2027 at 15:12:47 UTC**. The embedded updater verifies the signature and the AppImage digest. The public verification key is pinned in the app. Kernel module signing uses a separate trust chain.
+Revision 15 of the [signed compact catalog](https://github.com/RetroGamerGER/gamesir-native-linux/blob/0e6f798310643444776948ce2c251f258244b687/updates/compact.json) expires on **24 January 2027 at 15:12:47 UTC**. The embedded updater verifies the signature and the AppImage digest. The public verification key is pinned in the app. Kernel module signing uses a separate trust chain.
 
 Revision 15 ist bis zum **24. Januar 2027 um 16:12:47 Uhr MEZ** gültig. Die App prüft die Katalogsignatur und die Prüfsumme der AppImage. Die Signatur des Kernelmoduls ist davon unabhängig. [Weitere Hinweise zu Updates](COMPACT_UPDATES.md#deutsch)
