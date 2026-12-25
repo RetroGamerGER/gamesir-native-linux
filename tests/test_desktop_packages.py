@@ -91,7 +91,7 @@ class Inspection(unittest.TestCase):
         self.db.assert_not_called()
 
     def test_unrecognized_downgrade_and_changed_guards_block_every_action(self):
-        self.inv[pkg.CORE] = '0.1.0.alpha3-37'
+        self.inv[pkg.CORE] = '0.1.0.alpha3-38'
         self.assertEqual(self.inspect()['install_error'], 'unsupported_version')
         self.assertEqual(self.inspect()['remove_error'], 'unsupported_version')
         self._check_guards.assert_not_called()
@@ -186,7 +186,8 @@ class Inspection(unittest.TestCase):
     def test_helper_fresh_upgrade_repair_and_guards(self):
         self.assertTrue(self.inspect()['add_helper'])
         self.inv[pkg.CORE] = TARGET
-        for version in ('0.1.0.alpha1-2', '0.1.0.alpha1-3', '0.1.0.alpha1-4', '0.1.0.alpha1-5', '0.1.0.alpha1-6', pkg.VERSIONS[pkg.TMR]):
+        for version in ('0.1.0.alpha1-2', '0.1.0.alpha1-3', '0.1.0.alpha1-4', '0.1.0.alpha1-5', '0.1.0.alpha1-6',
+                        '0.1.0.alpha1-7', '0.1.0.alpha1-8', pkg.VERSIONS[pkg.TMR]):
             self.inv[pkg.TMR] = version
             plan = self.inspect()
             self.assertTrue(plan['add_helper'])
@@ -199,7 +200,7 @@ class Inspection(unittest.TestCase):
         self.assertEqual(self.inspect()['install_error'], 'runtime_conflict')
         self.assertFalse(self.inspect()['remove_error'])
         self.override_enabled.return_value = None
-        self.inv[pkg.TMR] = '0.1.0.alpha1-8'
+        self.inv[pkg.TMR] = '0.1.0.alpha1-10'
         plan = self.inspect()
         self.assertEqual((plan['install_error'], plan['remove_error']), ('unsupported_version',) * 2)
 
@@ -421,8 +422,8 @@ class Evidence(unittest.TestCase):
                 checked = dict(attest.call_args.args[1].guards)
                 self.assertTrue(ACTIVATION_FILES.items() <= checked.items())
                 self.assertEqual(checked, GUARDS[version])
-                self.assertEqual(checked == GUARDS[pkg.PUBLIC_25], version in handovers and version != pkg.PUBLIC_35)
-                self.assertEqual(checked == GUARDS[TARGET], version in (pkg.PUBLIC_35, TARGET))
+                self.assertEqual(checked == GUARDS[pkg.PUBLIC_25], version in handovers and version not in (pkg.PUBLIC_35, pkg.PUBLIC_36))
+                self.assertEqual(checked == GUARDS[TARGET], version in (pkg.PUBLIC_35, pkg.PUBLIC_36, TARGET))
                 self.assertEqual(len(checked), 5)
                 for name in ACTIVATION_FILES:
                     forged = dict(GUARDS[version])
@@ -475,7 +476,8 @@ class Evidence(unittest.TestCase):
                 (pkg.PUBLIC_32, 'c2b57ad2dd36655bc36dc7783abeea4e0f5699de85e861e80c9ea2bfa319b504'),
                 (pkg.LOCAL_33, '408e96e1a7598297f72aca5f62540cb8737429f1e46ce80c6851bf0f7362e849'),
                 (pkg.LOCAL_34, '30d2e90ed321654682132853eafcba87cd3a399cfd71423d2eca0f1cf9bcfcb6'),
-                (pkg.PUBLIC_35, '75c2422e0a2a75c67793747015c47827c02e5a2c2fea03b16c1d383be99cd554')):
+                (pkg.PUBLIC_35, '75c2422e0a2a75c67793747015c47827c02e5a2c2fea03b16c1d383be99cd554'),
+                (pkg.PUBLIC_36, 'd309d47295c7314c2345f808c88220e01d4bcd07750f88ab4b8786b324fd79fd')):
             with (patch.object(pkg, '_matches_mtree', return_value=True) as matches,
                   patch.object(pkg, '_intact', return_value=True) as intact):
                 self.assertTrue(pkg._verified_previous(version))

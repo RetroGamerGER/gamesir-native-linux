@@ -28,6 +28,16 @@ class SteamLibrary(unittest.TestCase):
         self.enterContext(patch.object(desktop_steam.os, 'getuid', return_value=1000))
         self.enterContext(patch.object(desktop_steam.os, 'geteuid', return_value=1000))
 
+    def test_feedback_opens_only_fixed_form_with_no_device_or_report_data(self):
+        self.child.wait.return_value = 0
+        self.assertEqual(desktop_steam.open_feedback(), 'ok')
+        self.assertEqual(self.start.call_args.args[0], [
+            '/usr/bin/xdg-open', 'https://github.com/RetroGamerGER/gamesir-native-linux/issues/new?template=controller.yml'])
+        self.assertEqual(self.start.call_count, 1)
+        with patch.object(desktop_steam.os, 'geteuid', return_value=0):
+            self.assertEqual(desktop_steam.open_feedback(), 'error')
+        self.assertEqual(self.start.call_count, 1)
+
     def test_only_user_library_uri_and_clean_session_for_kde_and_x11(self):
         for desktop, display in [('KDE', 'WAYLAND_DISPLAY'), ('XFCE', 'DISPLAY')]:
             self.start.reset_mock()

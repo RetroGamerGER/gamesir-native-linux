@@ -45,6 +45,9 @@ class FakeReader(LocalReader):
     def directory(self, path):
         return super().directory(self.map(path))
 
+    def experimental_receiver(self, path, pid):
+        return super().experimental_receiver(self.map(path), pid)
+
     def regular(self, path):
         return super().regular(self.map(path))
 
@@ -264,6 +267,16 @@ class SnapshotTests(unittest.TestCase):
         s = self.c.collect()
         self.assertEqual([d.identity.value for d in s.devices], ['3537:106b'])
         self.assertEqual(s.facts['connection'].state, 'unobserved')
+
+    def test_white_requires_verified_g7_receiver_even_for_passive_display(self):
+        self.r.receiver(pid='1004', driver='xpad')
+        self.r.write('/sys/bus/usb/devices/8-6/product', 'GameSir T4 Kaleid')
+        self.assertFalse(self.c.collect().devices)
+        with patch.object(self.r, 'experimental_receiver', return_value=True) as matches:
+            snapshot = self.c.collect()
+        matches.assert_called_once_with('/sys/bus/usb/devices/8-6', '1004')
+        self.assertEqual([d.identity.value for d in snapshot.devices], ['3537:1004'])
+        self.assertEqual(snapshot.facts['connection'].state, 'unobserved')
 
     def test_partial_usb_identity_cannot_prove_absence(self):
         self.r.receiver()

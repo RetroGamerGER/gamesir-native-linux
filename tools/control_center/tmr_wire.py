@@ -3,18 +3,18 @@
 import json
 import re
 
+from g7_family import NATIVE_PRODUCTS
+
 BASE = '/usr/lib/gamesir-control-center/tmr-maintenance'
 HELPER = BASE + '/execute'
 ACTION = 'io.github.RetroGamerGER.gamesir_native.control_center.tmr'
 POLICY = '/usr/share/polkit-1/actions/' + ACTION + '.policy'
 ARGV = ('/usr/bin/pkexec', '--disable-internal-agent', HELPER)
-MODULES = ('tmr_wire.py', 'tmr_channel.py', 'tmr_helper.py', 'calibration_controller.py',
+MODULES = ('g7_family.py', 'tmr_wire.py', 'tmr_channel.py', 'tmr_helper.py', 'calibration_controller.py',
            'calibration_protocol.py', 'stick_calibration.py')
 FILES = (HELPER, POLICY, *(BASE + '/' + name for name in MODULES))
 LIMIT = 16384
 PORT = re.compile(r'[0-9]{1,3}-[0-9]{1,3}(?:\.[0-9]{1,3}){0,6}\Z')
-# Native G7 Pro identities only. The stock XInput PID is never a TMR target.
-NATIVE_PRODUCTS = (0x109c, 0x105e, 0x106b, 0x0924)
 
 
 class TmrFailure(ValueError):

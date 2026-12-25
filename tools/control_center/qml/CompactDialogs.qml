@@ -199,7 +199,7 @@ Item {
                 }
                 LabelLine {
                     visible: tools.tool === "vibration" && screen.v.connected && screen.v.hasM1
-                    text: screen.v.pid === "0924" ? screen.panel.texts.sunset_notice : screen.panel.texts.dd2_notice
+                    text: screen.v.editionNotice
                 }
                 GridLayout {
                     Layout.fillWidth: true

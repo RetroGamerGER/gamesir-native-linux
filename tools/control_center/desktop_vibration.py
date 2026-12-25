@@ -14,7 +14,7 @@ from desktop_inputs import LiveReader, PAD, NATIVE_PIDS
 # short-lived test process changes its primary group. The command is constant;
 # device identity and channel travel as data, never as shell syntax.
 NEWGRP = '/usr/bin/newgrp'
-MODULES = ('desktop_vibration.py', 'desktop_inputs.py', 'gamesir_haptics.py')
+MODULES = ('desktop_vibration.py', 'desktop_inputs.py', 'gamesir_haptics.py', 'g7_family.py')
 COMMAND = """exec /usr/bin/python3 -I -S -B -c 'import json,os,sys,time
 uid,gid,deadline,sample,motor = json.loads(sys.stdin.buffer.read(16384))
 if not (0 < uid == os.getuid() == os.geteuid() and 0 < gid == os.getgid() == os.getegid()):
@@ -43,7 +43,7 @@ def _session_pulse(sample, motor):
         device = {k: sample[k] for k in ('connected', 'instance', 'port', 'pid')}
         data = json.dumps([uid, gid, time.monotonic() + 2, device, motor]).encode('ascii')
         # FUSE denies access to the AppImage with a different primary GID.
-        # Copy only the three user-side modules into a private, ephemeral
+        # Copy only the user-side modules into a private, ephemeral
         # directory. The child never runs the GUI or the authorized worker.
         with tempfile.TemporaryDirectory(prefix='gamesir-pulse-', dir='/tmp') as tmp:
             for module in MODULES:

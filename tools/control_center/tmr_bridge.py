@@ -3,7 +3,18 @@
 import queue
 import threading
 from PySide6.QtCore import QObject, Property, Signal, Slot, QThread, QTimer, Qt
+from g7_family import EDITIONS, EXPERIMENTAL_PIDS
 from stick_calibration import Calibration
+
+
+def _target_display(target):
+    """Keep the original helper tokens in the controller, away from QML."""
+    pid = f"{target['pid']:04x}"
+    suffix = {'109c': '', '105e': 'ZZZ', '106b': 'DD2'}.get(pid, EDITIONS.get(pid, ''))
+    label = ('GameSir G7 Pro ' + suffix).strip() + ' · USB ' + target['port']
+    notice = ('experimental_notice' if pid in EXPERIMENTAL_PIDS else
+              {'106b': 'dd2_notice', '0924': 'sunset_notice'}.get(pid, ''))
+    return dict(label=label, notice=notice)
 
 
 class CalibrationWorker(QThread):
@@ -100,6 +111,7 @@ class CalibrationLive(QObject):
     @Property('QVariantMap', notify=changed)
     def view(self):
         value = dict(self.state, busy=self.busy)
+        value['targets'] = [_target_display(row) for row in self.state['targets']]
         value['canStart'] = value['canStart'] and not self.busy
         value['canFinish'] = value['canFinish'] and not self.busy
         return value

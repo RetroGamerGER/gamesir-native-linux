@@ -321,7 +321,7 @@ class WireAndPermission(unittest.TestCase):
         import g7_family
         import tmr_wire
 
-        self.assertEqual(set(NATIVE_PIDS), {'109c', '105e', '106b', '0924'})
+        self.assertEqual(len(NATIVE_PIDS), 20)
         self.assertEqual(set(NATIVE_PIDS), g7_family.NATIVE_PIDS)
         self.assertEqual(set(tmr_wire.NATIVE_PRODUCTS), g7_family.NATIVE_PRODUCTS)
         for pid in NATIVE_PIDS:
@@ -377,13 +377,13 @@ class WireAndPermission(unittest.TestCase):
         self.assertEqual(serve(Mock(side_effect=EOFError),Mock(),session),2)
         session.close.assert_called_once_with(explicit=False)
 
-    def test_offline_staging_has_eight_hashed_files_and_no_install(self):
+    def test_offline_staging_has_nine_hashed_files_and_no_install(self):
         builder=load_script('stage_tmr_helper')
         with tempfile.TemporaryDirectory(dir=ROOT/'build',prefix='tmr-stage-test-') as tmp:
             dest=builder.stage(Path(tmp)/'new')
             pins=load_pins(dest/'tmr-helper.json')
             self.assertEqual(set(pins),set(FILES))
-            self.assertEqual(len(pins),8)
+            self.assertEqual(len(pins),9)
             for name,digest in pins.items():
                 import hashlib
                 self.assertEqual(hashlib.sha256((dest/'root'/name.lstrip('/')).read_bytes()).hexdigest(),digest)

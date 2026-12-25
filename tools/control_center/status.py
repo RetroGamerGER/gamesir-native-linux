@@ -16,6 +16,8 @@ import stat
 import subprocess
 import time
 
+from g7_family import EXPERIMENTAL_PIDS, START_PIDS, matches_experimental_receiver
+
 
 SERVICE_QUERY = ('/usr/bin/systemctl', '--system', '--no-pager', 'show',
                  'gamesir-native.service', '--property=LoadState,ActiveState,SubState,UnitFileState')
@@ -23,7 +25,7 @@ PACKAGES = ('gamesir-native-dkms', 'gamesir-native-steam',
             'gamesir-native-steam-gamescope', 'gamesir-native-trigger-bridge')
 DEPENDENCIES = ('dkms', 'python', 'systemd', 'kmod', 'clang', 'llvm', 'lld',
                 'make', 'gcc', 'binutils')
-PIDS = frozenset(('100a', '109c', '105e', '106b', '0924', '1022'))
+PIDS = START_PIDS | {'1022'}
 TOKEN = re.compile(r'[A-Za-z0-9_.+\-]{1,160}\Z')
 
 
@@ -80,6 +82,9 @@ class LocalReader:
 
     def directory(self, path):
         return stat.S_ISDIR(os.stat(path).st_mode)
+
+    def experimental_receiver(self, path, pid):
+        return matches_experimental_receiver(Path(path), pid)
 
     def regular(self, path):
         return stat.S_ISREG(os.stat(path).st_mode)
@@ -344,7 +349,7 @@ class Collector:
                 if vendor != '3537':
                     continue
                 pid = self.r.text(path + '/idProduct').lower()
-                if pid not in PIDS:
+                if pid not in PIDS or (pid in EXPERIMENTAL_PIDS and not self.r.experimental_receiver(path, pid)):
                     continue
                 address = self.r.text(path + '/devnum')
                 if not address.isdecimal():

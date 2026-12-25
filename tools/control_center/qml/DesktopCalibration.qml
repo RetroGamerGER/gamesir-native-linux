@@ -134,20 +134,18 @@ Popup {
                 id: choices
                 objectName: "calibrationTarget"
                 Layout.fillWidth: true
-                Layout.maximumWidth: 380
+                Layout.maximumWidth: 500
                 Layout.alignment: Qt.AlignHCenter
                 visible: wizard.choosing && count > 0
                 enabled: !wizard.v.busy
-                model: wizard.v.targets.map(row => "GameSir G7 Pro"
-                    + (row.pid === 0x105e ? " ZZZ" : row.pid === 0x106b ? " DD2"
-                        : row.pid === 0x0924 ? " Sunset BLVD" : "") + " · USB " + row.port)
+                model: wizard.v.targets.map(row => row.label)
                 onCountChanged: if (count > 0) currentIndex = 0
             }
             Line {
                 objectName: "calibrationDD2Notice"
-                readonly property var product: wizard.v.targets[choices.currentIndex]?.pid
-                visible: wizard.choosing && (product === 0x106b || product === 0x0924)
-                text: product === 0x0924 ? wizard.texts.sunset_notice : wizard.texts.dd2_notice
+                readonly property var notice: wizard.v.targets[choices.currentIndex]?.notice
+                visible: wizard.choosing && !!notice
+                text: notice ? wizard.texts[notice] : ""
             }
             Rectangle {
                 objectName: "calibrationPlots"

@@ -262,7 +262,7 @@ def stage_desktop(driver, app):
     from compact_catalog import validate as validate_compact, verified_envelope
     receipts = app / 'launcher-receipts'
     receipts.mkdir()
-    for revision in (9, 10, 11, 12, 13):
+    for revision in (9, 10, 11, 12, 13, 14):
         name = f'compact-rev{revision}.json'
         data = bounded_file(ROOT / 'tests/fixtures' / name, 16384)
         record = validate_compact(verified_envelope(data, policy), now=0, historical=True)
@@ -272,7 +272,7 @@ def stage_desktop(driver, app):
     copy(ROOT / 'tools/haptics/gamesir_haptics.py', app / 'app/gamesir_haptics.py')
     members = ('artifacts.py', 'backend.py', 'package_host.py', 'package_alpm.py',
                'desktop_plan.py', 'desktop_worker.py', 'desktop_runtime.py', 'desktop_packages.py',
-               'desktop_tmr.py', 'desktop_haptics.py', 'desktop_receiver.py')
+               'desktop_tmr.py', 'g7_family.py', 'desktop_haptics.py', 'desktop_receiver.py')
     target = app / 'desktop.zip'
     with tempfile.TemporaryDirectory(prefix='gs-alpm-') as tmp:
         bridge = Path(tmp) / 'alpm_bridge.so'

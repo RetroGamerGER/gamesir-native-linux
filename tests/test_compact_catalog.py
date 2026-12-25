@@ -26,7 +26,7 @@ NOW = 1797878000
 
 def example():
     names = feed.filenames(feed.APP_VERSION, REVIEW.version)
-    return dict(schema=1, repository=feed.REPOSITORY, channel='compact', revision=14,
+    return dict(schema=1, repository=feed.REPOSITORY, channel='compact', revision=15,
                 tag=feed.TAG, source_commit='a' * 40, issued_at=NOW, expires_at=NOW + 3600,
                 app=dict(filename=names['app'], version=feed.APP_VERSION, size=10, sha256='1' * 64),
                 sources=dict(filename=names['sources'], size=20, sha256='2' * 64),
@@ -178,7 +178,14 @@ class CompactMetadata(unittest.TestCase):
                              (14, 'v0.1.0-pre-alpha.15', '0.1.0.alpha3-36', '0.1.0.alpha32'))
             self.assertEqual(item['source_commit'], '7faeb341492e0dd613ecfd81b4ef50e387ea6c27')
             self.assertEqual((item['issued_at'], item['expires_at']), (1798133850, 1800725850))
-            self.assertEqual(feed.validate(payload, now=issued_at), item)
+            self.assertEqual(raw, (ROOT / 'tests/fixtures/compact-rev14.json').read_bytes())
+            with self.assertRaisesRegex(BackendError, 'rollback'):
+                feed.validate(payload, now=issued_at)
+            public36 = replace(REVIEW, version='0.1.0.alpha3-36', size=2084322,
+                               digest='d8ec67a45569977d237eb14dddb599c48ebc0fb59ed4d8a695ba6cd84492f95e')
+            with (patch.object(feed, 'APP_VERSION', '0.1.0.alpha32'), patch.object(feed, 'TAG', item['tag']),
+                  patch.object(feed, 'REVIEW', public36)):
+                self.assertEqual(feed.validate(payload, now=issued_at), item)
             guide = ROOT / 'docs/RELEASE_PRE_ALPHA_15.md'
         if item['revision'] in (12, 13, 14):
             # Each updater can skip releases with or without its original catalog cached.
@@ -231,9 +238,9 @@ class CompactMetadata(unittest.TestCase):
         with self.assertRaisesRegex(BackendError, 'compact_policy_mismatch'):
             feed.policy((ASSETS / 'release-signing-policy.json').read_bytes())
 
-    def test_alpha32_draft_follows_each_signed_launcher_without_weakening_signatures(self):
+    def test_alpha33_draft_follows_each_signed_launcher_without_weakening_signatures(self):
         policy = feed.policy((ASSETS / feed.POLICY_NAME).read_bytes())
-        for revision, version in enumerate((25, 26, 27, 28, 31), start=9):
+        for revision, version in enumerate((25, 26, 27, 28, 31, 32), start=9):
             raw = (ROOT / f'tests/fixtures/compact-rev{revision}.json').read_bytes()
             previous = feed.validate(feed.verified_envelope(raw, policy), now=NOW, historical=True)
             self.assertEqual((previous['revision'], previous['app']['version']), (revision, f'0.1.0.alpha{version}'))
@@ -251,7 +258,7 @@ class CompactMetadata(unittest.TestCase):
 
     def test_strict_envelope_and_payload(self):
         for raw in (b'', b'{}', b'{"a":1,"a":2}', b' ' + self.payload, self.payload + b'\n',
-                    self.payload.replace(b'"revision":14', b'"revision":14,"revision":14')):
+                    self.payload.replace(b'"revision":15', b'"revision":15,"revision":15')):
             with self.subTest(length=len(raw)), self.assertRaises(ValueError):
                 feed.validate(raw, now=NOW)
         with self.assertRaisesRegex(BackendError, 'invalid_package_json'):
@@ -271,7 +278,7 @@ class CompactMetadata(unittest.TestCase):
 
     def test_reject_mixed_releases_or_unreviewed_urls(self):
         for row, key, value in (('driver', 'sha256', '3' * 64), ('driver', 'version', '0.1.0.alpha3-24'),
-                                ('app', 'version', '0.1.0.alpha33'), ('app', 'filename', '../app'),
+                                ('app', 'version', '0.1.0.alpha34'), ('app', 'filename', '../app'),
                                 ('sources', 'filename', 'https://example.invalid/sources'),
                                 ('driver', 'size', 1), ('sources', 'size', True),
                                 ('app', 'sha256', '0' * 63), ('app', 'url', 'https://example.invalid')):
@@ -282,9 +289,9 @@ class CompactMetadata(unittest.TestCase):
 
     def test_replay_changed_hash_and_same_revision_refused(self):
         old = self.item
-        renewed = dict(old, revision=15, issued_at=NOW + 1, expires_at=NOW + 5000)
+        renewed = dict(old, revision=16, issued_at=NOW + 1, expires_at=NOW + 5000)
         self.assertEqual(feed.validate(encode(renewed), now=NOW + 1, previous=old), renewed)
-        for before, current in ((renewed, old), (old, dict(renewed, revision=14)),
+        for before, current in ((renewed, old), (old, dict(renewed, revision=15)),
                                 (old, dict(renewed, app=dict(old['app'], sha256='4' * 64)))):
             with self.assertRaisesRegex(BackendError, 'rollback'):
                 feed.validate(encode(current), now=NOW + 2, previous=before)
@@ -294,23 +301,23 @@ class CompactMetadata(unittest.TestCase):
             item, raw = self.check(self.raw, previous=self.raw)
             self.assertEqual((item, raw), (self.item, self.raw))
             self.assertEqual(verifier.call_count, 2)
-            before = dict(self.item, revision=15)
+            before = dict(self.item, revision=16)
             with self.assertRaisesRegex(BackendError, 'rollback'):
                 self.check(self.raw, previous=invalid_envelope(encode(before)))
 
     def test_future_app_only_update_and_invalid_downgrade(self):
         item = copy.deepcopy(self.item)
-        item.update(revision=15, tag='v0.1.0-pre-alpha.16')
-        item['app']['version'] = '0.1.0.alpha33'
+        item.update(revision=16, tag='v0.1.0-pre-alpha.17')
+        item['app']['version'] = '0.1.0.alpha34'
         names = feed.filenames(item['app']['version'], REVIEW.version)
         for name in ('app', 'sources'):
             item[name].update(filename=names[name], sha256='5' * 64)
         self.assertEqual(feed.validate(encode(item), now=NOW, previous=self.item), item)
         with self.assertRaisesRegex(BackendError, 'rollback'):
-            feed.validate(encode(dict(self.item, revision=16)), now=NOW, previous=item)
+            feed.validate(encode(dict(self.item, revision=17)), now=NOW, previous=item)
 
     def test_new_client_accepts_its_old_cache_only_as_history(self):
-        with patch.object(feed, 'APP_VERSION', '0.1.0.alpha33'), patch.object(feed, 'TAG', 'v0.1.0-pre-alpha.16'):
+        with patch.object(feed, 'APP_VERSION', '0.1.0.alpha34'), patch.object(feed, 'TAG', 'v0.1.0-pre-alpha.17'):
             self.assertEqual(feed.validate(self.payload, now=NOW + 4000, historical=True), self.item)
             with self.assertRaisesRegex(BackendError, 'rollback'):
                 feed.validate(self.payload, now=NOW)
@@ -340,7 +347,7 @@ class CompactMetadata(unittest.TestCase):
                         if path.name == self.item['driver']['filename'] else real_measure(path))
             with patch.object(prepare, 'measure', measured):
                 draft = prepare.build(directory, 'f' * 40, NOW)
-                self.assertEqual(prepare.verify_files(directory, draft, now=NOW)['revision'], 14)
+                self.assertEqual(prepare.verify_files(directory, draft, now=NOW)['revision'], 15)
                 (directory / self.item['sources']['filename']).write_bytes(b'replaced')
                 with self.assertRaises(ValueError):
                     prepare.verify_files(directory, draft, now=NOW)

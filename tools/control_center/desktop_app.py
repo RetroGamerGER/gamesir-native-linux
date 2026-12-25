@@ -18,7 +18,7 @@ def run(app, base):
     from PySide6.QtCore import QCoreApplication, QEvent
     from main import calibration_factory
     from desktop_ui import create_desktop
-    from desktop_inputs import LiveReader
+    from desktop_inputs import LiveReader, unrecognized_usb
     from desktop_vibration import pulse
     from compact import CompactModel
 
@@ -39,7 +39,7 @@ def run(app, base):
         return CompactModel(model, LiveReader(), calibration, vibrate=pulse,
                             update=updater.check if updater else None)
 
-    engine = create_desktop(DesktopController(payload, status_reader=read_manager_status),
+    engine = create_desktop(DesktopController(payload, status_reader=read_manager_status, usb_reader=unrecognized_usb),
                             compact_factory=dashboard, auto_install=True, updater=updater, forwarded=forwarded)
     try:
         if forwarded and (not updater or engine.qml_errors or not updater.accept()):
@@ -67,6 +67,7 @@ def smoke(base):
     import gamesir_haptics
     import desktop_inputs
     import desktop_vibration
+    from g7_family import EDITIONS, EXPERIMENTAL_PIDS, SAME_INSTANCE_PIDS
 
     os.environ['QT_QPA_PLATFORM'] = 'offscreen'
     app = QGuiApplication([])
@@ -146,9 +147,9 @@ def smoke(base):
 
     with tempfile.TemporaryDirectory() as temp:
         # All native editions share the same explicit calibration and motor actions.
-        cases = [(None, pid) for pid in desktop_inputs.NATIVE_PIDS]
+        cases = [(None, pid) for pid in EDITIONS]
         cases.extend((previous, '109c') for previous in PREDECESSORS)
-        cases.extend((PREDECESSORS[-1], pid) for pid in desktop_inputs.NATIVE_PIDS if pid != '109c')
+        cases.extend((PREDECESSORS[-1], pid) for pid in EDITIONS if pid != '109c')
         for distro, (previous, pid) in ((d, case) for d in PLATFORMS for case in cases):
             controller = Synthetic(distro, previous, pid)
             calls = []
@@ -162,6 +163,8 @@ def smoke(base):
             try:
                 wait(lambda: not model.job and panel.view['canCalibrate'], 'first install')
                 if (controller.calls != [first] or calls or panel.view['lx'] != -.25
+                        or panel.view['edition'] != EDITIONS[pid]
+                        or panel.view['experimental'] != (pid in EXPERIMENTAL_PIDS)
                         or model.snapshot['installed'] != TARGET):
                     raise RuntimeError('Unexpected initial state')
                 if not engine.window.findChild(QObject, 'compactCalibrate') or engine.window.grabWindow().isNull():
@@ -186,7 +189,7 @@ def smoke(base):
                                 or view['canPause'] != (phase == 'paused') or view['connected']
                                 or result == 'xpad' and (view['canTest'] or view['canCalibrate']
                                     or view['canVibrate'] or f'{pid} · xpad' not in view['receiverDetail']
-                                    or model.view['canRemove'] != (pid in ('105e', '0924')))
+                                    or model.view['canRemove'] != (pid in SAME_INSTANCE_PIDS))
                                 or view['canRecover'] != (result == 'recoverable')
                                 or engine.window.findChild(QObject, 'compactRecover').isVisible() != view['canRecover']
                                 or controller.calls != [first] or engine.qml_errors):
@@ -266,6 +269,6 @@ def smoke(base):
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     print(f'PASS: CachyOS and Garuda auto-install, upgrades from {PREDECESSORS} to {TARGET}, '
           'receiver status and pause, native/failed/absent/stock return, explicit recovery button, '
-          'live sticks, calibration and vibration on 109c/105e/106b/0924, repair and removal '
+          f'live sticks, calibration and vibration on all {len(EDITIONS)} G7 Pro receivers, repair and removal '
           '(synthetic), isolated payload probe, 0 system changes')
     return 0

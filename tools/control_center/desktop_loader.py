@@ -38,7 +38,7 @@ def launch():
         return 2
     names = {'artifacts.py', 'backend.py', 'package_alpm.py', 'package_host.py',
              'desktop_plan.py', 'desktop_worker.py', 'desktop_runtime.py', 'desktop_packages.py', 'desktop_receiver.py',
-             'desktop_tmr.py', 'desktop_haptics.py', 'steam.pkg.tar.zst', 'gamescope.pkg.tar.zst', 'tmr.pkg.tar.gz',
+             'desktop_tmr.py', 'g7_family.py', 'desktop_haptics.py', 'steam.pkg.tar.zst', 'gamescope.pkg.tar.zst', 'tmr.pkg.tar.gz',
              'alpm_bridge.so', 'core.pkg.tar.gz'}
     with tempfile.TemporaryDirectory(prefix='.gamesir-', dir='/tmp' if probe else '/var/lib') as tmp:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:

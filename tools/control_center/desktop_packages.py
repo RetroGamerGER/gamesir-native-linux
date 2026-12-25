@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from artifacts import BackendError, CORE_GUARDS, HEX, MAX_PACKAGE
 from backend import digest
 from desktop_plan import (ACTIVATION_FILES, HANDOVER_PREDECESSORS, LEGACY, LOCAL_27, LOCAL_29, LOCAL_33, LOCAL_34,
-                          PREDECESSORS, PREVIOUS, PUBLIC_25, PUBLIC_26, PUBLIC_28, PUBLIC_30, PUBLIC_31, PUBLIC_32, PUBLIC_35, TARGET)
+                          PREDECESSORS, PREVIOUS, PUBLIC_25, PUBLIC_26, PUBLIC_28, PUBLIC_30, PUBLIC_31, PUBLIC_32, PUBLIC_35, PUBLIC_36, TARGET)
 from desktop_tmr import (GAMESCOPE, INTEGRATIONS, STEAM, TMR, VERSIONS,
                          archive_bytes, helper_installed, override_enabled)
 from package_alpm import Alpm, C, version_compare
@@ -39,13 +39,15 @@ PUBLIC_32_MTREE = 'c2b57ad2dd36655bc36dc7783abeea4e0f5699de85e861e80c9ea2bfa319b
 LOCAL_33_MTREE = '408e96e1a7598297f72aca5f62540cb8737429f1e46ce80c6851bf0f7362e849'
 LOCAL_34_MTREE = '30d2e90ed321654682132853eafcba87cd3a399cfd71423d2eca0f1cf9bcfcb6'
 PUBLIC_35_MTREE = '75c2422e0a2a75c67793747015c47827c02e5a2c2fea03b16c1d383be99cd554'
-TARGET_MTREE = 'd309d47295c7314c2345f808c88220e01d4bcd07750f88ab4b8786b324fd79fd'
+PUBLIC_36_MTREE = 'd309d47295c7314c2345f808c88220e01d4bcd07750f88ab4b8786b324fd79fd'
+TARGET_MTREE = '1e010cedea802e709784e66059c7d6e5dad85eb12085856a5da61e0910d6ced7'
 DEPENDENCIES = (*DRIVER_DEPENDENCIES, 'polkit')
 OPTIONAL = {
     GAMESCOPE: (VERSIONS[GAMESCOPE],),
-    'gamesir-native-trigger-bridge': ('0.1.0.alpha1-2', '0.1.0.alpha2-1', '0.1.0.alpha2-2'),
-    TMR: (VERSIONS[TMR], '0.1.0.alpha1-2', '0.1.0.alpha1-3', '0.1.0.alpha1-4', '0.1.0.alpha1-5', '0.1.0.alpha1-6'),
-    STEAM: (VERSIONS[STEAM], '0.1.0.alpha3-1', '0.1.0.alpha2-1', '0.1.0.alpha1-1'),
+    'gamesir-native-trigger-bridge': ('0.1.0.alpha1-2', '0.1.0.alpha2-1', '0.1.0.alpha2-2', '0.1.0.alpha2-3'),
+    TMR: (VERSIONS[TMR], '0.1.0.alpha1-2', '0.1.0.alpha1-3', '0.1.0.alpha1-4', '0.1.0.alpha1-5', '0.1.0.alpha1-6',
+          '0.1.0.alpha1-7', '0.1.0.alpha1-8'),
+    STEAM: (VERSIONS[STEAM], '0.1.0.alpha3-2', '0.1.0.alpha3-1', '0.1.0.alpha2-1', '0.1.0.alpha1-1'),
 }
 DATABASE = Path('/var/lib/pacman')
 PACMAN = '/usr/bin/pacman'
@@ -133,7 +135,7 @@ def _verified_previous(current=PREVIOUS):
             PUBLIC_25: PUBLIC_25_MTREE, PUBLIC_26: PUBLIC_26_MTREE, LOCAL_27: LOCAL_27_MTREE,
             PUBLIC_28: PUBLIC_28_MTREE, LOCAL_29: LOCAL_29_MTREE, PUBLIC_30: PUBLIC_30_MTREE,
             PUBLIC_31: PUBLIC_31_MTREE, PUBLIC_32: PUBLIC_32_MTREE, LOCAL_33: LOCAL_33_MTREE,
-            LOCAL_34: LOCAL_34_MTREE, PUBLIC_35: PUBLIC_35_MTREE}
+            LOCAL_34: LOCAL_34_MTREE, PUBLIC_35: PUBLIC_35_MTREE, PUBLIC_36: PUBLIC_36_MTREE}
     return current in pins and _matches_mtree(current, pins[current]) and _intact(current)
 
 

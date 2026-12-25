@@ -15,6 +15,8 @@ import stat
 import struct
 import time
 
+from g7_family import EXPERIMENTAL_PIDS, G7_NAMES, NATIVE_PIDS, START_PIDS, matches_experimental_receiver
+
 
 USB = Path('/sys/bus/usb/devices')
 DRIVER = Path('/sys/bus/usb/drivers/gs_native')
@@ -23,9 +25,6 @@ BOOT_ID = Path('/proc/sys/kernel/random/boot_id')
 INTERFACE = re.compile(r'([1-9][0-9]*-[1-9][0-9]*(?:\.[1-9][0-9]*)*):1\.0')
 PAD = 'GameSir G7 Pro'
 MOTION = PAD + ' Motion Sensors'
-# Only the native G7 Pro interfaces expose controls. Keep the small vibration
-# worker independent of the separately authorized calibration helper.
-NATIVE_PIDS = ('109c', '105e', '106b', '0924')
 ERRORS = (OSError, ValueError, RuntimeError, struct.error)
 KEYS = {
     304: 'A', 305: 'B', 307: 'X', 308: 'Y', 310: 'LB', 311: 'RB',
@@ -50,6 +49,67 @@ def _text(path):
 def _identity(path):
     info = path.stat()
     return info.st_dev, info.st_ino
+
+
+def _hex_field(path, digits=2):
+    try:
+        value = _text(path).lower()
+        if len(value) == digits and re.fullmatch('[0-9a-f]+', value):
+            return value
+    except ERRORS:
+        pass
+    return '?'
+
+
+def _interface_summary(interface):
+    return '/'.join(_hex_field(interface / ('bInterface' + field))
+                    for field in ('Class', 'SubClass', 'Protocol'))
+
+
+def unrecognized_usb():
+    """Public USB metadata only, for the explicit copy action. No /dev or serials.
+
+    An unknown 3537 device might be a different model. A matching PID alone
+    is insufficient, particularly for 1004 (also used by the T4 Kaleid).
+    """
+    records = []
+    try:
+        devices = list(USB.iterdir())
+    except OSError:
+        return ()
+    for device in devices:
+        if not INTERFACE.fullmatch(device.name + ':1.0'):
+            continue
+        try:
+            stamp = _identity(device)
+            if _hex_field(device / 'idVendor', 4) != '3537':
+                continue
+            pid = _hex_field(device / 'idProduct', 4)
+            if pid in ('?', '1022', '0575') or (pid in START_PIDS and (
+                    pid not in EXPERIMENTAL_PIDS or matches_experimental_receiver(device, pid))):
+                continue
+            interface = device / (device.name + ':1.0')
+            first = _interface_summary(interface)
+            second = _interface_summary(device / (device.name + ':1.1'))
+            endpoints = sorted('/'.join((_hex_field(ep / 'bEndpointAddress'), _hex_field(ep / 'bmAttributes'),
+                                         _hex_field(ep / 'wMaxPacketSize', 4))) for ep in interface.glob('ep_*'))
+            revision = _hex_field(device / 'bcdDevice', 4)
+            try:
+                driver = (interface / 'driver').readlink().name
+                owner = driver if driver in ('xpad', 'gs_native', 'usbhid', 'xone-wired') else 'other'
+            except OSError:
+                owner = '?'
+            try:
+                model = 'G7 Pro' if _text(device / 'product') in G7_NAMES else 'other'
+            except ERRORS:
+                model = '?'
+            if (stamp == _identity(device) and _hex_field(device / 'idVendor', 4) == '3537'
+                    and _hex_field(device / 'idProduct', 4) == pid):
+                records.append(f'3537:{pid}  bcdDevice={revision}  IF0={first}  IF1={second}  '
+                               f'IF0_EP={",".join(endpoints) or "?"}  driver={owner}  product={model}')
+        except ERRORS:
+            continue  # Disconnected or replaced during this passive scan.
+    return tuple(sorted(records))
 
 
 @dataclass(frozen=True)
@@ -110,7 +170,7 @@ def _discover(port):
                 or _text(usb / 'idVendor').lower() != '3537'):
             continue
         pid = _text(usb / 'idProduct').lower()
-        if pid in NATIVE_PIDS:
+        if pid in NATIVE_PIDS and (pid not in EXPERIMENTAL_PIDS or matches_experimental_receiver(usb, pid)):
             devices.append(_Receiver(interface, match[1], pid, _identity(interface), _instance(usb, pid)))
     return devices
 

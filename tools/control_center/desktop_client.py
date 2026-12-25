@@ -16,7 +16,7 @@ import zipfile
 
 from artifacts import BackendError
 from desktop_inputs import NATIVE_PIDS
-from desktop_plan import (PUBLIC_35, STEPS, TARGET, check_core, fault, inspect_plan, require_action, view)
+from desktop_plan import (PUBLIC_35, PUBLIC_36, STEPS, TARGET, check_core, fault, inspect_plan, require_action, view)
 from desktop_tmr import ARCHIVES, INTEGRATIONS, STEAM, check_archive
 from package_host import protected
 from package_wire import decode
@@ -234,11 +234,12 @@ def with_manager(result, manager):
 
 
 class DesktopController:
-    def __init__(self, payload, *, inspect=inspect_plan, uid=None, status_reader=None):
+    def __init__(self, payload, *, inspect=inspect_plan, uid=None, status_reader=None, usb_reader=None):
         self.payload = payload
         self.uid = os.getuid() if uid is None else uid
         self.inspect_plan = inspect
         self.status_reader = status_reader
+        self.usb_reader = usb_reader
         self.lock = threading.Lock()
         self.pending = None
         self.pause_token = None
@@ -256,7 +257,7 @@ class DesktopController:
                 except (BackendError, OSError, subprocess.SubprocessError):
                     return dict(result, state='blocked', error='unsupported_runtime', actions=[], fingerprint='')
                 self.probed = True
-            if result.get('installed') == PUBLIC_35 and 'resume' in result['actions']:
+            if result.get('installed') in (PUBLIC_35, PUBLIC_36) and 'resume' in result['actions']:
                 manager = self.status_reader(result['state']) if self.status_reader else None
                 if manager and direct_pause(manager) and valid_return_status(manager):
                     return dict(result, manager=manager, state='paused', actions=['resume'], auto_update=False)
@@ -287,7 +288,12 @@ class DesktopController:
 
     def inspect(self):
         with self.lock:
-            return self._remember(self._inspect())
+            result = self._remember(self._inspect())
+            # Display-only data. Keep it outside the approved transaction
+            # fingerprint, privileged planner and manager decision paths.
+            if self.usb_reader and result['state'] in ('missing', 'active', 'ready', 'waiting'):
+                return dict(result, unknown_usb=self.usb_reader())
+            return result
 
     def execute(self, action, fingerprint, progress):
         if not self.lock.acquire(blocking=False):

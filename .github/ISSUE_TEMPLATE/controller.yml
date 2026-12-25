@@ -1,24 +1,26 @@
-name: Controller features
-description: Report issues with connections, inputs, stick calibration, vibration, motion or battery readings.
+name: Controller feedback
+description: Confirm a working G7 Pro edition or report a controller issue.
 body:
   - type: markdown
     attributes:
       value: |
         **Du kannst auf Deutsch antworten.** This report will be public.
+        Funktioniert dein G7 Pro? Nenne bitte deine Edition, die USB-ID und was du getestet hast.
+        If your G7 Pro works, please include the edition, USB ID and features you tried.
         Leave out names, passwords, device serial numbers, file paths and raw logs.
         Use what you already observed. There is no need to repeat a calibration or test.
   - type: input
     id: controller
     attributes:
       label: Which controller and connection were you using?
-      description: Include the edition if you know it.
+      description: Include your edition and receiver ID, for example Wuchang Fallen Feathers (3537:10A8).
       placeholder: GameSir G7 Pro with the 2.4 GHz USB receiver
     validations:
       required: true
   - type: dropdown
     id: feature
     attributes:
-      label: Which feature is affected?
+      label: Which features did you try?
       multiple: true
       options:
         - Detection or reconnection
@@ -32,14 +34,14 @@ body:
   - type: input
     id: environment
     attributes:
-      label: Where did you notice it?
+      label: Which system did you use?
       description: Mention your Linux distribution and the app or game. Add the driver version if you know it.
       placeholder: Garuda Linux, Steam Input and the Control Center
   - type: textarea
     id: behavior
     attributes:
-      label: What did you expect, and what happened instead?
-      description: Describe what you did just before the problem. If the same control worked elsewhere, tell us where.
+      label: What worked or went wrong?
+      description: For a confirmation, list only the features you tried. For a problem, describe what happened and what you expected.
     validations:
       required: true
   - type: input

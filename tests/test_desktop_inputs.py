@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/control_center'))
 import desktop_inputs as inputs
 import desktop_vibration as vibration
+from g7_family import EXPERIMENTAL_PIDS, EDITIONS
 
 
 class FakeNodes(dict):
@@ -67,6 +68,22 @@ class InputTests(unittest.TestCase):
         (usb / 'idProduct').write_text(pid)
         (usb / 'busnum').write_text('2\n')
         (usb / 'devnum').write_text(str(n))
+        if pid in EXPERIMENTAL_PIDS:
+            (usb / 'bConfigurationValue').write_text('1')
+            (usb / 'product').write_text('GameSir-G7 Pro')
+            for index in range(2):
+                part = usb / f'{port}:1.{index}'
+                part.mkdir(exist_ok=True)
+                for key, value in (('bInterfaceNumber', str(index)), ('bAlternateSetting', '0'),
+                                   ('bInterfaceClass', 'ff'), ('bInterfaceSubClass', '47'),
+                                   ('bInterfaceProtocol', 'd0')):
+                    (part / key).write_text(value)
+            for endpoint in ('02', '82'):
+                ep = interface / ('ep_' + endpoint)
+                ep.mkdir()
+                (ep / 'bEndpointAddress').write_text(endpoint)
+                (ep / 'bmAttributes').write_text('03')
+                (ep / 'wMaxPacketSize').write_text('0040')
         (interface / 'driver').symlink_to(self.driver)
         (self.driver / interface.name).symlink_to(interface)
         supply = interface / 'power_supply' / ('gsnative-battery-' + interface.name)
@@ -178,6 +195,54 @@ class InputTests(unittest.TestCase):
 
     def test_sunset_keeps_share_m_and_all_four_paddles_separate(self):
         self.check_edition_inputs('0924')
+
+    def test_experimental_receivers_keep_inputs_separate_and_require_verified_gip(self):
+        self.assertEqual(len(EDITIONS), 20)
+        self.assertEqual(len(EXPERIMENTAL_PIDS), 16)
+        for i, pid in enumerate(sorted(EXPERIMENTAL_PIDS), start=1):
+            with self.subTest(pid=pid):
+                port = f'2-{i}'
+                interface, _ = self.bind(port=port, pid=pid, n=i * 2)
+                reader = inputs.LiveReader(port=port)
+                self.buttons = {167, 704, 705, 706, 707, 708}
+                data = reader.sample()
+                self.assertEqual(data['pid'], pid)
+                self.assertEqual(data['battery'], 67)
+                self.assertEqual(data['buttons'], ['L4', 'R4', 'L5', 'R5', 'Share', 'M'])
+                self.assertEqual(len(data['gyro']), 3)
+                reader.close()
+                self.assertEqual(inputs.unrecognized_usb(), ())
+                (interface / 'ep_02' / 'bmAttributes').write_text('02')
+                self.assertEqual(reader.sample()['error'], 'absent')
+                self.assertIn('3537:' + pid, inputs.unrecognized_usb()[0])
+                (interface / 'ep_02' / 'bmAttributes').write_text('03')
+        self.assertFalse(self.fds)
+
+    def test_t4_collision_and_unknown_usb_metadata_are_never_control_targets(self):
+        interface, _ = self.bind(pid='1004')
+        device = interface.parent
+        (device / 'product').write_text('GameSir T4 Kaleid')
+        (device / 'serial').write_text('NEVER-COPY-ME')
+        (device / 'bcdDevice').write_text('0155')
+        self.inactive('absent')
+        self.assertEqual(inputs.unrecognized_usb(),
+                         ('3537:1004  bcdDevice=0155  IF0=ff/47/d0  IF1=ff/47/d0  '
+                          'IF0_EP=02/03/0040,82/03/0040  driver=other  product=other',))
+        (device / 'idProduct').write_text('aaBB')
+        (device / 'product').write_text('NEVER-COPY-ME')
+        (device / 'bcdDevice').write_text('1234\nprivate-path')
+        (interface / 'bInterfaceClass').write_text('NEVER-COPY-ME')
+        self.inactive('absent')
+        self.assertEqual(inputs.unrecognized_usb(),
+                         ('3537:aabb  bcdDevice=?  IF0=?/47/d0  IF1=ff/47/d0  '
+                          'IF0_EP=02/03/0040,82/03/0040  driver=other  product=other',))
+        for pid in ('100a', '1022', '0575', 'foo', '0001\nprivate', 'aaaaa'):
+            (device / 'idProduct').write_text(pid)
+            self.assertEqual(inputs.unrecognized_usb(), ())
+        (device / 'idProduct').write_text('aaBB')
+        (device / 'idVendor').write_text('1111')
+        self.assertEqual(inputs.unrecognized_usb(), ())
+        self.assertFalse(self.opened)
 
     def check_edition_inputs(self, pid):
         interface, supply = self.bind(pid=pid)

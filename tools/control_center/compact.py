@@ -4,14 +4,15 @@ import threading
 import time
 
 from PySide6.QtCore import QObject, Property, QRunnable, QThreadPool, QTimer, Signal, Slot
+from PySide6.QtGui import QGuiApplication
 
 from desktop_client import direct_pause, recoverable, valid_return_status
 from desktop_ui import token
-from desktop_inputs import NATIVE_PIDS
+from g7_family import EDITIONS, EXPERIMENTAL_PIDS, NATIVE_PIDS
 from gyro_pose import GyroPose
 from desktop_plan import TARGET
 from compact_catalog import APP_VERSION
-from desktop_steam import open_library
+from desktop_steam import open_feedback, open_library
 from i18n import CATALOGS
 from tmr_bridge import CalibrationLive
 
@@ -52,6 +53,7 @@ class CompactModel(QObject):
         self.setup, self.reader = setup, reader
         self.update, self.vibrate = update, vibrate
         self.dialog = self.result = self.update_status = self.remote_app = ''
+        self.feedback_failed = ''
         self.task = self.read = None
         self.cancelled = threading.Event()
         self.sample = EMPTY
@@ -283,6 +285,10 @@ class CompactModel(QObject):
                           'Resume to repair. Uninstall only with USB ID 100a or the receiver unplugged.')
                 if pid == '106b':
                     status = tr('xpad aktiv · Testphase', 'xpad active · Preview')
+            elif pid == '1004':
+                status = tr('xpad aktiv · Testphase', 'xpad active · Preview')
+                hint = tr('xpad kann White als T4 Kaleid erkennen. Bei fehlender Eingabe „Fortsetzen“ wählen.',
+                          'xpad may see White as a T4 Kaleid. Choose Resume if controls stop working.')
             else:
                 hint = tr('xpad nutzt die bisherige USB-Kennung.', 'xpad uses the same USB ID.')
                 if 'resume' in self.setup.snapshot.get('actions', ()):
@@ -306,6 +312,19 @@ class CompactModel(QObject):
             status += f' · {remaining} s'
         return status, hint, detail
 
+    @Slot(result=bool)
+    def copyDiagnostics(self):
+        """Only fixed app versions and the sanitized, display-only USB summary."""
+        if self.reserved() or not self.panel() or not self.view['unknownUSB']:
+            return False
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is None:
+            return False
+        lines = (f'GameSir Control Center {APP_VERSION} | bundled driver {TARGET}',
+                 *self.setup.snapshot['unknown_usb'])
+        clipboard.setText('\n'.join(lines))
+        return True
+
     @Property('QVariantMap', notify=changed)
     def view(self):
         tr, data = self.tr, self.setup.snapshot
@@ -319,11 +338,21 @@ class CompactModel(QObject):
         check_only = phase in CHECK_ONLY
         sample = EMPTY if paused or phase not in ('', 'active') else self.sample
         connected = sample['connected']
-        edition = sample.get('pid')
-        preview = edition in ('106b', '0924')
-        hint = detail = ''
+        pid = sample.get('pid') or (manager.get('pid') if phase != 'unknown' else '')
+        edition = EDITIONS.get(pid, '')
+        experimental = pid in EXPERIMENTAL_PIDS
+        preview = experimental or pid in ('106b', '0924')
+        usb = data.get('unknown_usb') if not paused and not check_only else ()
+        unknown_only = bool(usb and phase in ('', 'idle') and sample['error'] == 'absent'
+                            and not pid and state == 'missing')
+        hint = detail = notice = ''
         if paused or check_only or phase == 'receiver_wait':
             status, hint, detail = self.session_message(phase, manager)
+        elif unknown_only:
+            status = tr('Gerät nicht zugeordnet', 'Unrecognized device')
+            detail = 'USB ' + usb[0].split()[0]
+            hint = tr('USB-Daten ohne Seriennummern. Nur für die Zwischenablage.',
+                      'USB details without serial numbers. Clipboard only.')
         elif connected and preview:
             status = tr('Verbunden · Testphase', 'Connected · Preview')
         elif connected:
@@ -352,21 +381,36 @@ class CompactModel(QObject):
             hint = tr('Prüfe den Gerätezugriff deiner Sitzung.', 'Check device permissions for this session.')
         elif sample['error'] == 'unavailable':
             hint = tr('Eingaben nicht lesbar. Empfänger erneut anschließen.', 'Cannot read inputs. Reconnect receiver.')
+        feedback = bool(experimental and connected and not hint and not self.live.blocked
+                        and state in ('active', 'ready', 'waiting', 'missing'))
         if self.live.blocked:
             hint = tr('Kalibrierung unklar. Prüfe den Controller, bevor du die App erneut öffnest.',
                       'Calibration uncertain. Check your controller before reopening the app.')
-        elif preview:
-            notice = self.texts['sunset_notice' if edition == '0924' else 'dd2_notice']
-            hint = (hint + ' ' + notice).strip()
+        elif preview and sample.get('pid'):
+            notice = self.texts['experimental_notice' if experimental else
+                                'sunset_notice' if pid == '0924' else 'dd2_notice']
+            if feedback:
+                if self.feedback_failed == pid:
+                    hint = tr('Browser konnte nicht geöffnet werden. ', 'Could not open browser. ') + (
+                        'github.com/RetroGamerGER/gamesir-native-linux/issues')
+                else:
+                    hint = tr('Bisher nur simuliert. Funktioniert alles? Bitte bestätige das auf GitHub mit deiner Edition und USB-ID ',
+                              'Only tested in simulation. Does it work? Please confirm on GitHub with your edition and USB ID ') + (
+                                  '3537:' + pid.upper() + '.')
+            elif not hint or not experimental:
+                hint = (hint + ' ' + notice).strip()
         steam = bool(data.get('steam'))
         gamescope = bool(data.get('gamescope'))
-        actions = () if check_only else data.get('actions', ())
-        return dict(sample, hasM1=edition in ('106b', '0924'), appVersion=APP_VERSION, remoteApp=self.remote_app, bundled=TARGET, installed=token(data.get('installed')), paused=paused, steam=steam, gamescope=gamescope,
+        actions = () if check_only or unknown_only else data.get('actions', ())
+        return dict(sample, hasM1=preview, edition=edition, experimental=experimental, editionNotice=notice,
+                    unknownUSB=bool(usb), unknownOnly=unknown_only, feedback=feedback,
+                    appVersion=APP_VERSION, remoteApp=self.remote_app, bundled=TARGET,
+                    installed=token(data.get('installed')), paused=paused, steam=steam, gamescope=gamescope,
                     distro={'garuda': 'Garuda', 'cachyos': 'CachyOS'}.get(data.get('distribution'), ''),
                     busy=bool(self.setup.job or self.live.session_active or self.task), blocked=self.live.blocked,
                     status=status, hint=hint, managerPhase=phase, receiverDetail=detail,
                     returnState=manager.get('return_state', '') if phase in ('paused', 'blocked') else '',
-                    checkOnly=check_only, canTest=phase in ('', 'active') and not paused,
+                    checkOnly=check_only, canTest=phase in ('', 'active') and not paused and not unknown_only,
                     canCalibrate=self.allow_calibration(),
                     canVibrate=bool(connected and sample.get('pid') in NATIVE_PIDS
                                     and self.vibrate and state not in ('repair', 'newer', 'paused')),
@@ -385,7 +429,7 @@ class CompactModel(QObject):
             if info['canRecover']:
                 self.setup.auxiliary(name)
             return
-        if info['checkOnly'] and name != 'updates':
+        if (info['checkOnly'] or info['unknownOnly']) and name != 'updates':
             return
         if (name in ('pause', 'resume') and info['managerPhase']
                 and (not info['canPause'] or (name == 'resume') != info['paused'])):
@@ -481,6 +525,26 @@ class CompactModel(QObject):
                     self.setup.settings.sync()
             self.result = token(value) or 'error'
         self.sync()
+
+    @Slot()
+    def openFeedback(self):
+        if self.setup.closed or self.reserved() or self.setup.job or not self.view['feedback']:
+            return
+        self.feedback_failed = ''
+        self.task = Task(open_feedback, self.feedbackComplete)
+        self.jobs.start(self.task)
+        self.changed.emit()
+
+    @Slot(object)
+    def feedbackComplete(self, result):
+        if self.task is None or self.sender() is not self.task.signals:
+            return
+        self.task = None
+        if not self.setup.closed:
+            if result not in ('ok', 'pending'):
+                self.feedback_failed = self.sample.get('pid', '')
+            self.sync()
+            self.changed.emit()
 
     @Slot()
     def openSteam(self):

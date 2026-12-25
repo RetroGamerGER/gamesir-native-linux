@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 pkgname=gamesir-native-tmr-helper
 pkgver=0.1.0.alpha1
-pkgrel=6
+pkgrel=8
 pkgdesc='Experimental scoped GameSir TMR calibration permission helper'
 arch=('any')
 license=('GPL-2.0-only')

@@ -33,14 +33,14 @@ class Launcher(unittest.TestCase):
         self.entry = self.home / '.local/share/applications' / menu.ENTRY
         self.entry.parent.mkdir()
         self.versions, self.raw, self.data, self.paths = {}, {}, {}, {}
-        for n in (25, 26, 27, 28, 31, 32):
+        for n in (25, 26, 27, 28, 31, 32, 33):
             item = future(n, same_driver=True)
             data = DATA[:100] + str(n).encode()
             sha = hashlib.sha256(data).hexdigest()
             item['app'].update(sha256=sha, size=len(data))
             self.versions[n], self.raw[n], self.data[n] = item, encode(item), data
             self.paths[n] = self.store.directory / (sha + '.AppImage')
-            if n < 32:
+            if n < 33:
                 (self.receipts / f'{n}.json').write_bytes(self.raw[n])
 
     def download(self, n):
@@ -86,7 +86,7 @@ class Launcher(unittest.TestCase):
         self.verify_pair(28, 27)
         os.environ['APPIMAGE'] = str(self.stable)
         inode = self.entry.stat().st_ino
-        for n, prior in ((31, 28), (32, 31)):
+        for n, prior in ((31, 28), (32, 31), (33, 32)):
             self.download(n)
             self.store.activate(self.raw[n])
             self.promote(n, prior)
@@ -117,10 +117,10 @@ class Launcher(unittest.TestCase):
         self.promote(32, None)
         self.verify_pair(32, 31)
 
-    def test_alpha25_stable_starter_skips_straight_to_alpha32(self):
-        self.setup_menu(versioned=False, starter=25, previous=None, target=32)
-        self.promote(32, None)
-        self.verify_pair(32, 25)
+    def test_alpha25_stable_starter_skips_straight_to_alpha33(self):
+        self.setup_menu(versioned=False, starter=25, previous=None, target=33)
+        self.promote(33, None)
+        self.verify_pair(33, 25)
 
     def test_damaged_download_never_replaces_menu(self):
         self.setup_menu()
@@ -249,18 +249,18 @@ class Launcher(unittest.TestCase):
 
     def test_broken_ack_never_switches_menu(self):
         self.setup_menu(starter=28, previous=None, target=31)
-        self.download(32)
+        self.download(33)
         def broken(path, record, commit, cancelled):
             commit()
             raise BrokenPipeError()
         self.app.start = broken
         with self.assertRaises(BrokenPipeError):
-            self.app._open(self.versions[32], self.raw[32], True, lambda: False, lambda *args: None)
+            self.app._open(self.versions[33], self.raw[33], True, lambda: False, lambda *args: None)
         self.assertEqual(self.store.installed(), self.raw[31])
         self.assertEqual(self.paths[31].read_bytes(), self.data[31])
         self.assertEqual(self.start.read_bytes(), self.data[28])
         self.assertFalse(self.stable.exists())
-        self.assertIsNone(self.store.pending_menu(self.versions[32]))
+        self.assertIsNone(self.store.pending_menu(self.versions[33]))
 
     def retry_stable(self):
         os.environ['APPIMAGE'] = str(self.stable)

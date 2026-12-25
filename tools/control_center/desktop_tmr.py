@@ -17,10 +17,10 @@ TMR = 'gamesir-native-tmr-helper'
 STEAM = 'gamesir-native-steam'
 GAMESCOPE = 'gamesir-native-steam-gamescope'
 ARCHIVES = {
-    'tmr.pkg.tar.gz': (TMR, '0.1.0.alpha1-7', 21280,
-                       '3b935a2c46d62fc5edda08af4316bf5b6104a534bd155b294b2dfa0783ba87e0'),
-    'steam.pkg.tar.zst': (STEAM, '0.1.0.alpha3-2', 22627,
-                          'ba8156fd3c84015734e442f626a1968f12c51473e3b969f4cd12b65ff46139a1'),
+    'tmr.pkg.tar.gz': (TMR, '0.1.0.alpha1-9', 22624,
+                       'aa693e1203b93fd4c13a53e7896928ff03baf7cb45b2000354d8e6810664b218'),
+    'steam.pkg.tar.zst': (STEAM, '0.1.0.alpha3-3', 23018,
+                          'a072177f969eb19969e735125374c7a0e8f069284162c074fbcedce953643030'),
     'gamescope.pkg.tar.zst': (GAMESCOPE, '0.1.0.alpha1-1', 41295,
                               '33a77a04c46c74220e42a5c84e777c4f3316fdf53f61387f0fde3d019b9f3058'),
 }
@@ -37,6 +37,8 @@ HELPER_FILES = {
         '0f44ffa3ab10ec421977b4ced29478e6dc697888776f8cdcab3931d3bc47ca14',
     '/usr/lib/gamesir-control-center/tmr-maintenance/execute':
         '7c1e41630ccf76643395973b2735d62965683be39d5a53bb25742547e3a86a26',
+    '/usr/lib/gamesir-control-center/tmr-maintenance/g7_family.py':
+        'f2843da06f508de246bf0756ad329a4a4ce2ce90f3810b0b290fb2fb4eaf989b',
     '/usr/lib/gamesir-control-center/tmr-maintenance/stick_calibration.py':
         '51af2c28138d36e2992be49e7d7257ca79455165604a0ffd96df7357aaa3be89',
     '/usr/lib/gamesir-control-center/tmr-maintenance/tmr_channel.py':
@@ -44,7 +46,7 @@ HELPER_FILES = {
     '/usr/lib/gamesir-control-center/tmr-maintenance/tmr_helper.py':
         'e7aa0310a75f09e8880241af78fd905c250ba82823556b209196445b55d93a77',
     '/usr/lib/gamesir-control-center/tmr-maintenance/tmr_wire.py':
-        '58f6b3cf653edce0ae439a2b7e849df6df3298ce13fd20bd0f40e0a1d67cc670',
+        'a333a40831993dc92cf884fd350b9bd31d84fa39d48431a8a656dc78bc71d8e3',
     '/usr/share/polkit-1/actions/io.github.RetroGamerGER.gamesir_native.control_center.tmr.policy':
         '9b9684c68e56214398147f88b6658bb3b137e8e1440d05a0668aa813e8029341',
 }
@@ -86,7 +88,7 @@ def override_enabled():
 def helper_installed(inventory):
     """Report opt-in files only. The live option is private to the manager."""
     version = inventory.get(TMR)
-    if version not in ('0.1.0.alpha1-6', VERSIONS[TMR]):
+    if version not in ('0.1.0.alpha1-8', VERSIONS[TMR]):
         return False
     try:
         override = override_enabled()

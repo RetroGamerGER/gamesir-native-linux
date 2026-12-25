@@ -21,6 +21,8 @@ Image {
             return '<path d="M7.4 5.2c-2.5 0-3.6 1.5-4.1 3.8l-1.6 7.4c-.5 2.4 1.8 3.5 3.5 2.1l3.3-3.2h7l3.3 3.2c1.7 1.4 4 .3 3.5-2.1L20.7 9c-.5-2.3-1.6-3.8-4.1-3.8z"/><path d="M5.5 10.1h4.4m-2.2-2.2v4.4m7.2-1.2h.1m2.8-2.2h.1" stroke-width="2.1"/>'
         case "radio":
             return '<path d="M3 9a14 14 0 0 1 18 0M6 12.5a9.5 9.5 0 0 1 12 0m-9 3.2q3-2.6 6 0"/><circle cx="12" cy="19" r="1" fill="' + ink + '"/>'
+        case "usb":
+            return '<rect x="5" y="9" width="14" height="13" rx="3"/><path d="M7 9V2h10v7m-7-4v1m4-1v1m-5 9h6"/>'
         case "target":
             return '<circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="3.2"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/>'
         case "keys":

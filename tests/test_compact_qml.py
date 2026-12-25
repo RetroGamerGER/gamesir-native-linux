@@ -5,11 +5,12 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from test_desktop_ui import Controller, fixture
 from compact import CompactModel, EMPTY
 from desktop_ui import create_desktop
+from g7_family import EDITIONS, EXPERIMENTAL_PIDS
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
@@ -132,6 +133,88 @@ class CompactDashboard(unittest.TestCase):
                 self.assertTrue(self.item('compact' + name).isEnabled())
         self.assertFalse(self.driver.writes)
 
+    def test_all_edition_names_experimental_notice_and_full_controls(self):
+        self.open()
+        for language, marker in (('de', 'Testphase'), ('en', 'Preview')):
+            self.model.setLanguage(language)
+            for pid, name in EDITIONS.items():
+                with self.subTest(pid=pid, lang=language):
+                    self.panel.sample.update(pid=pid)
+                    self.panel.changed.emit()
+                    self.assertEqual(self.item('compactEdition').property('text'), name)
+                    self.assertTrue(self.panel.view['edition'])
+                    if pid in EXPERIMENTAL_PIDS:
+                        self.assertTrue(self.panel.view['experimental'])
+                        self.assertTrue(self.panel.view['hasM1'])
+                        self.assertIn(marker, self.item('compactStatus').property('text'))
+                        hint = self.item('compactHint').property('text')
+                        self.assertIn('simul', hint.lower())
+                        self.assertIn('GitHub', hint)
+                        self.assertIn('3537:' + pid.upper(), hint)
+                        self.assertIn('GitHub', self.item('compactFeedback').property('text'))
+                        self.assertNotIn('Dragon', self.panel.view['editionNotice'])
+                    for feature in ('Inputs', 'Paddles', 'Gyro', 'Steam', 'Gamescope', 'Vibration', 'Calibrate'):
+                        self.assertTrue(self.item('compact' + feature).isEnabled(), feature)
+        self.assertFalse(self.engine.qml_errors or self.driver.writes)
+
+    def test_optional_confirmation_link_is_scoped_and_never_submits(self):
+        with patch('compact.open_feedback', return_value='ok') as opener:
+            self.open()
+            self.assertFalse(self.window.findChild(QObject, 'compactFeedback').isVisible())
+            self.panel.openFeedback()
+            self.panel.sample.update(pid='10a8')
+            self.panel.changed.emit()
+            opener.assert_not_called()
+            self.click('compactFeedback')
+            self.wait(lambda: self.panel.task is None)
+            opener.assert_called_once_with()
+            opener.return_value = 'error'
+            self.click('compactFeedback')
+            self.wait(lambda: self.panel.task is None)
+            self.assertIn('github.com/', self.item('compactHint').property('text'))
+            self.panel.sample = EMPTY
+            self.panel.changed.emit()
+            self.panel.openFeedback()
+            self.assertEqual(opener.call_count, 2)
+            self.assertFalse(self.driver.writes)
+
+    def test_unknown_usb_only_copies_on_request_and_never_appears_as_white(self):
+        report = ('3537:1004  bcdDevice=0155  IF0=ff/5d/01  driver=xpad  product=other',)
+        manager = dict(phase='idle', paused=False, pid='', driver='', remaining=0)
+        with patch('compact.QGuiApplication') as application:
+            copied = application.clipboard.return_value.setText
+            self.open('missing', receiver='missing', manager=manager, unknown_usb=report,
+                      actions=['pause', 'steam_on', 'gamescope_on'])
+            self.panel.sample = EMPTY
+            self.panel.changed.emit()
+            self.assertEqual(self.item('compactProduct').property('text'), 'GameSir USB')
+            self.assertFalse(self.panel.view['edition'])
+            self.assertIn('3537:1004', self.item('compactReceiverDetail').property('text'))
+            for feature in ('Inputs', 'Paddles', 'Gyro', 'Vibration', 'Pause', 'Steam', 'Gamescope'):
+                self.assertFalse(self.item('compact' + feature).isEnabled(), feature)
+            self.assertFalse(self.window.findChild(QObject, 'compactCalibrate').isVisible())
+            copied.assert_not_called()
+            self.assertIn('Seriennummern', self.item('compactHint').property('text'))
+            self.click('compactEn')
+            self.assertIn('serial numbers', self.item('compactHint').property('text'))
+            self.click('compactCopyDiagnostics')
+            copied.assert_called_once()
+            self.assertEqual(copied.call_args.args[0].splitlines()[1:], list(report))
+            self.assertEqual(self.item('compactCopyDiagnostics').property('text'), 'Copied')
+            self.model.receive(fixture('missing', manager=manager))
+            self.assertFalse(self.panel.copyDiagnostics())
+            self.assertFalse(self.window.findChild(QObject, 'compactCopyDiagnostics').isVisible())
+            copied.assert_called_once()
+        self.assertFalse(self.engine.qml_errors or self.driver.writes)
+
+    def test_mixed_unknown_and_supported_usb_keeps_live_device_usable(self):
+        self.open(unknown_usb=('3537:aabb  bcdDevice=?  IF0=?/?/?  driver=?  product=?',))
+        self.assertEqual(self.item('compactEdition').property('text'), EDITIONS['109c'])
+        self.assertTrue(self.item('compactCalibrate').isEnabled())
+        self.item('compactExtraDiagnostics')
+        self.assertFalse(self.window.findChild(QObject, 'compactCopyDiagnostics').isVisible())
+        self.assertFalse(self.engine.qml_errors or self.driver.writes)
+
     def test_dd2_all_actions_and_pending_hardware_notice_in_both_languages(self):
         self.open()
         self.panel.sample.update(pid='106b')
@@ -164,7 +247,7 @@ class CompactDashboard(unittest.TestCase):
             self.item('desktopConfirm')
             self.click('desktopCancel')
             self.item('compactDashboard')
-        self.model.receive(fixture('newer', installed='0.1.0.alpha3-37'))
+        self.model.receive(fixture('newer', installed='0.1.0.alpha3-38'))
         for name in ('Repair', 'Remove'):
             self.assertFalse(self.item('compact' + name).isEnabled())
         self.assertFalse(self.driver.writes)
@@ -199,7 +282,7 @@ class CompactDashboard(unittest.TestCase):
         self.wait(lambda: self.model.step == 'building')
         self.assertIn('aktualisieren', self.item('compactSetupTitle').property('text'))
         self.assertEqual(self.item('compactStep2').property('text'),
-                         '0.1.0.alpha3-26  →  0.1.0.alpha3-36')
+                         '0.1.0.alpha3-26  →  0.1.0.alpha3-37')
         self.assertFalse(self.model.review)
         self.assertIn('Neustart', self.item('compactInstallationNotice').property('text'))
         self.assertIn('Vibrationsmotoren', self.item('compactInstallationNotice').property('text'))
@@ -225,7 +308,7 @@ class CompactDashboard(unittest.TestCase):
             status = self.item('compactInstallationStatus')
             self.assertIn(keep, status.property('text'))
             self.assertIn(restart, status.property('text'))
-            self.assertEqual(self.item('compactStep2').property('text'), '0.1.0.alpha3-24  →  0.1.0.alpha3-36')
+            self.assertEqual(self.item('compactStep2').property('text'), '0.1.0.alpha3-24  →  0.1.0.alpha3-37')
             self.assertFalse(self.model.review)
         self.driver.result = fixture('scheduled', installed='0.1.0.alpha3-24', actions=[], auto_update=False,
                                      fingerprint='', step='', error='')
@@ -238,7 +321,7 @@ class CompactDashboard(unittest.TestCase):
             self.assertEqual(self.item('compactSetupTitle').property('text'), title)
             self.assertIn(close, self.item('compactInstallationStatus').property('text'))
             self.assertEqual(self.item('compactStep1').property('text'), installed + '  ·  0.1.0.alpha3-24')
-            self.assertEqual(self.item('compactStep2').property('text'), planned + '  ·  0.1.0.alpha3-36')
+            self.assertEqual(self.item('compactStep2').property('text'), planned + '  ·  0.1.0.alpha3-37')
             self.assertIn('kernel', self.item('compactInstallationStatus').property('text').lower())
         self.assertFalse(self.model.timer.isActive())
         self.assertFalse(self.model.view['busy'])
@@ -384,6 +467,7 @@ class CompactDashboard(unittest.TestCase):
             ('paused', 'absent', '', '', 'Empfänger entfernt', 'Receiver removed'),
             ('paused', 'native', '109c', 'free', 'Empfänger im nativen Modus', 'Receiver in native mode'),
             ('paused', 'xpad', '106b', 'xpad', 'xpad aktiv · Testphase', 'xpad active · Preview'),
+            ('paused', 'xpad', '1004', 'xpad', 'xpad aktiv · Testphase', 'xpad active · Preview'),
             *(('paused', 'xpad', pid, 'xpad', 'Xbox-Treiber aktiv', 'Xbox driver active')
               for pid in ('109c', '105e', '0924')),
             ('paused', 'stock', '100a', 'xpad', 'Xbox-Modus bestätigt', 'Xbox mode confirmed'))
@@ -397,6 +481,9 @@ class CompactDashboard(unittest.TestCase):
                     QTest.qWait(20)
                     self.assertEqual(self.item('compactStatus').property('text'), text)
                     hint = self.item('compactHint').property('text')
+                    if pid == '1004':
+                        self.assertIn('T4 Kaleid', hint)
+                        self.assertIn('Fortsetzen' if code == 'de' else 'Resume', hint)
                     if phase == 'blocked':
                         self.assertIn('nur diesen empfänger ab' if code == 'de' else 'unplug only this receiver',
                                       hint.lower())
@@ -416,7 +503,7 @@ class CompactDashboard(unittest.TestCase):
                         self.assertIn('xpad', self.item('compactReceiverDetail').property('text'))
                         self.assertEqual('100a' in hint, pid in ('109c', '106b'))
                         for control in ('Repair', 'Remove'):
-                            self.assertEqual(self.item('compact' + control).isEnabled(), pid in ('105e', '0924'))
+                            self.assertEqual(self.item('compact' + control).isEnabled(), pid in ('105e', '0924', '1004'))
                     self.assertFalse(self.panel.view['connected'] or self.panel.view['canCalibrate']
                                      or self.panel.view['canTest'] or self.panel.view['canVibrate'])
                     label = (width, phase, result, code)

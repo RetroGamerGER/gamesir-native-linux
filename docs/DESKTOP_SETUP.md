@@ -2,6 +2,15 @@
 
 [English overview](../README.md#setup) · [Deutsch](../README.de.md#einrichtung) · [Updates](COMPACT_UPDATES.md)
 
+## Local alpha33 test build
+
+Driver `-37` adds 16 experimental 2.4 GHz receiver profiles to the four
+existing ones. See the [complete list and test scope](G7_PRO_VARIANTS.md).
+If your edition works, choose **Open GitHub** and tell us the edition printed
+on your controller or box, the USB ID shown in the app, and which features
+you tried. The button opens a public issue form without attaching device
+data. You choose what to submit. Leave out serial numbers and raw logs.
+
 ## Control Center alpha32
 
 [Download and verify alpha32](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_15.md#english) for CachyOS or Garuda Linux on x86-64.

@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 from test_desktop_ui import Controller, fixture, ROOT
 from compact import CompactModel, EMPTY
 from gyro_pose import GyroPose
+from g7_family import EXPERIMENTAL_PIDS
 from desktop_client import DesktopController
 from desktop_plan import PREVIOUS, TARGET
 from desktop_ui import create_desktop
@@ -85,7 +86,7 @@ class Compact(unittest.TestCase):
                                               error='', gyro=[1, 0, -.5], buttons=['L4'], lt=.5)
         self.vibrate = Mock(return_value='ok')
         self.calibrate = Mock()
-        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha32'},
+        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha33'},
                                           'driver': {'version': TARGET}}, b'fixture'))
 
     def open(self, initial=None, auto=True, *, updater=None, forwarded=False):
@@ -187,8 +188,8 @@ class Compact(unittest.TestCase):
     def test_manual_check_hands_off_verified_bytes_and_closes_dialog_once(self):
         updater = Mock()
         updater.run.side_effect = ['local', 'cancelled']
-        self.update.return_value = ({'app': {'version': '0.1.0.alpha33'},
-                                     'driver': {'version': '0.1.0.alpha3-37'}}, b'future')
+        self.update.return_value = ({'app': {'version': '0.1.0.alpha34'},
+                                     'driver': {'version': '0.1.0.alpha3-38'}}, b'future')
         self.open(updater=updater)
         self.model.setAutomaticUpdates(False)
         self.panel.action('updates')
@@ -222,7 +223,7 @@ class Compact(unittest.TestCase):
     def test_unverified_or_wrong_version_never_prompts(self):
         self.open(fixture('repair', installed=PREVIOUS, auto_update=False))
         self.assertFalse(self.controller.writes)
-        for changes in (dict(installed=TARGET), dict(installed='0.1.0.alpha3-37'),
+        for changes in (dict(installed=TARGET), dict(installed='0.1.0.alpha3-38'),
                         dict(installed='0.1.0.alpha3-20.2'), dict(distribution='arch'),
                         dict(error='host_changed'), dict(actions=[]), dict(fingerprint='')):
             self.model.auto_install = True
@@ -279,7 +280,7 @@ class Compact(unittest.TestCase):
         self.assertFalse(self.model.view['canInstall'])
 
     def test_newer_is_read_only_even_with_bogus_actions(self):
-        self.open(fixture('newer', installed='0.1.0.alpha3-37', tmr=True, actions=['remove', 'repair', 'pause']))
+        self.open(fixture('newer', installed='0.1.0.alpha3-38', tmr=True, actions=['remove', 'repair', 'pause']))
         self.wait(lambda: self.panel.view['connected'])
         for action in ('calibrate', 'vibration', 'pause', 'resume', 'steam', 'gamescope'):
             self.panel.action(action)
@@ -476,6 +477,9 @@ class Compact(unittest.TestCase):
     def test_sunset_calibration_uses_explicit_target_and_no_automatic_submission(self):
         self.check_calibration('0924', 'GameSir G7 Pro Sunset BLVD')
 
+    def test_wuchang_calibration_labels_the_experimental_target(self):
+        self.check_calibration('10a8', 'GameSir G7 Pro Wuchang Fallen Feathers')
+
     def check_calibration(self, pid, label):
         self.reader.sample.return_value = dict(self.reader.sample.return_value, pid=pid)
         target = {'pid': int(pid, 16), 'port': '1-1', 'port_token': 11, 'instance_token': 22}
@@ -509,7 +513,9 @@ class Compact(unittest.TestCase):
         choices = self.window.findChild(QObject, 'calibrationTarget')
         self.assertEqual(choices.property('currentText'), label + ' · USB 1-1')
         notice = self.window.findChild(QObject, 'calibrationDD2Notice')
-        self.assertEqual(notice.isVisible(), pid in ('106b', '0924'))
+        self.assertEqual(notice.isVisible(), pid in ('106b', '0924') or pid in EXPERIMENTAL_PIDS)
+        if pid in EXPERIMENTAL_PIDS:
+            self.assertIn('simul', notice.property('text'))
         if pid == '0924':
             self.assertIn('Sunset BLVD', notice.property('text'))
         self.model.request('remove')
@@ -551,6 +557,21 @@ class Compact(unittest.TestCase):
             plan = client.inspect()
             self.assertEqual(client.execute(command, plan['fingerprint'], Mock())['state'], expected)
         self.assertEqual(client.inspect()['state'], 'active')
+
+    def test_usb_diagnostics_never_change_package_or_manager_approvals(self):
+        current = fixture('missing', receiver='missing', actions=['pause'])
+        manager = dict(phase='idle', paused=False, pid='', driver='', remaining=0)
+        report = ('3537:aabb  bcdDevice=?  IF0=?/?/?  IF1=?/?/?  IF0_EP=?  driver=?  product=?',)
+        scan = Mock(return_value=report)
+        client = DesktopController(Mock(), inspect=lambda uid: (current,), uid=1000,
+                                   status_reader=lambda _: manager, usb_reader=scan)
+        plan = client.inspect()
+        self.assertEqual(plan['unknown_usb'], report)
+        self.assertNotIn('unknown_usb', current)
+        self.assertEqual(plan['actions'], ['pause'])
+        self.assertEqual(client.pending, (current['fingerprint'], frozenset({'pause'}), ''))
+        self.assertNotIn('unknown_usb', client._inspect())
+        scan.assert_called_once_with()
 
     def test_return_and_wait_stop_live_samples_and_do_not_auto_resume(self):
         manager = dict(phase='active', paused=False, pid='109c', driver='gs_native', remaining=0)
@@ -630,7 +651,7 @@ class Compact(unittest.TestCase):
         def slow(cancelled, *, previous):
             started.set()
             unblock.wait(3)
-            return {'app': {'version': '0.1.0.alpha33'}, 'driver': {'version': TARGET}}, b'late'
+            return {'app': {'version': '0.1.0.alpha34'}, 'driver': {'version': TARGET}}, b'late'
         self.update.side_effect = slow
         self.open()
         self.addCleanup(unblock.set)
@@ -648,13 +669,13 @@ class Compact(unittest.TestCase):
 
     def test_signed_app_update_with_unchanged_driver_and_failed_recheck(self):
         self.open()
-        self.update.return_value = ({'app': {'version': '0.1.0.alpha33'},
+        self.update.return_value = ({'app': {'version': '0.1.0.alpha34'},
                                      'driver': {'version': TARGET}}, b'fixture')
         self.panel.action('updates')
         self.wait(lambda: not self.panel.task)
         self.assertEqual(self.panel.view['updateStatus'], 'published')
-        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha33')
-        self.assertIn('0.1.0.alpha33', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
+        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha34')
+        self.assertIn('0.1.0.alpha34', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
         self.window.findChild(QObject, 'compactDialog').close()
         self.wait(lambda: not self.panel.reserved())
         self.update.side_effect = ValueError('untrusted')

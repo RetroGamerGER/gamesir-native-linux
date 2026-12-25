@@ -107,6 +107,17 @@ Rectangle {
         }
     }
 
+    component DiagnosticButton: ControlButton {
+        implicitHeight: 34
+        enabled: visible && !screen.info.busy
+        selected: true
+        text: copied.running ? (screen.de ? "Kopiert" : "Copied")
+                             : (screen.de ? "USB-Diagnose kopieren" : "Copy USB diagnostics")
+        onClicked: if (compact.copyDiagnostics()) copied.restart()
+        onVisibleChanged: if (!visible) copied.stop()
+        Timer { id: copied; interval: 2200 }
+    }
+
     Rectangle {
         id: toolbar
         width: parent.width
@@ -201,6 +212,7 @@ Rectangle {
             }
         }
         DesktopPad {
+            visible: !screen.info.unknownOnly
             width: parent.width * (screen.phone ? 0.37 : screen.small ? 0.42 : 0.45)
             height: parent.height * (screen.phone ? 0.61 : 0.81)
             x: parent.width * (screen.phone ? 0.96 : screen.small ? 0.975 : 0.968) - width
@@ -210,12 +222,22 @@ Rectangle {
             rx: screen.info.connected ? screen.info.rx : 0
             ry: screen.info.connected ? screen.info.ry : 0
         }
+        DesktopGlyph {
+            visible: screen.info.unknownOnly
+            width: Math.min(78, hero.width * 0.18)
+            sourceSize: Qt.size(192, 192)
+            x: hero.width * 0.75 - width / 2
+            y: hero.height * (screen.phone ? 0.37 : 0.5) - height / 2
+            kind: "usb"
+            ink: screen.accent
+            opacity: 0.72
+        }
         Column {
             id: heroCopy
             x: screen.phone ? 17 : Math.max(17, Math.min(26, Math.round(screen.width * 0.024) + 1))
             width: hero.width - 2 * x
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 8
+            spacing: screen.info.edition && screen.small ? 5 : 8
             Row {
                 spacing: 7
                 Rectangle {
@@ -239,7 +261,8 @@ Rectangle {
                 }
             }
             Caption {
-                text: "GameSir G7 Pro"
+                objectName: "compactProduct"
+                text: screen.info.unknownOnly ? "GameSir USB" : "GameSir G7 Pro"
                 width: hero.width * 0.55
                 readonly property int titleSize: Math.min(34, Math.max(20, Math.round(screen.width * 0.0355)))
                 font.pixelSize: titleSize
@@ -247,6 +270,17 @@ Rectangle {
                 minimumPixelSize: 18
                 font.weight: Font.DemiBold
                 font.letterSpacing: -titleSize * 0.043
+            }
+            Caption {
+                objectName: "compactEdition"
+                visible: !!screen.info.edition
+                width: hero.width * (screen.phone ? 0.52 : 0.47)
+                text: screen.info.edition
+                color: screen.accent
+                font.weight: Font.DemiBold
+                font.pixelSize: screen.wide ? 15 : 13
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 10
             }
             Grid {
                 visible: !screen.info.receiverDetail && !screen.info.checkOnly && screen.info.returnState !== "absent"
@@ -301,12 +335,20 @@ Rectangle {
             Item { width: 1; height: screen.phone ? 0 : 3 }
             ControlButton {
                 objectName: "compactCalibrate"
-                visible: !screen.info.canRecover
+                visible: !screen.info.canRecover && !screen.info.unknownOnly
                 symbol: "target"; highlight: true
                 width: screen.phone ? parent.width : implicitWidth
                 enabled: !screen.info.busy && !screen.info.blocked && screen.info.canCalibrate
                 text: screen.de ? "Sticks kalibrieren" : "Calibrate sticks"
                 onClicked: compact.action("calibrate")
+            }
+            DiagnosticButton {
+                objectName: "compactCopyDiagnostics"
+                visible: screen.info.unknownOnly
+                width: screen.phone ? parent.width : implicitWidth
+                highlight: true
+                implicitHeight: 42
+                selected: false
             }
             ControlButton {
                 objectName: "compactRecover"
@@ -326,7 +368,7 @@ Rectangle {
         x: screen.stacked ? hero.x : hero.x + hero.width + screen.gap
         y: screen.stacked ? hero.y + hero.height + 10 : hero.y
         width: screen.stacked ? hero.width : screen.cardWidth
-        height: screen.stacked ? 203 : hero.height
+        height: screen.stacked ? (feedback.visible ? 194 : 203) : hero.height
         color: screen.flat; border.color: screen.edge; radius: 16
         Column {
             anchors.centerIn: parent
@@ -375,7 +417,7 @@ Rectangle {
         readonly property int inset: screen.phone ? 10 : screen.small ? 11 : screen.wide ? 20 : 15
         objectName: "compact" + command.charAt(0).toUpperCase() + command.slice(1)
         width: screen.cardWidth
-        height: screen.phone ? 100 : screen.wide ? 84 : 82
+        height: screen.phone ? (feedback.visible ? 90 : 100) : screen.wide ? 84 : feedback.visible ? 77 : 82
         enabled: !screen.info.busy && !screen.info.blocked && available
         padding: 0
         hoverEnabled: true
@@ -395,7 +437,7 @@ Rectangle {
             Rectangle {
                 id: iconBox
                 x: tile.inset
-                y: screen.phone ? 12 : (parent.height - height) / 2
+                y: screen.phone ? (feedback.visible ? 6 : 12) : (parent.height - height) / 2
                 width: screen.phone ? 20 : screen.small ? 32 : 36
                 height: width
                 color: screen.phone ? "transparent" : screen.faint
@@ -408,7 +450,7 @@ Rectangle {
             }
             Column {
                 x: screen.phone ? tile.inset : iconBox.x + iconBox.width + (screen.small ? 9 : 14)
-                y: screen.phone ? 39 : (parent.height - height) / 2
+                y: screen.phone ? (feedback.visible ? 30 : 39) : (parent.height - height) / 2
                 width: parent.width - x - tile.inset - (tile.toggle && !screen.phone ? toggleBar.width + 5 : 0)
                 spacing: screen.phone ? 2 : 4
                 Caption {
@@ -432,7 +474,7 @@ Rectangle {
                 id: toggleBar
                 visible: tile.toggle
                 x: parent.width - width - tile.inset
-                y: screen.phone ? 14 : (parent.height - height) / 2
+                y: screen.phone ? (feedback.visible ? 8 : 14) : (parent.height - height) / 2
                 width: screen.width <= 748 ? 26 : 32
                 height: screen.width <= 748 ? 16 : 19
                 radius: height / 2
@@ -462,7 +504,7 @@ Rectangle {
         }
         Feature {
             command: "paddles"; symbol: "paddles"
-            available: !screen.info.checkOnly
+            available: !screen.info.checkOnly && !screen.info.unknownOnly
             text: screen.de ? "Zusatztasten belegen" : "Assign extra buttons"
             detail: screen.info.hasM1 ? "L4, R4, L5, R5, M1"
                     : screen.de ? "L4, R4, L5 und R5" : "L4, R4, L5 and R5"
@@ -501,10 +543,42 @@ Rectangle {
         text: screen.info.hint
         visible: !screen.installing && !!text
         x: screen.inset
-        width: screen.width - 2 * x
-        y: features.y + features.height + 10
+        width: screen.width - 2 * x - (feedback.visible && !screen.phone ? feedback.width + 12 : 0)
+        y: features.y + features.height + (feedback.visible ? (screen.phone ? 5 : Math.max(3, (37 - height) / 2)) : 10)
         color: screen.phase === "blocked" ? screen.statusInk : screen.muted
         wrapMode: Text.Wrap
+    }
+
+    ControlButton {
+        id: feedback
+        objectName: "compactFeedback"
+        visible: !screen.installing && screen.info.feedback
+        enabled: visible && !screen.info.busy
+        selected: true
+        text: screen.de ? "GitHub öffnen ↗" : "Open GitHub ↗"
+        Accessible.description: hint.text
+        implicitHeight: 29
+        x: screen.phone ? screen.inset : screen.width - screen.inset - width
+        y: screen.phone ? hint.y + hint.height + 5 : features.y + features.height + 4
+        onClicked: compact.openFeedback()
+    }
+    readonly property real hintBottom: Math.max(hint.visible ? hint.y + hint.height + 10 :
+        features.y + features.height + screen.inset, feedback.visible ? feedback.y + feedback.height + 4 : 0)
+
+    Flow {
+        id: extra
+        visible: !screen.installing && screen.info.unknownUSB && !screen.info.unknownOnly
+        x: screen.inset
+        width: screen.width - 2 * x
+        y: hint.visible ? screen.hintBottom : features.y + features.height + 8
+        spacing: 8
+        Caption {
+            text: screen.de ? "Weiteres GameSir-Gerät nicht zugeordnet" : "Additional GameSir device not recognized"
+            color: screen.muted
+            height: 34
+            verticalAlignment: Text.AlignVCenter
+        }
+        DiagnosticButton { objectName: "compactExtraDiagnostics" }
     }
 
     Rectangle {
@@ -514,8 +588,7 @@ Rectangle {
         readonly property bool offerResume: !screen.phase && screen.info.canPause && !screen.info.connected && !screen.info.paused
         readonly property bool vertical: screen.stacked || (offerResume && screen.width < 881)
         height: vertical ? controls.height + 60 : screen.wide ? 77 : hint.visible ? 65 : 75
-        y: Math.max(screen.Window.height - height, features.y + features.height
-                    + (hint.visible ? hint.height + 20 : screen.inset))
+        y: Math.max(screen.Window.height - height, extra.visible ? extra.y + extra.height + 8 : screen.hintBottom)
         color: screen.flat
         Rectangle { width: parent.width; height: 1; color: screen.edge }
         Row {

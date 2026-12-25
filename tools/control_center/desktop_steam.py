@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Hand a fixed library link to the current desktop, never to the setup helper."""
+"""Hand fixed Steam and GitHub links to the current desktop, never to the setup helper."""
 import os
 import subprocess
 import threading
@@ -17,18 +17,29 @@ def _environment():
 
 
 def open_library():
+    return _open(github=False)
+
+
+def open_feedback():
+    # The user selects the link. No device metadata, report body or credentials.
+    return _open(github=True)
+
+
+def _open(*, github):
     """Run on a worker. Success means the desktop accepted the link."""
     if os.getuid() == 0 or os.getuid() != os.geteuid():
         return 'error'
     try:
-        child = subprocess.Popen(['/usr/bin/xdg-open', 'steam://open/games'],
+        url = ('https://github.com/RetroGamerGER/gamesir-native-linux/issues/new?template=controller.yml'
+               if github else 'steam://open/games')
+        child = subprocess.Popen(['/usr/bin/xdg-open', url],
                                  env=_environment(), cwd='/', start_new_session=True,
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL)
         return 'ok' if child.wait(timeout=5) == 0 else 'error'
     except subprocess.TimeoutExpired:
-        # Some desktops keep the opener attached for the lifetime of Steam.
-        # Don't terminate Steam, repeat a launch or hold the GUI open.
+        # Some desktops keep the opener attached for the lifetime of the app.
+        # Don't terminate the app, repeat a launch or hold the GUI open.
         threading.Thread(target=child.wait, daemon=True).start()
         return 'pending'
     except OSError:

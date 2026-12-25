@@ -200,7 +200,7 @@ class DesktopStatus(unittest.TestCase):
     def test_confirmed_xpad_distinguishes_direct_pause_from_stock_and_preserves_package_barrier(self):
         row = dict(self.row, schema=2, phase='paused', paused=True, remaining=0,
                    return_state='xpad', driver='xpad')
-        for pid in ('109c', '106b', '0924', '105e'):
+        for pid in sorted(service.NATIVE_PIDS):
             with self.subTest(pid=pid):
                 self.path.write_text(json.dumps(dict(row, pid=pid)))
                 state = self.show('paused', 'xpad')
@@ -209,11 +209,17 @@ class DesktopStatus(unittest.TestCase):
                 self.assertNotIn('pause', state['actions'])
                 self.assertNotIn('recover', state['actions'])
                 for action in ('repair', 'remove'):
-                    self.assertEqual(action in state['actions'], pid in ('105e', '0924'))
+                    self.assertEqual(action in state['actions'], pid in service.SAME_INSTANCE_PIDS)
         self.payload.invoke.assert_not_called()
 
     def test_35_direct_pause_prevents_automatic_update_until_verified_resume(self):
-        self.public = plan.snapshot(d.PUBLIC_35, state='waiting', verified_previous=True)
+        self.check_direct_pause_prevents_automatic_update_until_verified_resume(d.PUBLIC_35)
+
+    def test_36_direct_pause_prevents_automatic_update_until_verified_resume(self):
+        self.check_direct_pause_prevents_automatic_update_until_verified_resume(d.PUBLIC_36)
+
+    def check_direct_pause_prevents_automatic_update_until_verified_resume(self, version):
+        self.public = plan.snapshot(version, state='waiting', verified_previous=True)
         self.assertTrue(self.app.inspect()['auto_update'])
         self.path.write_text(json.dumps(dict(self.row, schema=2, phase='paused', paused=True,
                                              return_state='xpad', pid='106b', driver='xpad')))
@@ -225,7 +231,7 @@ class DesktopStatus(unittest.TestCase):
             return 'waiting', '', 'verifying'
         self.payload.invoke.side_effect = resume
         after = self.app.execute('resume', result['fingerprint'], Mock())
-        self.assertEqual((after['installed'], after['state']), (d.PUBLIC_35, 'repair'))
+        self.assertEqual((after['installed'], after['state']), (version, 'repair'))
         self.assertTrue(after['auto_update'])
         self.assertNotIn('resume', after['actions'])
         self.payload.invoke.assert_called_once()

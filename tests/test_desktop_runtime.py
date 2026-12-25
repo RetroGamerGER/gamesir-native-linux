@@ -18,7 +18,7 @@ import desktop_runtime as rt
 from artifacts import BackendError
 
 KERNEL = '7.3.8-1-cachyos'
-VERSION = '0.1.0.alpha3-36'
+VERSION = '0.1.0.alpha3-37'
 PUBLIC_26 = '0.1.0.alpha3-26'
 BASE = '0.1.0.alpha3'
 SOURCE = '8AF4202815708402A51EAB3'
@@ -406,7 +406,7 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(BackendError, 'host_changed'):
             rt.upgrade_source(KERNEL, VERSION)
 
-    def test_35_and_36_require_every_xpad_endpoint_while_34_remains_upgradable(self):
+    def test_each_module_requires_only_its_own_xpad_endpoints(self):
         self.running()
         for pid in rt.PIDS:
             path = rt.DRIVER / ('return_xpad_' + pid)
@@ -414,10 +414,26 @@ class RuntimeTests(unittest.TestCase):
             with self.subTest(pid=pid):
                 self.assertEqual(self.inspect()['state'], 'restart')
                 self.assertEqual(rt.upgrade_source(KERNEL, rt.LOCAL_34), SOURCE)
-                with self.assertRaisesRegex(BackendError, 'host_changed'):
-                    rt.upgrade_source(KERNEL, rt.PUBLIC_35)
+                for version in (rt.PUBLIC_35, rt.PUBLIC_36):
+                    if pid in rt.EXPERIMENTAL_PIDS:
+                        self.assertEqual(rt.upgrade_source(KERNEL, version), SOURCE)
+                    else:
+                        with self.assertRaisesRegex(BackendError, 'host_changed'):
+                            rt.upgrade_source(KERNEL, version)
             self.write(path, '')
         self.assertEqual(self.inspect()['state'], 'missing')
+
+    def test_experimental_pause_receipts_are_scoped_to_the_new_manager(self):
+        for pid in rt.EXPERIMENTAL_PIDS:
+            row = dict(phase='released', pid=pid, present=True, busy=False,
+                       status_conflict='', observed_pid=pid, observed_driver='xpad')
+            reply = dict(paused=True, returned=True, scan_error='', port_errors={}, upgrade_ready=False,
+                         tmr={'busy_ports': []}, devices={'1-1': row})
+            with self.subTest(pid=pid):
+                self.assertEqual(rt._pause_return(reply, VERSION), 'returned')
+                self.assertIsNone(rt._pause_return(reply, rt.PUBLIC_36))
+                row['observed_pid'] = '100a'
+                self.assertIsNone(rt._pause_return(reply, VERSION))
 
     def test_sunset_pause_requires_same_identity_and_xpad(self):
         row = dict(phase='released', pid='0924', present=True, busy=False,
@@ -558,9 +574,10 @@ class RuntimeTests(unittest.TestCase):
                 (rt.PUBLIC_32, VERSION, SOURCE),
                 (rt.LOCAL_33, VERSION, SOURCE),
                 (rt.LOCAL_34, VERSION, SOURCE),
-                (rt.PUBLIC_35, VERSION, 'unexpected'),
-                (rt.PUBLIC_35, VERSION, None),
-                (rt.PUBLIC_35, '0.1.0.alpha3-37', SOURCE),
+                (rt.PUBLIC_35, rt.PUBLIC_36, 'unexpected'),
+                (rt.PUBLIC_35, rt.PUBLIC_36, None),
+                (rt.PUBLIC_35, VERSION, SOURCE),
+                (rt.PUBLIC_36, VERSION, SOURCE),
                 (rt.PUBLIC_32, rt.LOCAL_34, 'unexpected'),
                 (rt.PUBLIC_32, rt.LOCAL_34, None),
                 (rt.LOCAL_33, rt.LOCAL_34, 'unexpected'),
@@ -632,24 +649,31 @@ class RuntimeTests(unittest.TestCase):
     def test_33_to_34_reacquires_waiting_106b(self):
         self.check_same_source_handover(rt.LOCAL_33, '106b', waiting=True, after=rt.LOCAL_34)
 
-    def test_34_to_36_reacquires_active_109c_with_changed_module(self):
+    def test_34_to_37_reacquires_active_109c_with_changed_module(self):
         self.check_same_source_handover(rt.LOCAL_34, after=VERSION, previous='previous-build')
 
-    def test_32_to_36_reacquires_waiting_106b_with_changed_module(self):
+    def test_32_to_37_reacquires_waiting_106b_with_changed_module(self):
         self.check_same_source_handover(rt.PUBLIC_32, '106b', waiting=True,
                                         after=VERSION, previous='previous-build')
 
+    def test_36_to_37_reacquires_active_109c_with_changed_module(self):
+        self.check_same_source_handover(rt.PUBLIC_36, after=VERSION, previous='previous-build')
+
+    def test_36_to_37_reacquires_waiting_106b_with_changed_module(self):
+        self.check_same_source_handover(rt.PUBLIC_36, '106b', waiting=True,
+                                        after=VERSION, previous='previous-build')
+
     def test_35_to_36_reacquires_active_109c(self):
-        self.check_same_source_handover(rt.PUBLIC_35, after=VERSION)
+        self.check_same_source_handover(rt.PUBLIC_35, after=rt.PUBLIC_36)
 
     def test_35_to_36_reacquires_waiting_109c(self):
-        self.check_same_source_handover(rt.PUBLIC_35, waiting=True, after=VERSION)
+        self.check_same_source_handover(rt.PUBLIC_35, waiting=True, after=rt.PUBLIC_36)
 
     def test_35_to_36_reacquires_active_106b(self):
-        self.check_same_source_handover(rt.PUBLIC_35, '106b', after=VERSION)
+        self.check_same_source_handover(rt.PUBLIC_35, '106b', after=rt.PUBLIC_36)
 
     def test_35_to_36_reacquires_waiting_106b(self):
-        self.check_same_source_handover(rt.PUBLIC_35, '106b', waiting=True, after=VERSION)
+        self.check_same_source_handover(rt.PUBLIC_35, '106b', waiting=True, after=rt.PUBLIC_36)
 
     def check_same_source_handover(self, before, product='109c', waiting=False, *,
                                    after=rt.PUBLIC_31, previous=SOURCE):
@@ -685,11 +709,11 @@ class RuntimeTests(unittest.TestCase):
     def test_driver_34_keeps_explicit_pause_when_upgrading_33(self):
         self.check_paused_update(rt.LOCAL_33, rt.LOCAL_34, SOURCE)
 
-    def test_driver_36_keeps_explicit_pause_when_upgrading_34(self):
+    def test_driver_37_keeps_explicit_pause_when_upgrading_34(self):
         self.check_paused_update(rt.LOCAL_34, VERSION, 'previous-build')
 
     def test_driver_36_keeps_explicit_pause_when_upgrading_35(self):
-        self.check_paused_update(rt.PUBLIC_35, VERSION, SOURCE)
+        self.check_paused_update(rt.PUBLIC_35, rt.PUBLIC_36, SOURCE)
 
     def test_unchanged_source_does_not_authorize_reusing_a_running_module(self):
         self.running()
@@ -697,7 +721,7 @@ class RuntimeTests(unittest.TestCase):
         for before, after in (('0.1.0.alpha3-25', PUBLIC_26), (rt.PUBLIC_28, rt.LOCAL_29),
                               (rt.PUBLIC_28, rt.PUBLIC_30), (rt.LOCAL_29, rt.PUBLIC_30),
                               (rt.PUBLIC_28, rt.PUBLIC_31), (rt.LOCAL_29, rt.PUBLIC_31), (rt.PUBLIC_30, rt.PUBLIC_31),
-                              (rt.PUBLIC_32, rt.LOCAL_34), (rt.LOCAL_33, rt.LOCAL_34), (rt.PUBLIC_35, VERSION)):
+                              (rt.PUBLIC_32, rt.LOCAL_34), (rt.LOCAL_33, rt.LOCAL_34), (rt.PUBLIC_35, rt.PUBLIC_36)):
             args = dict(prior_paused=False, replaced=True, previous_source=SOURCE, verified_from=before)
             result = rt.finish_change('repair', self.release, after, self.steps.append, **args)
             self.assertEqual(result['state'], 'restart')
@@ -870,13 +894,19 @@ class RuntimeTests(unittest.TestCase):
         return port, row, receipt
 
     def test_35_direct_pause_requires_explicit_verified_resume_before_package_change(self):
+        self.check_direct_pause_requires_explicit_verified_resume_before_package_change(rt.PUBLIC_35)
+
+    def test_36_direct_pause_requires_explicit_verified_resume_before_package_change(self):
+        self.check_direct_pause_requires_explicit_verified_resume_before_package_change(rt.PUBLIC_36)
+
+    def check_direct_pause_requires_explicit_verified_resume_before_package_change(self, version):
         _, row, _ = self.direct_pause('109c')
         with self.assertRaisesRegex(BackendError, 'receiver_xpad'):
-            rt.pre_change('repair', rt.PUBLIC_35)
+            rt.pre_change('repair', version)
         with patch.dict(row, xpad_confirmed=False), self.assertRaisesRegex(BackendError, 'receiver_blocked'):
-            rt.manager_change('resume', KERNEL, rt.PUBLIC_35, self.steps.append, prior_paused=True)
+            rt.manager_change('resume', KERNEL, version, self.steps.append, prior_paused=True)
         self.assertNotIn('resume', self.received)
-        result = rt.manager_change('resume', KERNEL, rt.PUBLIC_35, self.steps.append, prior_paused=True)
+        result = rt.manager_change('resume', KERNEL, version, self.steps.append, prior_paused=True)
         self.assertEqual(result['state'], 'waiting')
         self.assertEqual(self.received.count('resume'), 1)
 
