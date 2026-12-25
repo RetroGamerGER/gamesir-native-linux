@@ -305,6 +305,19 @@ class CompactMetadata(unittest.TestCase):
             with self.assertRaisesRegex(BackendError, 'rollback'):
                 self.check(self.raw, previous=invalid_envelope(encode(before)))
 
+    def test_alpha_branding_does_not_change_schema_one_download_paths(self):
+        item = self.item
+        self.assertEqual(item['tag'], 'v0.1.0-pre-alpha.16')
+        self.assertEqual(item['app']['filename'], 'GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha33-x86_64.AppImage')
+        for field in ('app', 'sources', 'tag'):
+            bad = copy.deepcopy(item)
+            if field == 'tag':
+                bad[field] = 'v0.1.0-alpha.1'
+            else:
+                bad[field]['filename'] = bad[field]['filename'].replace('-PRE-ALPHA-', '-ALPHA-')
+            with self.subTest(field=field), self.assertRaises(BackendError):
+                feed.validate(encode(bad), now=NOW)
+
     def test_future_app_only_update_and_invalid_downgrade(self):
         item = copy.deepcopy(self.item)
         item.update(revision=16, tag='v0.1.0-pre-alpha.17')

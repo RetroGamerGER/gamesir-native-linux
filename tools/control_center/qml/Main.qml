@@ -9,7 +9,7 @@ ApplicationWindow {
     width: 940; height: 1020
     minimumWidth: 560; minimumHeight: 480
     visible: true
-    title: t.title + " · " + t.subtitle + " · " + (appModel.isRehearsal ? t.backend_badge : appModel.isDemo ? t.demo : t.prealpha)
+    title: t.title + " · " + t.subtitle + " · " + (appModel.isRehearsal ? t.backend_badge : appModel.isDemo ? t.demo : t.release_stage)
     color: "#101417"
     property var t: appModel.strings
     property var v: appModel.view
@@ -121,7 +121,7 @@ ApplicationWindow {
                         Copy { Layout.fillWidth: true; text: appModel.isDemo ? t.demo_title : t.center_intro; color: "#cee8dc"; font.bold: true }
                         Copy { visible: appModel.isDemo; Layout.fillWidth: true; text: t.demo_body; color: "#a6bcb1"; font.pixelSize: 12 }
                     }
-                    Copy { text: appModel.isDemo ? t.demo : t.prealpha; color: "#a6d8c2"; font.pixelSize: 10; font.bold: true; Layout.alignment: Qt.AlignTop }
+                    Copy { objectName: "centerStage"; text: appModel.isDemo ? t.demo : t.release_stage; color: "#a6d8c2"; font.pixelSize: 10; font.bold: true; Layout.alignment: Qt.AlignTop }
                 }
             }
 

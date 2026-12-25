@@ -388,10 +388,10 @@ def stage(destination, *, reviewed_packages=None, reviewed_helper=None, reviewed
     if binding is not None:
         for desktop in (appdir / f'{APP_ID}.desktop', appdir / 'usr/share/applications' / f'{APP_ID}.desktop'):
             text = desktop.read_text().replace(
-                'Read-only GameSir Native Linux status (PRE-ALPHA)',
-                'Review GameSir package installation and removal (PRE-ALPHA)').replace(
-                'GameSir Native Linux Statusanzeige (PRE-ALPHA, nur lesend)',
-                'GameSir-Pakete prüfen, installieren und entfernen (PRE-ALPHA)')
+                'Read-only GameSir Native Linux status (ALPHA)',
+                'Review GameSir package installation and removal (ALPHA)').replace(
+                'GameSir Native Linux Statusanzeige (ALPHA, nur lesend)',
+                'GameSir-Pakete prüfen, installieren und entfernen (ALPHA)')
             if desktop_driver is not None:
                 text = text.replace('Review GameSir package installation and removal',
                                     'Set up, repair and remove the GameSir driver').replace(
@@ -495,7 +495,7 @@ def image(appdir, destination, runtime_container, container_sha, *, epoch=0, squ
     run([str(squash_tool), str(appdir), str(squash), '-noappend', '-all-root',
          '-no-xattrs', '-comp', 'gzip', '-processors', '1', '-mkfs-time', str(epoch),
          '-all-time', str(epoch), '-no-progress', '-quiet'], timeout=300)
-    target = dest / f'GameSir-Control-Center-PRE-ALPHA-{version()}-x86_64.AppImage'
+    target = dest / f'GameSir-Control-Center-ALPHA-{version()}-x86_64.AppImage'
     with target.open('wb') as stream:
         stream.write(runtime)
         with squash.open('rb') as payload:
@@ -534,8 +534,8 @@ def desktop_payload(appimage, destination, *, extract_and_run=False):
                                   'Name=GameSir Control Center (without FUSE)\n'
                                   'Name[de]=GameSir Control Center (ohne FUSE)\nComment=')
         content = content.replace('Read-only GameSir Native Linux status', 'Launch GameSir Control Center')
-        content = content.replace('GameSir Native Linux Statusanzeige (PRE-ALPHA, nur lesend)',
-                                  'GameSir Control Center starten (PRE-ALPHA)')
+        content = content.replace('GameSir Native Linux Statusanzeige (ALPHA, nur lesend)',
+                                  'GameSir Control Center starten (ALPHA)')
         content = content.replace('Icon=gamesir-control-center', 'Icon=input-gaming')
     # TryExec is a literal executable path, not a quoted Exec command line.
     literal = str(path).replace('\\', '\\\\')

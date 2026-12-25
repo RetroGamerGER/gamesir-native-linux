@@ -144,8 +144,9 @@ Rectangle {
                 color: "transparent"; border.color: screen.edge; radius: 4
                 Caption {
                     id: badge
+                    objectName: "compactStage"
                     anchors.centerIn: parent
-                    text: "PRE-ALPHA"; color: screen.muted
+                    text: desktopModel.releaseStage; color: screen.muted
                     font.pixelSize: screen.phone ? 9 : 10
                     font.letterSpacing: 0.7
                     font.weight: Font.DemiBold

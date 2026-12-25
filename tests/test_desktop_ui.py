@@ -121,6 +121,8 @@ class Desktop(unittest.TestCase):
 
     def test_passive_open_localized_plan_includes_dependencies_and_no_writes(self):
         self.open()
+        self.assertEqual(self.window.title(), 'GameSir Control Center · ALPHA')
+        self.assertEqual(self.item('Stage').property('text'), 'ALPHA')
         self.assertEqual(self.controller.writes, [])
         self.assertNotIn(threading.get_ident(), self.controller.inspections)
         self.assertTrue(self.model.view['canInstall'])
@@ -130,6 +132,8 @@ class Desktop(unittest.TestCase):
         self.assertIn('Systemdialog', self.model.view['note'])
         self.assertIn('Vibrationsmotoren', self.model.view['note'])
         self.click('En')
+        self.assertEqual(self.window.title(), 'GameSir Control Center · ALPHA')
+        self.assertEqual(self.item('Stage').property('text'), 'ALPHA')
         self.assertIn('vibration motors', self.model.view['note'])
         self.assertEqual(self.item('Install').property('text'), 'Set up driver')
         self.assertEqual(QSettings(str(self.settings), QSettings.Format.IniFormat).value('language'), 'en')

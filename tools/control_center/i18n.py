@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Central Phase-A translations. No host, network or device access."""
 
+RELEASE_STAGE = 'ALPHA'
+
 EN = {
-    'title': 'GameSir Native Linux', 'subtitle': 'Control Center · Alpha',
+    'title': 'GameSir Native Linux', 'subtitle': 'Control Center',
     'demo': 'DEMO', 'demo_title': 'A preview. Your system stays as it is.',
     'demo_body': 'All status values are examples. Installation and removal are simulated. No driver, Steam or controller access.',
     'device': 'GameSir G7 Pro', 'status': 'Status preview',
@@ -44,7 +46,7 @@ EN = {
     'scenario_package': 'Package installation fails', 'scenario_cancelled': 'User cancels',
     'scenario_removal': 'Safe removal is blocked',
     'install_dialog': 'Simulate installation', 'remove_dialog': 'Simulate removal',
-    'summary': 'Review before continuing', 'demo_package': 'Package: simulated Alpha package · no download',
+    'summary': 'Review before continuing', 'demo_package': 'Simulated ALPHA package · no download',
     'install_plan': 'The future backend will reuse the reviewed package transaction, DKMS and recovery guards. This preview requests no administrator rights.',
     'remove_plan': 'The future backend will reuse safe release and package-removal guards. It will remove only selected project components. xpad and other Xbox controllers stay available.',
     'simulation_only': 'This confirmation starts a simulation, not a system operation.',
@@ -66,7 +68,7 @@ EN = {
 }
 
 DE = {
-    'title': 'GameSir Native Linux', 'subtitle': 'Control Center · Alpha',
+    'title': 'GameSir Native Linux', 'subtitle': 'Control Center',
     'demo': 'DEMO', 'demo_title': 'Eine Vorschau. Dein System bleibt, wie es ist.',
     'demo_body': 'Alle Statuswerte sind Beispiele. Installation und Entfernung werden simuliert. Kein Zugriff auf Treiber, Steam oder Controller.',
     'device': 'GameSir G7 Pro', 'status': 'Statusvorschau',
@@ -108,7 +110,7 @@ DE = {
     'scenario_package': 'Paketinstallation schlägt fehl', 'scenario_cancelled': 'Nutzer bricht ab',
     'scenario_removal': 'Sichere Entfernung blockiert',
     'install_dialog': 'Installation simulieren', 'remove_dialog': 'Entfernung simulieren',
-    'summary': 'Vor dem Fortfahren prüfen', 'demo_package': 'Paket: simuliertes Alpha-Paket · kein Download',
+    'summary': 'Vor dem Fortfahren prüfen', 'demo_package': 'Simuliertes ALPHA-Paket · kein Download',
     'install_plan': 'Das spätere Backend verwendet die geprüfte Paketinstallation, DKMS und Rückbauprüfungen. Diese Vorschau fordert keine Administratorrechte an.',
     'remove_plan': 'Das spätere Backend verwendet die sichere Rückgabe und Paketentfernung. Es entfernt nur ausgewählte Projektkomponenten. xpad und andere Xbox-Controller bleiben verfügbar.',
     'simulation_only': 'Diese Bestätigung startet eine Simulation, keinen Systemeingriff.',
@@ -461,7 +463,7 @@ CATALOGS['en'].update({
     'cal_cleanup_error':'Return of the calibration session is unconfirmed. Do not start another run.',
 })
 CATALOGS['de'].update({
-    'prealpha': 'PRE-ALPHA',
+    'release_stage': RELEASE_STAGE,
     'center_intro': 'Experimentelle Software. Bitte nur auf einem System verwenden, das du wiederherstellen kannst.',
     'package_short_intro': 'Wähle zuerst, was du brauchst. Vor jeder Änderung siehst du den genauen Plan.',
     'permission_hint': 'Dein Passwort gehört ausschließlich ins Passwortfenster des Systems.',
@@ -476,7 +478,7 @@ CATALOGS['de'].update({
     'cal_step_3': 'Abschließen', 'cal_done': 'Fertig', 'cal_live_stick_done': 'Beendet',
 })
 CATALOGS['en'].update({
-    'prealpha': 'PRE-ALPHA',
+    'release_stage': RELEASE_STAGE,
     'center_intro': 'Experimental software. Use only on a system you know how to recover.',
     'package_short_intro': 'Choose what you need. You will see the exact plan before any changes.',
     'permission_hint': 'Enter your password only in the system permission window.',

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
 """Isolated transitions with synthetic images. Never touch the real menu or network."""
+from contextlib import nullcontext
 import errno
 import hashlib
 import os
@@ -33,7 +34,7 @@ class Launcher(unittest.TestCase):
         self.entry = self.home / '.local/share/applications' / menu.ENTRY
         self.entry.parent.mkdir()
         self.versions, self.raw, self.data, self.paths = {}, {}, {}, {}
-        for n in (25, 26, 27, 28, 31, 32, 33):
+        for n in (25, 26, 27, 28, 31, 32, 33, 34):
             item = future(n, same_driver=True)
             data = DATA[:100] + str(n).encode()
             sha = hashlib.sha256(data).hexdigest()
@@ -121,6 +122,104 @@ class Launcher(unittest.TestCase):
         self.setup_menu(versioned=False, starter=25, previous=None, target=33)
         self.promote(33, None)
         self.verify_pair(33, 25)
+
+    def test_alpha_comments_after_legacy_promotion(self):
+        self.setup_menu(versioned=False, starter=32, previous=None, target=33)
+        old = 'Comment=Set up, repair and remove the GameSir driver (PRE-ALPHA)\r\n'
+        custom = 'Comment[fr]=Mon projet (PRE-ALPHA)\r\n'
+        self.entry.write_bytes((self.text + old + custom).encode())
+        self.promote(33, None)
+        self.assertEqual(self.entry.read_bytes(), (self.text + old.replace('PRE-ALPHA', 'ALPHA') + custom).encode())
+        inode = self.entry.stat().st_ino
+        self.app._retry_menu(self.versions[33], self.raw[33])
+        self.assertEqual(inode, self.entry.stat().st_ino)
+
+    def after_parent(self):
+        # The fixture already holds the update lock for this entire test.
+        with patch.object(self.store, 'locked', return_value=nullcontext(self.store)):
+            self.app._legacy_cleanup(None, True)
+
+    def test_alpha_comments_after_pre_alpha_parent_handles_promotion(self):
+        self.setup_menu(versioned=False, starter=32, previous=None, target=33)
+        old = 'Comment[de]=GameSir-Treiber einrichten, reparieren und entfernen (PRE-ALPHA)'
+        self.text = self.text.replace('Comment[de]=Controller einrichten', old)
+        self.entry.write_text(self.text)
+        self.after_parent()  # Wrong starter bytes, do not edit.
+        self.assertEqual(self.entry.read_text(), self.text)
+        with patch.object(menu, 'refresh_comments'):
+            self.promote(33, None)  # Simulate the old parent's original comments.
+        self.assertEqual(self.entry.read_text(), self.text)
+        self.after_parent()
+        self.text = self.text.replace('(PRE-ALPHA)', '(ALPHA)')
+        self.verify_pair(33, 32)
+
+    def test_alpha_comments_wait_for_complete_promotion_and_retry_safely(self):
+        self.setup_menu(versioned=False, starter=32, previous=None, target=33)
+        self.text += 'Comment=Set up, repair and remove the GameSir driver (PRE-ALPHA)\n'
+        self.entry.write_text(self.text)
+        with patch.object(self.store, 'retire_duplicate', side_effect=PermissionError()):
+            self.promote(33, None)
+        self.after_parent()
+        self.assertEqual(self.entry.read_text(), self.text)
+        os.environ['APPIMAGE'] = str(self.stable)
+        with patch.object(menu, 'replace_menu', side_effect=PermissionError()):
+            self.app._retry_menu(self.versions[33], self.raw[33])
+        self.verify_pair(33, 32)
+        self.app._retry_menu(self.versions[33], self.raw[33])
+        self.text = self.text.replace('(PRE-ALPHA)', '(ALPHA)')
+        self.verify_pair(33, 32)
+
+    def alpha_starter(self):
+        self.setup_menu(starter=33, previous=32, target=34)
+        alias = self.apps / menu.alpha_name(self.versions[33])
+        self.start.rename(alias)
+        self.text = self.text.replace(str(self.start), str(alias))
+        self.start = alias
+        self.entry.write_text(self.text)
+
+    def test_alpha_name_needs_exact_receipt_before_promotion(self):
+        self.alpha_starter()
+        self.promote(34, 32)
+        self.assertFalse(self.stable.exists())
+        self.assertEqual(self.start.read_bytes(), self.data[33])
+        (self.receipts / '33.json').write_bytes(self.raw[33])
+        self.start.write_bytes(self.data[32])
+        self.promote(34, 32)
+        self.assertFalse(self.stable.exists())
+        self.start.write_bytes(self.data[33])
+        self.promote(34, 32)
+        self.verify_pair(34, 33)
+
+    def test_alpha_marker_retains_exact_name_on_retry(self):
+        self.alpha_starter()
+        (self.receipts / '33.json').write_bytes(self.raw[33])
+        real = menu.replace_menu
+        def stop(*args):
+            real(*args)
+            raise OSError('interrupted')
+        with patch.object(menu, 'replace_menu', side_effect=stop):
+            self.promote(34, 32)
+        self.assertTrue(self.start.exists())
+        os.environ['APPIMAGE'] = str(self.stable)
+        self.app._retry_menu(self.versions[34], self.raw[34])
+        self.verify_pair(34, 33)
+
+    def test_no_alias_for_older_or_guessed_release(self):
+        self.setup_menu(starter=32, previous=None, target=33)
+        self.assertIsNone(menu.alpha_name(self.versions[32]))
+        for label in ('ALPHA', 'BETA', 'PRE-ALPHA-ALPHA'):
+            with self.assertRaises(ValueError):
+                menu.menu(self.text.replace('PRE-ALPHA', label).encode(), self.apps)
+
+    def test_direct_skip_then_next_alpha(self):
+        self.setup_menu(starter=25, previous=None, target=33)
+        self.promote(33, None)
+        self.verify_pair(33, 25)
+        os.environ['APPIMAGE'] = str(self.stable)
+        self.download(34)
+        self.store.activate(self.raw[34])
+        self.promote(34, 33)
+        self.verify_pair(34, 33)
 
     def test_damaged_download_never_replaces_menu(self):
         self.setup_menu()

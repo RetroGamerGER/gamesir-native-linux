@@ -15,6 +15,8 @@ MIN_REVISION = 5
 # Revision 5 remains the immutable start of the channel after a client upgrade.
 FIRST_RELEASE = ('0.1.0.alpha18', '0.1.0.alpha3-25', 'v0.1.0-pre-alpha.6')
 APP_VERSION = '0.1.0.alpha33'
+# Schema 1 clients validate the tag, both asset names and the READY line
+# literally. The public ALPHA label is independent of this wire identity.
 TAG = 'v0.1.0-pre-alpha.16'
 FIELDS = {'schema', 'channel', 'repository', 'revision', 'issued_at', 'expires_at',
           'tag', 'source_commit', 'app', 'driver', 'sources'}
@@ -29,6 +31,7 @@ def policy(data):
 
 
 def filenames(app, driver):
+    """Canonical download names, including for PRE-ALPHA updaters."""
     prefix = 'GameSir-Control-Center-PRE-ALPHA-' + app
     return {'app': prefix + '-x86_64.AppImage',
             'driver': 'gamesir-native-dkms-' + driver + '-x86_64.pkg.tar.gz',

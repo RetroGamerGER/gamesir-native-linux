@@ -2,8 +2,8 @@
 [Desktop Entry]
 Type=Application
 Name=GameSir Control Center
-Comment=Read-only GameSir Native Linux status (PRE-ALPHA)
-Comment[de]=GameSir Native Linux Statusanzeige (PRE-ALPHA, nur lesend)
+Comment=Read-only GameSir Native Linux status (ALPHA)
+Comment[de]=GameSir Native Linux Statusanzeige (ALPHA, nur lesend)
 Exec=gamesir-control-center
 TryExec=gamesir-control-center
 Icon=gamesir-control-center

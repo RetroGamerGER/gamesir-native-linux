@@ -106,6 +106,13 @@ class CompactDashboard(unittest.TestCase):
         self.click('compactResume')
         self.assertEqual(self.panel.commands, ['resume'])
 
+    def test_alpha_stage_in_dashboard_title_and_badge(self):
+        self.open()
+        for language in ('de', 'en'):
+            self.model.setLanguage(language)
+            self.assertEqual(self.window.title(), 'GameSir Control Center · ALPHA')
+            self.assertEqual(self.item('compactStage').property('text'), 'ALPHA')
+
     def test_all_direct_actions_and_busy_protection(self):
         self.open()
         actions = ('Calibrate', 'Inputs', 'Paddles', 'Vibration', 'Gyro', 'Steam', 'Gamescope', 'Pause', 'Updates')

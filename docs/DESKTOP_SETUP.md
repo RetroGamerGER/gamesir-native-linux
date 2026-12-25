@@ -2,7 +2,19 @@
 
 [English overview](../README.md#setup) · [Deutsch](../README.de.md#einrichtung) · [Updates](COMPACT_UPDATES.md)
 
-## Local alpha33 test build
+## Local ALPHA build · alpha33
+
+The window, badge, desktop comments and local AppImage filename use ALPHA.
+The first compact update protocol checks the exact `v0.1.0-pre-alpha.N` tag
+and the `PRE-ALPHA` asset names, including the source archive. Keep those
+technical names for existing clients. Stage the identical AppImage bytes under
+the catalog filename before preparing a release. The application version,
+driver digest, catalog signature and launch handshake are still checked.
+
+Automatic AppImage updates start with alpha25. Earlier compact versions
+can check the catalog and need a manual download. An unpublished test
+build already numbered alpha33 also needs a manual replacement. A change
+of display name does not authorize a same-version update.
 
 Driver `-37` adds 16 experimental 2.4 GHz receiver profiles to the four
 existing ones. See the [complete list and test scope](G7_PRO_VARIANTS.md).

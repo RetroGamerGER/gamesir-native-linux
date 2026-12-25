@@ -102,9 +102,12 @@ class LiveWindow(unittest.TestCase):
         for _ in range(13):self.advance()
         self.assertEqual(self.bridge.view['phase'],'measuring')
 
-    def test_normal_construction_never_authenticates_and_label_is_pre_alpha(self):
+    def test_normal_construction_never_authenticates_and_label_is_alpha(self):
         self.assertEqual(self.clients,[])
-        self.assertIn('PRE-ALPHA',self.window.title())
+        for language in ('de', 'en'):
+            self.model.setLanguage(language)
+            self.assertEqual(self.window.title(), 'GameSir Native Linux · Control Center · ALPHA')
+            self.assertEqual(self.item('centerStage').property('text'), 'ALPHA')
         self.assertFalse(self.model.hasTransactions)
         self.assertFalse(self.item('calibrationDialog').property('visible'))
 

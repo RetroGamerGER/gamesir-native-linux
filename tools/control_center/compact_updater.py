@@ -126,15 +126,17 @@ class AppUpdater:
                 legacy = False
         if not accept_handoff():
             return False
-        if legacy:
+        if legacy or self.store.directory == launcher.default_store():
             # The launcher releases its lock just after sending ACK. Keep the
             # GUI responsive and use a separate descriptor from manual checks.
             with suppress(RuntimeError, OSError):
                 worker = AppUpdater(self.base, self.store.directory)
-                threading.Thread(target=worker._legacy_cleanup, args=(previous,), daemon=False).start()
+                # Alpha28–32 migrate the menu themselves but keep old comments.
+                args = (previous,) if legacy else (None, True)
+                threading.Thread(target=worker._legacy_cleanup, args=args, daemon=False).start()
         return True
 
-    def _legacy_cleanup(self, previous):
+    def _legacy_cleanup(self, previous, comments_only=False):
         # Alpha27 may still be hashing both downloads while holding its lock.
         for _ in range(200):
             try:
@@ -149,7 +151,9 @@ class AppUpdater:
                     path = self.store.directory / (current['app']['sha256'] + '.AppImage')
                     if Path(os.environ.get('APPIMAGE', '')) != path:
                         return
-                    if raw == previous:
+                    if comments_only:
+                        launcher.refresh_comments(self.store, current, raw)
+                    elif raw == previous:
                         self._retry_menu(current, raw)
                     else:
                         self._cleanup(current, raw, previous)
@@ -169,6 +173,8 @@ class AppUpdater:
             marker = self.store.pending_menu(current)
             if marker is not None:
                 self._cleanup(current, raw, launcher.pending_previous(marker))
+            else:
+                launcher.refresh_comments(self.store, current, raw)
 
     def _cleanup(self, current, raw, previous):
         """Run under the store lock, strictly after a successful new launch.
@@ -193,6 +199,8 @@ class AppUpdater:
                 return
             fallback = None
         if fallback is not None:
+            with suppress(OSError, ValueError):
+                launcher.refresh_comments(self.store, current, raw)
             old = self._read(fallback, historical=True)
             previous = fallback
         if old is not None:

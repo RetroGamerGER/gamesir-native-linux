@@ -119,7 +119,7 @@ class HTTPSClient:
                                                 context=ssl.create_default_context())
         try:
             connection.request('GET', p.path + ('?' + p.query if p.query else ''), headers={
-                'User-Agent': 'GameSir-Control-Center/PRE-ALPHA',
+                'User-Agent': 'GameSir-Control-Center/ALPHA',
                 'Accept': 'application/octet-stream', 'Accept-Encoding': 'identity',
                 'Connection': 'close'})
             sock = connection.sock

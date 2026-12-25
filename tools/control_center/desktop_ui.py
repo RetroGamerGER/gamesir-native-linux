@@ -9,7 +9,7 @@ from PySide6.QtCore import (QCoreApplication, QObject, Property, QLocale, QRunna
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 
-from i18n import choose_language
+from i18n import RELEASE_STAGE, choose_language
 from desktop_client import MUTABLE, direct_pause, recoverable
 from desktop_plan import PLATFORMS, PREDECESSORS, TARGET
 
@@ -371,6 +371,10 @@ class DesktopModel(QObject):
     @Property(str, notify=changed)
     def language(self):
         return self.code
+
+    @Property(str, constant=True)
+    def releaseStage(self):
+        return RELEASE_STAGE
 
     @Slot(str)
     def setLanguage(self, code):

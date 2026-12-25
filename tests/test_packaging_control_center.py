@@ -70,6 +70,9 @@ class Packaging(unittest.TestCase):
     def test_assets_are_separate_from_driver_and_desktop_is_read_only(self):
         self.assertEqual(package.version(), '0.1.0.alpha33')
         source = (package.ASSETS / 'gamesir-control-center.desktop').read_text()
+        self.assertIn('Comment=Read-only GameSir Native Linux status (ALPHA)', source)
+        self.assertIn('Comment[de]=GameSir Native Linux Statusanzeige (ALPHA, nur lesend)', source)
+        self.assertNotIn('PRE-ALPHA', source)
         for expected in ('Type=Application', 'Exec=gamesir-control-center',
                          'Icon=gamesir-control-center', 'Terminal=false', 'nur lesend'):
             self.assertIn(expected, source)
@@ -186,6 +189,9 @@ class Packaging(unittest.TestCase):
         out = self.root / 'fallback'
         package.desktop_payload(image, out, extract_and_run=True)
         launcher = (out / 'applications/gamesir-control-center.desktop').read_text()
+        self.assertIn('Comment=Launch GameSir Control Center (ALPHA)', launcher)
+        self.assertIn('Comment[de]=GameSir Control Center starten (ALPHA)', launcher)
+        self.assertNotIn('PRE-ALPHA', launcher)
         self.assertIn('Exec=/usr/bin/env -- APPIMAGE_EXTRACT_AND_RUN=1 "' + str(image) + '"\n', launcher)
         self.assertNotIn('pkexec', launcher)
         self.assertNotIn('read-only', launcher.lower())

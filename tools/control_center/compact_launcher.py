@@ -10,11 +10,20 @@ import shutil
 import stat
 
 from compact_store import image_identity, owned_directory, require, verify
+from compact_catalog import version_number
 from package_wire import decode, encode
 
 ENTRY = 'gamesir-control-center.desktop'
 STABLE = 'GameSir-Control-Center.AppImage'
 PATH_KEYS = ('Exec', 'TryExec', 'X-CachyOS-PI-AppImage')
+OLD_COMMENTS = frozenset((
+    'Comment=Set up, repair and remove the GameSir driver (PRE-ALPHA)',
+    'Comment[de]=GameSir-Treiber einrichten, reparieren und entfernen (PRE-ALPHA)',
+    'Comment=Review GameSir package installation and removal (PRE-ALPHA)',
+    'Comment[de]=GameSir-Pakete prüfen, installieren und entfernen (PRE-ALPHA)',
+    'Comment=Launch GameSir Control Center (PRE-ALPHA)',
+    'Comment[de]=GameSir Control Center starten (PRE-ALPHA)',
+))
 
 
 def default_store():
@@ -108,11 +117,21 @@ def menu(data, apps):
     target = wrapped[1] if wrapped else command
     name = Path(target).name
     require(target == str(apps / name) and all(values.get(key, target) == target for key in PATH_KEYS[1:]))
-    require(name == STABLE or re.fullmatch(
-        r'GameSir-Control-Center-PRE-ALPHA-0\.1\.0\.alpha[1-9][0-9]{0,7}-x86_64\.AppImage', name))
+    if name != STABLE:
+        match = re.fullmatch(
+            r'GameSir-Control-Center-(PRE-ALPHA|ALPHA)-0\.1\.0\.alpha([1-9][0-9]{0,7})-x86_64\.AppImage', name)
+        require(match and (match[1] == 'PRE-ALPHA' or int(match[2]) >= 33))
     updated = ''.join(line.replace(target, str(apps / STABLE)) if line.partition('=')[0] in PATH_KEYS
                       else line for line in lines)
     return name, updated.encode('utf-8')
+
+
+def alpha_name(item):
+    """Local download name for the same bytes as the signed schema 1 asset."""
+    app = item['app']
+    if version_number(app['version'], '0.1.0.alpha') >= 33:
+        return app['filename'].replace('-PRE-ALPHA-', '-ALPHA-', 1)
+    return None
 
 
 def original(updater, apps, name, previous):
@@ -127,7 +146,7 @@ def original(updater, apps, name, previous):
             yield path.read_bytes()
     for raw in receipts():
         item = updater._read(raw, historical=True)
-        if name not in (STABLE, item['app']['filename']) or item['app']['size'] != info.st_size:
+        if name not in (STABLE, item['app']['filename'], alpha_name(item)) or item['app']['size'] != info.st_size:
             continue
         with apps.read(name, info) as f:
             if verify(f, *image_identity(item)[1:], lambda: False):
@@ -145,6 +164,44 @@ def replace_menu(entries, before, content, recheck):
         require(same(os.fstat(f.fileno()), entries.info(name)) and same(before, entries.info(ENTRY)))
         os.replace(name, ENTRY, src_dir_fd=entries.fd, dst_dir_fd=entries.fd)
     os.fsync(entries.fd)
+
+
+def refresh_comments(store, current, raw):
+    """After promotion, update only known translations of a verified starter.
+
+    Older parents do their own promotion. Never disturb their pending marker,
+    whose hash covers the entire desktop file, including its comments.
+    """
+    home = Path.home()
+    data = home / '.local/share'
+    stable = home / 'Applications' / STABLE
+    if (store.directory != default_store() or not alpha_name(current)
+            or 'TARGET_APPIMAGE' in os.environ or Path(os.environ.get('XDG_DATA_HOME') or data) != data
+            or Path(os.environ.get('APPIMAGE', '')) not in (stable, store.directory / image_identity(current)[0])
+            or store.installed() != raw or store.pending_menu(current) is not None):
+        return
+    with Folder(data / 'applications') as entries, Folder(stable.parent) as apps:
+        before = entries.info(ENTRY)
+        if before is None:
+            return
+        with entries.read(ENTRY, before) as f:
+            require(0 < before.st_size <= 32768)
+            content = f.read(32769)
+        name, _ = menu(content, apps.path)
+        if name != STABLE:
+            return
+        lines = content.decode('utf-8').splitlines(keepends=True)
+        updated = ''.join(line.replace('(PRE-ALPHA)', '(ALPHA)') if line.rstrip('\r\n') in OLD_COMMENTS
+                          else line for line in lines).encode('utf-8')
+        if updated == content:
+            return
+        target = apps.image(STABLE, current)
+
+        def recheck():
+            require(store.installed() == raw and same(target, apps.info(STABLE))
+                    and store.pending_menu(current) is None)
+
+        replace_menu(entries, before, updated, recheck)
 
 
 def pending_previous(marker):
@@ -215,6 +272,9 @@ def promote(updater, current, raw, previous):
             evidence = bytes.fromhex(fields['starter'])
             starter = updater._read(evidence, historical=True)
             original_name = starter['app']['filename'] if fields['versioned'] else STABLE
+            if 'alpha_name' in fields:
+                require(fields['alpha_name'] is True and fields['versioned'] and alpha_name(starter))
+                original_name = alpha_name(starter)
             require(name in (original_name, STABLE))
             original_id = fields.get('original')
         else:
@@ -223,7 +283,13 @@ def promote(updater, current, raw, previous):
             source, starter, evidence = original(updater, apps, name, previous)
             original_name = name
             original_id = file_id(source)
-            if previous is None:
+            prior = updater._read(previous, historical=True) if previous is not None else None
+            if prior is None:
+                previous = evidence
+            elif starter['revision'] > prior['revision']:
+                # A manually replaced launcher may be newer than installed.json.
+                # Only a fully verified, newer signed starter can supersede it.
+                updater._read(evidence, previous=prior, historical=True)
                 previous = evidence
         old = updater._read(previous, previous=starter, historical=True)
         require(updater._read(raw, previous=old, historical=True) == current
@@ -239,8 +305,11 @@ def promote(updater, current, raw, previous):
             require(marker is not None)
             target = apps.image(STABLE, current)
         if marker is None:
-            marker = encode(dict(previous=previous.hex(), starter=evidence.hex(), original=original_id,
-                                 versioned=first, menu=menu_hash))
+            fields = dict(previous=previous.hex(), starter=evidence.hex(), original=original_id,
+                          versioned=first, menu=menu_hash)
+            if name == alpha_name(starter):
+                fields['alpha_name'] = True
+            marker = encode(fields)
             require(store.pending_menu(current, marker) == marker)
         store.track(old, previous)
         require(store.download_receipt(old['app']['sha256']) == previous)

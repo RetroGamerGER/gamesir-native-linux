@@ -6,7 +6,7 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: win
     objectName: "desktopWindow"
-    title: "GameSir Control Center · PRE-ALPHA"
+    title: "GameSir Control Center · " + desktopModel.releaseStage
     color: "#101417"
     visible: true
     width: 682; height: 562
@@ -115,7 +115,8 @@ ApplicationWindow {
                         font.bold: true; font.pixelSize: win.narrow ? 14 : 17
                     }
                     Copy {
-                        text: "PRE-ALPHA"
+                        objectName: "desktopStage"
+                        text: desktopModel.releaseStage
                         color: "#efc98b"; font.pixelSize: 10; font.letterSpacing: 1.1
                     }
                 }
