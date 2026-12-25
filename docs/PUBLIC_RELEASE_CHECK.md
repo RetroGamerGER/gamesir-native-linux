@@ -1,7 +1,7 @@
 # ALPHA.1 · Release checklist
 
-[Download and verification](RELEASE_ALPHA_1.md) · [Hardware results](RELEASE_AUDIT.md)
-· [Update policy](COMPACT_UPDATES.md) · [Download record](evidence/ALPHA1_PUBLICATION_20261225.json)
+[Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_1.md) · [Hardware results](RELEASE_AUDIT.md)
+· [Update policy](COMPACT_UPDATES.md) · [Download record](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/evidence/ALPHA1_PUBLICATION_20261225.json)
 
 **GameSir Native Linux ALPHA.1 · 20 G7 Pro Receiver Profiles (Driver -37)**
 pairs Control Center `0.1.0.alpha33` with `gamesir-native-dkms 0.1.0.alpha3-37`.

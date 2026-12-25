@@ -1,6 +1,6 @@
 # ALPHA.1 · G7 Pro receiver profiles · 25 December 2026
 
-[Control Center alpha33](RELEASE_ALPHA_1.md) bundles driver
+[Control Center alpha33](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_1.md) bundles driver
 `0.1.0.alpha3-37`. Two builds reproduced the AppImage, package and
 corresponding sources. The app snapshot passed 2,709 automated tests,
 527 SDL cases, the kernel build and static analysis.
