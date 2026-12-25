@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import socket
 import struct
+import sys
 import subprocess
 import tempfile
 import time
@@ -16,6 +17,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools/service'))
+from g7_family import EXPERIMENTAL_PIDS
 PACKET = struct.Struct("<4sHHIIQQIiHHI64s16s")
 TOKEN = "0123456789abcdef0123456789abcdef"
 FAKE_SDL = r"""#include <stdint.h>
@@ -25,7 +28,7 @@ FAKE_SDL = r"""#include <stdint.h>
 static int invalidated;
 void SDL_TestInvalidate(void) { invalidated=1; }
 uint16_t SDL_JoystickGetVendor(void *j) { return invalidated || j == (void*)2 ? 0x045e : 0x3537; }
-uint16_t SDL_JoystickGetProduct(void *j) { return j == (void*)3 ? 0x105e : j == (void*)7 ? 0x106b : j == (void*)8 ? 0x100a : j == (void*)9 ? 0x0924 : 0x109c; }
+uint16_t SDL_JoystickGetProduct(void *j) { return (uintptr_t)j >= 256 ? (uint16_t)(uintptr_t)j : j == (void*)3 ? 0x105e : j == (void*)7 ? 0x106b : j == (void*)8 ? 0x100a : j == (void*)9 ? 0x0924 : 0x109c; }
 int32_t SDL_JoystickInstanceID(void *j) { return invalidated || j == (void*)6 ? -1 : 7; }
 #ifndef NO_PATH
 const char *SDL_JoystickPath(void *j) {
@@ -256,6 +259,16 @@ class Hook(unittest.TestCase):
                     env = self.environment(GSN_TRIGGER_USB_PRODUCT=product)
                     result, packets, _, _ = self.run_probe("one", extra=(str(joystick),), env=env)
                     self.assertEqual((result, len(packets)), ("0", 1) if joystick==selected else ("-77", 0))
+
+    def test_every_experimental_pid_selects_only_its_matching_joystick(self):
+        for product in sorted(EXPERIMENTAL_PIDS):
+            with self.subTest(product=product):
+                env = self.environment(GSN_TRIGGER_USB_PRODUCT=product)
+                selected = (str(int(product, 16)),)
+                result, packets, _, _ = self.run_probe("one", extra=selected, env=env)
+                self.assertEqual((result, len(packets)), ("0", 1))
+                result, packets, _, _ = self.run_probe("one", extra=("1",), env=env)
+                self.assertEqual((result, packets), ("-77", []))
 
     def test_missing_unknown_or_noncanonical_product_never_activates(self):
         for product in (None, "", "100a", "106a", "106B", "924", "0925", "0x109c", "109c ", "105e,106b"):

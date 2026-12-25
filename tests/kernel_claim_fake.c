@@ -3,6 +3,7 @@
 #include "../src/gs_startup.h"
 #include "../src/gs_runtime.h"
 #include <assert.h>
+#include "g7_receiver_fixture.h"
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -71,8 +72,8 @@ struct usb_host_interface {
 	struct { unsigned bInterfaceNumber, bAlternateSetting, bInterfaceClass,
 		bInterfaceSubClass, bInterfaceProtocol, bNumEndpoints; } desc;
 	struct { struct usb_endpoint_descriptor desc; } endpoint[2];
-} alt;
-struct usb_host_config { struct { unsigned bConfigurationValue; } desc; } config;
+} alt, secondary_alt;
+struct usb_host_config { struct { unsigned bConfigurationValue, bNumInterfaces; } desc; } config;
 struct usb_interface;
 struct usb_device {
 	struct usb_device *parent;
@@ -80,6 +81,7 @@ struct usb_device {
 	unsigned devnum, state, portnum;
 	struct { unsigned idVendor, idProduct; } descriptor;
 	struct usb_host_config *actconfig;
+	const char *product;
 	struct device dev;
 	bool locked;
 } root_usb, target_usb;
@@ -90,7 +92,7 @@ struct usb_interface {
 	unsigned refs, condition;
 	bool authorized;
 	struct gsn_device *data;
-} target_intf, foreign_intf;
+} target_intf, foreign_intf, secondary_intf;
 #define usb_get_intfdata(i) ((i)->data)
 struct kref { unsigned int refs; };
 #define kref_read(p) ((p)->refs)
@@ -147,7 +149,9 @@ static void usb_unlock_device(struct usb_device *device) { assert(device->locked
 static bool interface_replaced;
 static struct usb_interface *usb_ifnum_to_if(struct usb_device *device, unsigned number)
 {
-	assert(device->locked && device == &target_usb && number == 0);
+	assert(device->locked && device == &target_usb && number <= 1);
+	if (number == 1)
+		return secondary_intf.dev.registered ? &secondary_intf : NULL;
 	return interface_replaced ? &foreign_intf : &target_intf;
 }
 static struct usb_interface *usb_get_intf(struct usb_interface *intf) { intf->refs++; return intf; }
@@ -239,7 +243,24 @@ static int usb_for_each_dev(void *data, int (*callback)(struct usb_device *, voi
 static bool boot_pending;
 static bool gsn_boot_pending(struct usb_device *udev) { return boot_pending; }
 static int device_driver_attach(const struct device_driver *, struct device *);
+typedef ssize_t (*store_fn)(struct device_driver *, const char *, size_t);
+struct attribute { const char *name; store_fn store; };
+struct driver_attribute { struct attribute attr; };
+struct usb_device_id { unsigned int vendor, product, interface_number; };
+#define USB_DEVICE_INTERFACE_NUMBER(vid, pid, ifnum) vid, pid, ifnum
+#define __ATTR_WO(name) { .attr = { #name, name##_store } }
+#define DRIVER_ATTR_WO(name) struct driver_attribute driver_attr_##name = __ATTR_WO(name)
 #include "kernel-claim-functions.h"
+
+static store_fn find_attribute(const char *action, unsigned int pid)
+{
+	char name[64];
+	snprintf(name, sizeof(name), "%s_%04x", action, pid);
+	for (unsigned int i = 0; gsn_driver_attrs[i]; i++)
+		if (!strcmp(gsn_driver_attrs[i]->name, name))
+			return gsn_driver_attrs[i]->store;
+	return NULL;
+}
 
 static int device_driver_attach(const struct device_driver *driver, struct device *device)
 {
@@ -299,6 +320,8 @@ static int device_driver_attach(const struct device_driver *driver, struct devic
 	if (mutation == 7) target_usb.descriptor.idProduct = requested_pid == 0x109c ? 0x100a : 0x109c;
 	if (mutation == 8) target_usb.devnum++;
 	if (mutation == 9) target_intf.dev.name = "4-3.2:1.0";
+	if (mutation == 10) target_usb.product = "GameSir-T4 Kaleid";
+	if (mutation == 11) secondary_alt.desc.bInterfaceClass = 3;
 	if (device->driver)
 		return -EBUSY;
 	usb_lock_device(&target_usb);
@@ -343,6 +366,11 @@ static void reset(void)
 	alt = (struct usb_host_interface){.desc = {0, 0, 0xff, 0x5d, 1, 2},
 		.endpoint = {{{0x82, 3, 32, 1}}, {{2, 3, 32, 1}}}};
 	config.desc.bConfigurationValue = 1;
+	config.desc.bNumInterfaces = 2;
+	target_usb.product = "GameSir-G7 Pro";
+	secondary_alt = (struct usb_host_interface){.desc = {1, 0, 0xff, 0x47, 0xd0, 0}};
+	secondary_intf = (struct usb_interface){.udev = &target_usb, .cur_altsetting = &secondary_alt,
+		.dev = {.registered = true, .name = "4-3.1:1.1"}, .refs = 1, .authorized = true};
 	target_intf = (struct usb_interface){.udev = &target_usb, .cur_altsetting = &alt,
 		.dev = {.registered = true, .name = "4-3.1:1.0", .kobj.sd = &interface_node, .bus = &usb_bus_type}, .refs = 1, .authorized = true};
 	foreign_intf = target_intf;
@@ -351,18 +379,8 @@ static void reset(void)
 static const char valid[] = "1 4-3.1:1.0 4 42 10001 20002\n";
 static ssize_t run(const char *request)
 {
-	ssize_t (*store)(struct device_driver *, const char *, size_t);
-	if (requested_pid == 0x109c || requested_pid == 0x106b) {
-		assert(acquire);
-		store = requested_pid == 0x109c ? acquire_109c_store : acquire_106b_store;
-	} else if (requested_pid == 0x105e) {
-		store = acquire ? acquire_105e_store : claim_105e_store;
-	} else if (requested_pid == 0x0924) {
-		store = acquire ? acquire_0924_store : claim_0924_store;
-	} else {
-		assert(requested_pid == 0x100a);
-		store = acquire ? acquire_100a_store : claim_100a_store;
-	}
+	store_fn store = find_attribute(acquire ? "acquire" : "claim", requested_pid);
+	assert(store);
 	ssize_t result = store(&gsn_driver.driver, request, strlen(request));
 	assert(!pending_claim && !claim_lock.held && !claim_gate_lock.held);
 	assert(target_intf.refs == 1 && !target_usb.locked);
@@ -375,18 +393,9 @@ static ssize_t run_return(unsigned int pid, const char *request)
 	ssize_t ret;
 
 	return_mode = true;
-	if (pid == 0x100a)
-		ret = return_xpad_100a_store(&gsn_driver.driver, request, strlen(request));
-	else if (pid == 0x109c)
-		ret = return_xpad_109c_store(&gsn_driver.driver, request, strlen(request));
-	else if (pid == 0x106b)
-		ret = return_xpad_106b_store(&gsn_driver.driver, request, strlen(request));
-	else if (pid == 0x105e)
-		ret = return_xpad_105e_store(&gsn_driver.driver, request, strlen(request));
-	else {
-		assert(pid == 0x0924);
-		ret = return_xpad_0924_store(&gsn_driver.driver, request, strlen(request));
-	}
+	store_fn store = find_attribute("return_xpad", pid);
+	assert(store);
+	ret = store(&gsn_driver.driver, request, strlen(request));
 	assert(!target_usb.locked && !claim_lock.held && !claim_gate_lock.held);
 	assert(!pending_claim && target_intf.refs == 1 && !xpad_module.refs);
 	return ret;
@@ -569,7 +578,7 @@ static unsigned int return_cases(void)
 	const char owned_request[] = "1 4-3.1:1.0 4 42 10001 20002 30003 2\n";
 	unsigned int checks = 0;
 
-	const unsigned int pids[] = {0x100a, 0x105e, 0x0924};
+	const unsigned int pids[] = {0x100a, TEST_SAME_PIDS};
 	for (unsigned int p = 0; p < ARRAY_SIZE(pids); p++) {
 		unsigned int pid = pids[p];
 
@@ -654,6 +663,105 @@ static unsigned int return_cases(void)
 	return checks + 3;
 }
 
+static unsigned int family_guards(void)
+{
+	const unsigned int all[] = {0x100a, TEST_NATIVE_PIDS};
+	const unsigned int extra[] = {TEST_NEW_PIDS};
+	unsigned int checks = 0;
+	bool direct;
+
+	/* All and only the permitted IDs, IF0 only. No duplicate or extra sysfs
+	 * actions, especially no upgrade release for a same-instance device.
+	 */
+	assert(ARRAY_SIZE(gsn_ids) == ARRAY_SIZE(all) + 1);
+	assert(ARRAY_SIZE(gsn_driver_attrs) == 3 * ARRAY_SIZE(all) + 1);
+	for (unsigned int i = 0; i < ARRAY_SIZE(all); i++) {
+		unsigned int pid = all[i], matches = 0;
+		bool transition = pid == 0x109c || pid == 0x106b;
+		for (unsigned int j = 0; j < ARRAY_SIZE(gsn_ids); j++)
+			if (gsn_ids[j].vendor == 0x3537 && gsn_ids[j].product == pid &&
+			    gsn_ids[j].interface_number == 0)
+				matches++;
+		assert(matches == 1);
+		assert(find_attribute("acquire", pid) && find_attribute("return_xpad", pid));
+		assert(!!find_attribute("claim", pid) == !transition);
+		assert(!!find_attribute("release_upgrade", pid) == transition);
+		checks++;
+	}
+	for (unsigned int i = 0; i < ARRAY_SIZE(extra); i++) {
+		unsigned int pid = extra[i];
+		for (unsigned int n = 0; n < 21; n++) {
+			reset(); acquire = true;
+			native_descriptor(requested_pid = pid);
+			target_intf.dev.driver = &xpad;
+			if (n == 0) alt.desc.bInterfaceClass = 3;
+			if (n == 1) alt.desc.bInterfaceSubClass = 0x5d;
+			if (n == 2) alt.desc.bInterfaceProtocol = 1;
+			if (n == 3) alt.desc.bAlternateSetting = 1;
+			if (n == 4) alt.desc.bNumEndpoints = 1;
+			if (n == 5) alt.endpoint[1].desc.wMaxPacketSize = 32;
+			if (n == 6) alt.endpoint[0].desc.bEndpointAddress = 0x81;
+			if (n == 7) alt.endpoint[1].desc.bEndpointAddress = 0x04;
+			if (n == 8) alt.endpoint[0].desc.bmAttributes = 2;
+			if (n == 9) config.desc.bNumInterfaces = 3;
+			if (n == 10) secondary_intf.dev.registered = false;
+			if (n == 11) secondary_intf.dev.driver = &foreign_driver;
+			if (n == 12) secondary_alt.desc.bInterfaceNumber = 0;
+			if (n == 13) secondary_alt.desc.bAlternateSetting = 1;
+			if (n == 14) secondary_alt.desc.bInterfaceClass = 3;
+			if (n == 15) secondary_alt.desc.bInterfaceSubClass = 0x5d;
+			if (n == 16) secondary_alt.desc.bInterfaceProtocol = 1;
+			if (n == 17) secondary_alt.desc.bNumEndpoints = 2;
+			if (n == 18) secondary_intf.authorized = false;
+			if (n == 19) secondary_intf.cur_altsetting = NULL;
+			if (n == 20) target_usb.descriptor.idProduct = extra[(i + 1) % ARRAY_SIZE(extra)];
+			assert(run(valid) == -ENODEV && !attaches && !releases);
+			assert(target_intf.dev.driver == &xpad);
+			checks++;
+		}
+		reset();
+		native_descriptor(requested_pid = pid);
+		boot_pending = true;
+		assert(gsn_probe_authorize(&target_intf, pid, &direct) == -ENODEV && !direct);
+		persistent_mode = false;
+		assert(gsn_probe_authorize(&target_intf, pid, &direct) == -ENODEV && !direct);
+		checks++;
+	}
+	/* A plausible product prefix or matching numeric PID is not enough. */
+	const char *invalid[] = {NULL, "", "GameSir-T4 Kaleid", "GameSir G7 Pro 8K",
+		                 "GameSir-G7 Pro ", "GameSir-G7 Pro Championship"};
+	for (unsigned int i = 0; i < ARRAY_SIZE(invalid); i++) {
+		reset(); acquire = true;
+		native_descriptor(requested_pid = 0x1004);
+		target_usb.product = invalid[i];
+		target_intf.dev.driver = &xpad;
+		assert(run(valid) == -ENODEV && !attaches && !releases);
+		assert(target_intf.dev.driver == &xpad);
+		target_intf.dev.driver = NULL;
+		acquire = false;
+		assert(run(valid) == -ENODEV && !attaches);
+		assert(run_return(0x1004, "1 4-3.1:1.0 4 42 10001 20002 30003 1") == -ENODEV);
+		assert(!return_attaches);
+		persistent_mode = bootstrap_mode = false;
+		assert(gsn_probe_authorize(&target_intf, 0x1004, &direct) == -ENODEV);
+		checks++;
+	}
+	reset(); acquire = true;
+	native_descriptor(requested_pid = 0x1004);
+	target_usb.product = "GameSir G7 Pro";
+	assert(run(valid) == (ssize_t)strlen(valid));
+	checks++;
+	for (int n = 10; n <= 11; n++) {
+		reset(); acquire = true;
+		native_descriptor(requested_pid = 0x1004);
+		mutation = n;
+		assert(run(valid) == -ENODEV && !releases && attaches == 1);
+		assert(!target_intf.dev.driver);
+		checks++;
+	}
+	return checks;
+}
+
 int main(void)
 {
 	unsigned cases = 0;
@@ -699,7 +807,7 @@ int main(void)
 	assert(claim_100a_store(&gsn_driver.driver, valid, sizeof(valid)) == -EINVAL);
 	assert(!enumerations); cases++;
 	/* Same shared gate, PID pinned by its attribute; no cross-edition takeover. */
-	const unsigned int direct_pids[] = {0x105e, 0x0924};
+	const unsigned int direct_pids[] = {TEST_SAME_PIDS};
 	for (unsigned int model = 0; model < ARRAY_SIZE(direct_pids); model++)
 	for (unsigned int wrong = 0; wrong < 12; wrong++) {
 		reset();
@@ -715,7 +823,7 @@ int main(void)
 	}
 	/* New acquisition requires no xpad at all, and only releases exact IF0
 	 * when xpad happens to have won initial USB probing. No other owner. */
-	const unsigned pids[] = {0x100a, 0x105e, 0x0924, 0x109c, 0x106b};
+	const unsigned pids[] = {0x100a, TEST_NATIVE_PIDS};
 	for (unsigned pid = 0; pid < ARRAY_SIZE(pids); pid++) {
 		for (unsigned owner = 0; owner < 4; owner++) {
 			reset(); acquire = true;
@@ -795,7 +903,8 @@ int main(void)
 		}
 	}
 	cases += return_cases();
-	printf("PASS: %u actual-kernel claim/acquire/return scenarios; 109c/106b direct xpad, upgrade detach and direct re-acquire, optional xpad, exact instance/inodes, auto/manual gate, "
+	cases += family_guards();
+	printf("PASS: %u actual-kernel claim/acquire/return scenarios; 20-PID gate, GIP IF0/IF1, T4 Kaleid rejection, 109c/106b direct xpad, upgrade detach and direct re-acquire, optional xpad, exact instance/inodes, auto/manual gate, "
 		"concurrent task, single consume, malformed input, disconnect/replacement/attach failure, "
 		"balanced refs and no surviving permission\n", cases);
 	return 0;

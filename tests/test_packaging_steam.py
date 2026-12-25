@@ -23,6 +23,11 @@ GUID = '03004535373500009c10000053010000'
 ZZZ_GUID = '03004535373500005e10000007060000'
 DD2_GUID = '03004535373500006b10000053010000'
 SUNSET_GUID = '03004535373500002409000053010000'
+# Independent fixture for the isolated source archive, which has no service.
+EXTRA_PIDS = ('1004', '10bb', '10a8', '0926', '0931', '092f', '10e3', '1021',
+              '090c', '10f7', '10fa', '10c1', '10c3', '0920', '10df', '10cc')
+EXTRA_GUIDS = ['0300453537350000' + bytes.fromhex(pid)[::-1].hex() + '000000000000'
+               for pid in EXTRA_PIDS]
 INSTALLED_HELPER = '/usr/share/gamesir-native-steam/session.sh'
 
 
@@ -85,7 +90,7 @@ class SteamPackageTests(unittest.TestCase):
     def test_arch_recipe_has_no_activation_or_kernel_dependency(self):
         recipe = (ROOT / 'packaging/steam/PKGBUILD.in').read_text()
         self.assertIn("pkgname=gamesir-native-steam", recipe)
-        self.assertIn("pkgrel=2", recipe)
+        self.assertIn("pkgrel=3", recipe)
         self.assertIn("arch=('any')", recipe)
         self.assertIn("depends=('bash')", recipe)
         self.assertIn("makedepends=('python')", recipe)
@@ -211,11 +216,12 @@ class SteamPackageTests(unittest.TestCase):
         self.assertEqual(data['argv'], args)
         self.assertEqual(data['env']['SENTINEL'], 'preserved')
         mapping = data['env']['SDL_GAMECONTROLLERCONFIG']
-        self.assertEqual(len(mapping.splitlines()), 4)
-        for guid, line in zip((GUID, ZZZ_GUID, DD2_GUID, SUNSET_GUID), mapping.splitlines()):
+        self.assertEqual(len(mapping.splitlines()), 20)
+        for guid, line in zip((GUID, ZZZ_GUID, DD2_GUID, SUNSET_GUID, *EXTRA_GUIDS),
+                              mapping.splitlines(), strict=True):
             self.assertTrue(line.startswith(guid + ',GameSir G7 Pro,'))
             self.assertIn('misc1:b16,', line)
-            self.assertEqual('misc2:b15,' in line, guid in (DD2_GUID, SUNSET_GUID))
+            self.assertEqual('misc2:b15,' in line, guid not in (GUID, ZZZ_GUID))
             self.assertIn('crc:3545,', line)
             for field in ('paddle1:b12,', 'paddle2:b11,', 'paddle3:b14,', 'paddle4:b13,'):
                 self.assertIn(field, line)
@@ -262,7 +268,7 @@ class SteamPackageTests(unittest.TestCase):
                 before = prior.splitlines()
                 self.assertEqual(value.splitlines()[:len(before)], before)
                 self.assertEqual([line.split(',')[0] for line in value.splitlines()[len(before):]],
-                                 missing)
+                                 missing + EXTRA_GUIDS)
                 self.assertEqual(wrapper.stderr + plasma.stderr, '')
 
     def test_missing_helper_skips_adapter_but_blocks_explicit_wrapper(self):
@@ -289,7 +295,7 @@ class SteamPackageTests(unittest.TestCase):
         self.assertEqual(result.stdout.count(ZZZ_GUID + ','), 1)
         self.assertEqual(result.stdout.count(DD2_GUID + ','), 1)
         self.assertEqual(result.stdout.count(SUNSET_GUID + ','), 1)
-        self.assertEqual(len(result.stdout.splitlines()), 4)
+        self.assertEqual(len(result.stdout.splitlines()), 20)
         self.assertEqual(result.stderr, '')
 
 

@@ -45,11 +45,22 @@ class Mapping(unittest.TestCase):
                          base[:16] + '2509' + base[20:],
                          base[:16] + '2210' + base[20:],
                          base[:16] + '5d10' + base[20:],
-                         base[:16] + 'bb10' + base[20:],
+                         base[:16] + 'ba10' + base[20:],
                          base.replace('3735', '5e04'), '0500' + base[4:],
                          base[:28] + '6800', 'not-a-guid', base + ',a:b9'):
                 with self.subTest(guid=guid),self.assertRaises(ValueError):
                     mapper.mapping(guid)
+
+    def test_all_experimental_receivers_require_exact_native_name_crc(self):
+        self.assertEqual(len(mapper.EXPERIMENTAL_PIDS), 16)
+        for pid in mapper.EXPERIMENTAL_PIDS:
+            guid = GUID[:16] + bytes.fromhex(pid)[::-1].hex() + GUID[20:]
+            with self.subTest(pid=pid):
+                self.assertEqual(mapper.native_guid_pid(guid), int(pid, 16))
+                self.assertEqual(mapper.mapping(guid), mapper.mapping(GUID).replace(GUID, guid) + 'crc:3545,')
+                for i, value in ((4, '0000'), (4, 'abc0'), (12, '1234'), (20, '1234')):
+                    with self.assertRaises(ValueError):
+                        mapper.mapping(guid[:i] + value + guid[i+4:])
 
     def test_105e_reuses_native_order_and_preserves_its_own_identity(self):
         self.assertEqual(mapper.native_guid_pid(GUID), 0x109c)

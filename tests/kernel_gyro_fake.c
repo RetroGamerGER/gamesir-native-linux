@@ -2,6 +2,7 @@
 #include "../src/gs_sensor.h"
 #include "../src/gs_runtime.h"
 #include <assert.h>
+#include "g7_receiver_fixture.h"
 #include <errno.h>
 #include <linux/input.h>
 #include <stdbool.h>
@@ -250,7 +251,7 @@ static void run_profile(unsigned pid, bool zzz) {
 
 /* Exact model/gate matrix, including simultaneous standard + ZZZ pairing. */
 static void profile_matrix(void) {
-    const unsigned pids[]={0x109c,0x105e,0x106b,0x0924,0x100a,0x0575,0x1022,0xffff};
+    const unsigned pids[]={TEST_NATIVE_PIDS,0x100a,0x0575,0x1022,0xffff};
     struct usb_device u={.descriptor.bcdDevice=0x607};
     struct usb_interface intf={.dev.name="2-3.4:1.0"};
     unsigned cases=0;
@@ -266,11 +267,10 @@ static void profile_matrix(void) {
         if(experimental_accel && !experimental_gyro) {
             assert(result==-EINVAL && !g.gyro_registered && !g.input_registered);
         } else {
-            bool sensor=experimental_gyro && (pids[model]==0x109c || pids[model]==0x106b ||
-                                               pids[model]==0x0924 || (pids[model]==0x105e && experimental_gyro_105e));
+            bool native=test_expected_native(pids[model]);
+            bool sensor=experimental_gyro && native && (pids[model]!=0x105e || experimental_gyro_105e);
             bool deferred=sensor && experimental_accel && persistent_mode && defer_input;
             assert(!result && g.gyro_registered==sensor && !!g.input->uniq==sensor);
-            bool native=pids[model]==0x109c || pids[model]==0x105e || pids[model]==0x106b || pids[model]==0x0924;
             assert(g.input->has_ff==(persistent_mode && native));
             assert(g.input_deferred==deferred && g.input_registered==!deferred);
         }
@@ -287,10 +287,9 @@ static void profile_matrix(void) {
     printf("PASS: %u model/option combinations, default-off ZZZ, mixed-model pairing\n",cases);
 }
 int main(void) {
-    run_profile(0x109c,false);
+    const unsigned pids[]={TEST_NATIVE_PIDS};
+    for (unsigned i=0;i<ARRAY_SIZE(pids);i++)
+        run_profile(pids[i],pids[i]==0x105e);
     run_profile(0x109c,true);
-    run_profile(0x106b,false);
-    run_profile(0x0924,false);
-    run_profile(0x105e,true);
     profile_matrix();
 }

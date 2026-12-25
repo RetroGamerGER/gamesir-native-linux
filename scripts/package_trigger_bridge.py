@@ -31,9 +31,11 @@ SOURCE_FILES = (
     'packaging/trigger-bridge/gamesir-native-trigger-bridge',
     *(f'tools/trigger_bridge/{name}' for name in RUNTIME_FILES),
     'tools/trigger_bridge/sdl2_hook.c',
+    'src/gs_protocol.h', 'src/gs_g7_receivers.h', 'tools/service/g7_family.py',
     'tests/test_packaging_trigger_bridge.py',
 )
 PAYLOAD = (
+    ('tools/service/g7_family.py', 'usr/lib/gamesir-native/trigger_bridge/g7_family.py', 0o644),
     *((f'tools/trigger_bridge/{name}',
        f'usr/lib/gamesir-native/trigger_bridge/{name}', 0o644) for name in RUNTIME_FILES),
     ('packaging/trigger-bridge/gamesir-native-trigger-bridge',

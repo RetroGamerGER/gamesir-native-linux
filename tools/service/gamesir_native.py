@@ -30,7 +30,8 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 if (Path(__file__).resolve().parent.parent / 'sdl/input_pair_readiness.py').is_file():
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'sdl'))
-from g7_family import NATIVE_PIDS, RECEIVER_PIDS, SAME_INSTANCE_PIDS, START_PIDS
+from g7_family import (EXPERIMENTAL_PIDS, NATIVE_PIDS, RECEIVER_PIDS, SAME_INSTANCE_PIDS,
+                       START_PIDS, matches_experimental_receiver)
 from input_pair_readiness import Action, Binding, PublicationGate
 from input_readiness import ProcessedInputs, ReadinessError
 from tmr_maintenance import Maintenance, TmrError
@@ -2278,7 +2279,7 @@ class Manager:
                 self.entries[port] = Entry(device, "cooldown", origin_pid=device.pid)
                 continue  # Budget checked before acquisition, including free IF0.
             # Only the checked one-shot xpad restart above can get this far
-            # with a previously attempted token (105e and 0924).
+            # with a previously attempted same-instance token.
             why = ('service_restart' if device.token in self.attempted or restarts.get(port) == device else
                    'replacement' if port in replacements else reason)
             entry = self.entries[port] = Entry(device, "checking_start", origin_pid=device.pid,
@@ -2464,6 +2465,11 @@ class Host:
                     result.unmanaged.add(path.name)
                     continue
                 device = self.describe(path, pid)
+                if device is None:
+                    # An unrelated T4 Kaleid on 1004 is not an acquisition error.
+                    # Still mark the port occupied to protect any previous lease.
+                    result.unmanaged.add(path.name)
+                    continue
                 result[device.port] = device
             except FileNotFoundError:
                 # Incomplete enumeration is unknown, not proof of absence.
@@ -2507,6 +2513,9 @@ class Host:
 
     def describe(self, path, pid):
         before = path.stat()
+        key = f"{pid:04x}"
+        if key in EXPERIMENTAL_PIDS and not matches_experimental_receiver(path, key):
+            return None
         parent_path = path.resolve().parent
         parent = parent_path.stat()
         if self.value(path / "bConfigurationValue", 10) != 1:

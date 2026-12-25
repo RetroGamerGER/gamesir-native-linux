@@ -94,7 +94,7 @@ class TriggerBridgePackage(unittest.TestCase):
     def test_recipe_separates_build_checks_and_staging_without_activation(self):
         text = (ROOT / 'packaging/trigger-bridge/PKGBUILD.in').read_text()
         self.assertEqual(package.version(), '0.1.0.alpha2')
-        self.assertIn('pkgrel=2\n', text)
+        self.assertIn('pkgrel=3\n', text)
         self.assertIn("arch=('x86_64')", text)
         self.assertIn("license=('GPL-2.0-only')", text)
         self.assertIn("'gamesir-native-dkms>=0.1.0.alpha3'", text)
@@ -242,6 +242,13 @@ class TriggerBridgePackage(unittest.TestCase):
                    'stage', '--dest', str(tmp / 'dest'), '--shim', str(shim)]
         completed = subprocess.run(command, check=True, text=True, capture_output=True, timeout=10)
         self.assertFalse(json.loads(completed.stdout)['installed'])
+        staged = tmp / 'dest/usr/lib/gamesir-native/trigger_bridge/launch.py'
+        result = subprocess.run([sys.executable, '-I', '-B', str(staged), 'plan'], cwd=tmp,
+                                check=True, text=True, capture_output=True, timeout=5)
+        ids = json.loads(result.stdout)['native_usb_ids']
+        self.assertEqual(len(set(ids)), 20)
+        self.assertIn('3537:1004', ids)
+        self.assertNotIn('3537:100a', ids)
         self.assertEqual((tmp / 'dest/usr/share/licenses' / package.PKGNAME / 'COPYING').read_bytes(),
                          (ROOT / 'COPYING').read_bytes())
 

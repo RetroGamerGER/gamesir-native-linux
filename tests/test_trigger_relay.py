@@ -157,7 +157,7 @@ class IdentityTests(FixtureCase):
     def test_exact_native_product_required_across_broker_metadata_and_manifest(self):
         usb = Path(self.target.sysfs_usb) / "idProduct"
         pad = Path(self.target.sysfs_input) / "id/product"
-        for product in ("109c", "105e", "106b", "0924"):
+        for product in devices.EDITIONS:
             with self.subTest(product=product):
                 usb.write_text(product)
                 pad.write_text(product)
@@ -171,6 +171,22 @@ class IdentityTests(FixtureCase):
                 pad.write_text(replacement)
                 with self.assertRaises(devices.IdentityError):
                     self.metadata.verify(target, self.entries)
+
+    def test_1004_requires_the_native_interface_and_exact_pad_name(self):
+        usb = Path(self.target.sysfs_usb)
+        pad = Path(self.target.sysfs_input)
+        (usb / "idProduct").write_text("1004")
+        (pad / "id/product").write_text("1004")
+        self.assertEqual(len(self.metadata.discover(self.entries)), 1)
+        (pad / "name").write_text("GameSir T4 Kaleid")
+        self.assertEqual(self.metadata.discover(self.entries), [])
+        (pad / "name").write_text("GameSir G7 Pro")
+        driver = Path(self.target.sysfs_interface) / "driver"
+        xpad = driver.resolve().parent / "xpad"
+        xpad.mkdir()
+        driver.unlink()
+        driver.symlink_to(xpad)
+        self.assertEqual(self.metadata.discover(self.entries), [])
 
     def test_xpad_other_products_and_wrong_bus_are_never_candidates(self):
         for product in ("100a", "106a", "0925", "924", "109d", "0106b", "0x105e"):

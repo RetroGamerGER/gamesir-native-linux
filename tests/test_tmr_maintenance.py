@@ -15,6 +15,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_service_manager import service, Fake, device, exchange_control
+from g7_family import NATIVE_PIDS, NATIVE_PRODUCTS
 from tmr_native import NativeTmr, REQUEST, STATUS, GET, COMMAND, decode_status
 
 
@@ -124,7 +125,7 @@ class ManagerTmr(unittest.TestCase):
         self.assertFalse(self.host.calls)
 
     def test_family_calibration_requires_matching_instance_and_explicit_start(self):
-        for pid in ('109c', '105e', '106b', '0924'):
+        for pid in sorted(NATIVE_PIDS):
             with self.subTest(pid=pid):
                 self.family(pid)
                 found = self.manager.command({'version': 1, 'tmr': 'list'})['targets']
@@ -493,7 +494,7 @@ int main(void) {
         self.assertEqual((REQUEST.size, STATUS.size), (48, 144))
         self.assertEqual((GET, COMMAND), (0x8090477b, 0x4030477c))
         self.assertEqual(decode_status(self.packed())['report_number'], 5)
-        for pid in (0x109c, 0x105e, 0x106b, 0x0924):
+        for pid in sorted(NATIVE_PRODUCTS):
             self.assertEqual(decode_status(self.packed(pid=pid))['pid'], pid)
         for fields in ({'abi': 2}, {'reserved': 1}, {'flags': 8}, {'phase': 6},
                        {'pid': 0x100a}, {'instance_token': 0}):

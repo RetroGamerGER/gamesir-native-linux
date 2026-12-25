@@ -106,7 +106,7 @@ def classify(mapping_text, ui_log, guid, controller_index, ui_sha256=UI_SHA256):
         raise AuditError('Expected a 64-bit hexadecimal capability value')
     caps = int(fields['Capabilities'], 16)
     observed = dict(part.split(':', 1) for part in mapping['observed_mapping'].split(',')[2:] if part)
-    # 109c retains its established output labels. For 105e/106b/0924 only SDL field
+    # 109c retains its established output labels. For the other editions only SDL field
     # identities are established offline; do not imply physical label proof.
     bindings = {label if pid == 0x109c else field: observed.get(field) == binding
                 for label, (field, binding) in PADDLES.items()}

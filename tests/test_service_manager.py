@@ -103,7 +103,7 @@ class Fake:
 
     def restore(self, d):
         self.guard(d)
-        if d.pid not in ("100a", "105e", "0924"):
+        if d.pid not in service.FALLBACK_PIDS:
             raise AssertionError("Speculative restore of 109c")
         self.calls.append(("restore", d.port))
         self.devices[d.port] = replace(d, driver="xpad")
@@ -129,7 +129,7 @@ class Fake:
     def start(self, operation, d, kernel_tokens=None):
         (self.observe_guard if operation in service.READ_ONLY else self.guard)(d)
         job = {"operation": operation, "device": d, "result": None}
-        if operation in ("info", "resume") and d.pid in ("109c", "106b", "105e", "0924"):
+        if operation in ("info", "resume") and d.pid in service.NATIVE_PIDS:
             job["kernel_tokens"] = kernel_tokens
         if operation == "info" and d.pid == "100a":
             job["result"] = (0, f"pid=100a state=1 error=0 OUT=0 session=0 pad={self.pad}")
@@ -2559,6 +2559,9 @@ class Adapter(unittest.TestCase):
         for name in ('claim_105e', 'claim_0924', 'acquire_100a', 'acquire_105e', 'acquire_109c',
                      'acquire_106b', 'acquire_0924', 'return_xpad_100a', 'return_xpad_105e', 'return_xpad_0924'):
             (claim.parent / name).write_text('')
+        for pid in service.EXPERIMENTAL_PIDS:
+            for operation in ('claim_', 'acquire_', 'return_xpad_'):
+                (claim.parent / (operation + pid)).touch()
         fallback = self.sysfs / 'bus/usb/drivers/xpad/bind'
         fallback.parent.mkdir(parents=True)
         fallback.write_text('')
@@ -2594,6 +2597,60 @@ class Adapter(unittest.TestCase):
                                     "wMaxPacketSize": "0020" if pid == "100a" and index == 0 else "0040"}.items():
                     (ep / name).write_text(value)
         return p
+
+    def test_exact_family_stays_on_its_start_route(self):
+        new = set('1004 10bb 10a8 0926 0931 092f 10e3 1021 090c 10f7 10fa 10c1 10c3 0920 10df 10cc'.split())
+        self.assertEqual(service.EXPERIMENTAL_PIDS, new)
+        self.assertEqual(service.SAME_INSTANCE_PIDS, new | {'105e', '0924'})
+        self.assertEqual(service.RECEIVER_PIDS, {'109c', '106b'})
+        self.assertEqual(service.START_PIDS, service.NATIVE_PIDS | {'100a'})
+        self.assertEqual(service.FALLBACK_PIDS, service.SAME_INSTANCE_PIDS | {'100a'})
+        # The same adapter used for real acquisition, with a temporary USB tree.
+        for number, pid in enumerate(sorted(new), start=1):
+            with self.subTest(pid=pid):
+                p = self.fixture(port=f'6-{number}', pid=pid)
+                (p / 'product').write_text('GameSir-G7 Pro\n')
+                device = self.host.scan()[p.name]
+                self.assertEqual((device.pid, device.driver), (pid, 'xpad'))
+                self.host.claim(device)
+                attr = self.sysfs / 'bus/usb/drivers/gs_native' / ('acquire_' + pid)
+                self.assertEqual(attr.read_text(), self.host.claim_request(device))
+                # No global xpad unbind or speculative 100a transition.
+                self.assertFalse((attr.parent / 'acquire_100a').read_bytes())
+
+    def test_other_products_and_wrong_modes_never_claimed(self):
+        for number, pid in enumerate(('109b', '106a', '105d', '10ba', '0923', '10a7',
+                                      '1022', '0575', '1033', '10b9', '1020', 'ffff'), start=1):
+            p = self.fixture(port=f'6-{number}', pid=pid)
+            (p / 'product').write_text('GameSir-G7 Pro')
+        result = self.host.scan()
+        self.assertEqual(len(result.unmanaged), 12)
+        self.assertFalse(result or result.errors)
+
+    def test_shared_id_requires_product_and_exact_descriptors_at_acquisition(self):
+        p = self.fixture(pid='1004')
+        product = p / 'product'
+        for name in (None, '', 'T4 Kaleid', 'GameSir-G7 Pro 8K', 'GameSir-G7 Pro '):
+            if name is not None:
+                product.write_text(name)
+            with self.subTest(name=name):
+                result = self.host.scan()
+                self.assertIn(p.name, result.unmanaged)
+                self.assertFalse(result)
+        product.write_text('GameSir G7 Pro')
+        device = self.host.scan()[p.name]
+        iface = p / (p.name + ':1.0')
+        for field, value in ((product, 'GameSir-T4 Kaleid'), (iface / 'bInterfaceProtocol', '01'),
+                             (iface / 'ep_02/wMaxPacketSize', '20'), (iface / 'ep_82/bmAttributes', '02'),
+                             (p / (p.name + ':1.1') / 'bInterfaceClass', '03')):
+            old = field.read_text()
+            with self.subTest(field=field):
+                field.write_text(value)
+                self.assertIn(p.name, self.host.scan().unmanaged)
+                with self.assertRaises(service.AcquisitionUnchanged):
+                    self.host.claim(device)
+                self.assertFalse((self.sysfs / 'bus/usb/drivers/gs_native/acquire_1004').read_bytes())
+                field.write_text(old)
 
     def test_real_metadata_adapter_reads_only_injected_tree(self):
         self.fixture()

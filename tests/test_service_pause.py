@@ -93,7 +93,7 @@ class Pause(unittest.TestCase):
                 self.tick()
                 self.assertEqual(self.m.entries[self.p].phase, 'active')
 
-    def test_four_ports_are_verified_independently(self):
+    def test_twenty_ports_are_verified_independently(self):
         devices = [f.device(port=f'2-{i}', pid=pid) for i, pid in enumerate(sorted(s.NATIVE_PIDS), 1)]
         self.h = Host(devices)
         self.m = s.Manager(self.h, lambda: self.h.now)
@@ -115,7 +115,7 @@ class Pause(unittest.TestCase):
         self.assertEqual(set(self.h.saved['paused_xpad']), {d.port for d in devices if d.pid in s.RECEIVER_PIDS})
         self.m.command('resume')
         self.tick()
-        self.assertEqual(sum(op == 'claim' for op, _ in self.h.calls), 8)
+        self.assertEqual(sum(op == 'claim' for op, _ in self.h.calls), 2 * len(devices))
 
     def test_stop_during_an_explicit_pause_drains_only_the_accepted_handoff(self):
         self.boot()

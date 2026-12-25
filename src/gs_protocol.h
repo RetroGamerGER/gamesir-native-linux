@@ -21,12 +21,22 @@ static inline int gs_pid_transition_target(unsigned int pid)
 	return pid == 0x109c || pid == 0x106b;
 }
 
-/* ZZZ and Sunset BLVD start and return on the same USB instance.
- * Neither can complete a pending 100a transition.
- */
+static inline int gs_pid_experimental(unsigned int pid)
+{
+	switch (pid) {
+#define GS_G7_EXPERIMENTAL(id) case 0x##id:
+#include "gs_g7_receivers.h"
+#undef GS_G7_EXPERIMENTAL
+		return 1;
+	default:
+		return 0;
+	}
+}
+
+/* ZZZ, Sunset BLVD and candidate editions must stay on the same USB instance. */
 static inline int gs_pid_same_instance(unsigned int pid)
 {
-	return pid == 0x105e || pid == 0x0924;
+	return pid == 0x105e || pid == 0x0924 || gs_pid_experimental(pid);
 }
 
 /* G7 Pro family: common input, motor and opt-in TMR protocol. */

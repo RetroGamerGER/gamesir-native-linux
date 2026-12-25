@@ -39,12 +39,24 @@ HINT_GUIDS = {'105e': '03004535373500005e10000007060000',
               '0924': '03004535373500002409000053010000'}
 
 
-def native_hint(product):
-    source = (ROOT / 'tools/sdl/gamesir-plasma-env.sh').read_text()
-    value = re.search(r'(' + HINT_GUIDS[product] + r',[^"\n]+)', source)[1]
-    assert value.endswith(',') and ',crc:3545,' in value
-    assert 'misc1:b16,' in value and ('misc2:b15,' in value) == (product in ('106b', '0924'))
-    return value
+# Synthetic test firmware 0x0153 does not constrain the version-neutral hint.
+for pid in mapper.EXPERIMENTAL_PIDS:
+    HINT_GUIDS[pid] = '0300453537350000' + bytes.fromhex(pid)[::-1].hex() + '000000000000'
+
+
+def session_hints():
+    # Source the packaged shell implementation as an isolated child. Do not
+    # consume the caller's SDL environment, user startup files or game config.
+    result = subprocess.run(['/bin/sh', '-c', '. "$1"; printf "%s" "$SDL_GAMECONTROLLERCONFIG"',
+                             'session-test', str(ROOT / 'tools/sdl/gamesir-plasma-env.sh')],
+                            env={'PATH': '/usr/bin:/bin'}, check=True, text=True, capture_output=True, timeout=5)
+    hints = {line.split(',')[0]: line for line in result.stdout.splitlines()}
+    assert len(hints) == len(mapper.EDITIONS) == 20
+    for product, guid in HINT_GUIDS.items():
+        value = hints[guid]
+        assert value.endswith(',') and ',crc:3545,' in value
+        assert 'misc1:b16,' in value and ('misc2:b15,' in value) == (product != '105e')
+    return hints
 
 
 def run(args):
@@ -72,19 +84,21 @@ def main():
         run(flags + (['-DTEST_SDL2'] if version == 2 else []) + [str(ROOT/'tests/sdl_buttons_probe.c'),f'-lSDL{version}','-ldl','-o',str(BUILD/f'probe{version}')])
     host_ns = {name: os.readlink('/proc/self/ns/'+name) for name in ('mnt','user','pid','net','ipc','uts')}
     results = []
+    hints = session_hints()
+    profiles = [('109c', 'native15'), ('109c', 'alpha17')]
+    profiles += [(pid, profile) for pid in sorted(HINT_GUIDS) for profile in ('alpha17', 'xpad11')]
+    profiles.append(('1004', 'xpad11-kaleid'))
     for version in (3,2):
-        for product, profile in (('109c', 'native15'), ('109c', 'alpha17'), ('105e', 'alpha17'),
-                                 ('105e', 'xpad11'), ('106b', 'alpha17'), ('106b', 'xpad11'),
-                                 ('0924', 'alpha17'), ('0924', 'xpad11')):
+        for product, profile in profiles:
             guid = None
-            variants = (('native-hint',) if profile == 'xpad11' else
+            variants = (('native-hint',) if profile.startswith('xpad11') else
                         ('automatic', 'mapped', 'steam-proposal') if profile == 'alpha17' else ('automatic', 'mapped'))
             if product in HINT_GUIDS and profile == 'alpha17':
                 variants += ('native-hint',)
             for variant in variants:
                 explicit = variant != 'automatic'
                 scenario = product + '-' + profile + '-' + variant
-                mapping = native_hint(product) if variant == 'native-hint' else (
+                mapping = hints[HINT_GUIDS[product]] if variant == 'native-hint' else (
                     mapper.mapping(guid, profile) if explicit else None)
                 if variant == 'steam-proposal':
                     # Reproduce the observed shape with a synthetic GUID:
@@ -113,10 +127,11 @@ def main():
                 name = f'sdl{version}-{scenario}.log'
                 (REPORT/name).write_text(output)
                 guid = re.search(r'guid=([0-9a-f]{32})',output)[1]
-                identity_version = {'105e': '0607', '106b': '0153', '0924': '0153', '109c': '0001'}[product]
+                identity_version = {'105e': '0607', '109c': '0001'}.get(product, '0153')
                 if product in HINT_GUIDS and profile == 'alpha17':
-                    assert guid == HINT_GUIDS[product], guid
-                if profile == 'xpad11':
+                    expected_le = bytes.fromhex(identity_version)[::-1].hex()
+                    assert guid == HINT_GUIDS[product][:24] + expected_le + '0000', guid
+                if profile.startswith('xpad11'):
                     passed = (f'mapping_scope_negative=xpad{product} native_hint_applied=0' in output and
                               'result=PASS' in output and 'raw_buttons=11' in output and
                               'iio opens=0;' in output and '"all_six_separate": true' in output)

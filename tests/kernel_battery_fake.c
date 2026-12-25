@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Actual battery adapter functions, synthetic power-supply core. No kernel/device I/O. */
 #include "../src/gs_runtime.h"
+#include "g7_receiver_fixture.h"
 #include <assert.h>
 #include <errno.h>
 #include <stdbool.h>
@@ -330,20 +331,23 @@ int main(void)
 	expect(0, POWER_SUPPLY_STATUS_UNKNOWN, 70);
 	assert(supply.changes == 2 && !g.battery_announced && !g.battery_seen);
 
-	/* Sunset BLVD uses the same battery parser. An invalid or stale level
+	/* Each family member uses the same parser. An invalid or stale level
 	 * must not report a live charge even if gamepad data is still arriving. */
-	bind(0x0924);
-	start_session();
-	report(255, 0);
-	expect(0, POWER_SUPPLY_STATUS_UNKNOWN, 0);
-	report(61, 0);
-	expect(1, POWER_SUPPLY_STATUS_DISCHARGING, 61);
-	clock_ms += 3000;
-	gs_runtime_note_input(&g.rt, GS_PAD_GIP, clock_ms);
-	assert(!gsn_check_idle(&g) && !g.rt.data_stale);
-	expect(0, POWER_SUPPLY_STATUS_UNKNOWN, 61);
-	report(62, 1);
-	expect(1, POWER_SUPPLY_STATUS_CHARGING, 62);
+	const unsigned int pids[] = {TEST_NATIVE_PIDS};
+	for (unsigned int i = 0; i < ARRAY_SIZE(pids); i++) {
+		bind(pids[i]);
+		start_session();
+		report(255, 0);
+		expect(0, POWER_SUPPLY_STATUS_UNKNOWN, 0);
+		report(61, 0);
+		expect(1, POWER_SUPPLY_STATUS_DISCHARGING, 61);
+		clock_ms += 3000;
+		gs_runtime_note_input(&g.rt, GS_PAD_GIP, clock_ms);
+		assert(!gsn_check_idle(&g) && !g.rt.data_stale);
+		expect(0, POWER_SUPPLY_STATUS_UNKNOWN, 61);
+		report(62, 1);
+		expect(1, POWER_SUPPLY_STATUS_CHARGING, 62);
+	}
 
 	/* A physical disconnect unregisters the supply instead. */
 	setup();
@@ -352,7 +356,7 @@ int main(void)
 	assert(!gsn_stop(&g, true));
 	assert(supply.changes == 1 && !g.battery_announced && !g.battery_seen);
 	release();
-	printf("PASS: actual battery adapter; registration failures, every property readable at "
+	printf("PASS: actual battery adapter for all 20 simulated receivers; registration failures, every property readable at "
 	       "registration, offline before data, reports before the active session, observed "
 	       "level/charger values, rate-limited level uevents, invalid values, stale/halted/"
 	       "stopping runtimes and resumed stream\n");

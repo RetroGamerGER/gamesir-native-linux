@@ -14,9 +14,15 @@ import stat
 
 from .protocol import EVENT_PATH, VERSION
 
+# The optional bridge carries a private copy of the exact reviewed table.
+if Path(__file__).with_name("g7_family.py").is_file():
+    from .g7_family import EDITIONS
+else:
+    from service.g7_family import EDITIONS  # source checkout
+
 IDENTITY = re.compile(r"[0-9a-f]{64}\Z")
 PORT = re.compile(r"[1-9][0-9]*-[1-9][0-9]*(?:\.[1-9][0-9]*)*\Z")
-NATIVE_PRODUCTS = (0x109c, 0x105e, 0x106b, 0x0924)
+NATIVE_PRODUCTS = tuple(int(pid, 16) for pid in EDITIONS)
 
 
 class IdentityError(RuntimeError):

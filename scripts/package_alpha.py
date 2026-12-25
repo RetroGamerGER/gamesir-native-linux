@@ -21,7 +21,7 @@ ALPM_HOOKS = ('60-gamesir-native-release.hook', '60-gamesir-native-upgrade.hook'
 DKMS_SOURCE_FILES = (
     'kernel/Kbuild', 'kernel/gs_native_usb.c', 'kernel/gs_hid.c', 'kernel/gs_hid.h',
     'kernel/gs_protocol.c', 'kernel/gs_sensor.c', 'kernel/gs_runtime.c', 'kernel/gs_startup.c',
-    'src/gs_protocol.c', 'src/gs_protocol.h', 'src/gs_sensor.c', 'src/gs_sensor.h',
+    'src/gs_protocol.c', 'src/gs_protocol.h', 'src/gs_g7_receivers.h', 'src/gs_sensor.c', 'src/gs_sensor.h',
     'src/gs_runtime.c', 'src/gs_runtime.h', 'src/gs_startup.c', 'src/gs_startup.h',
     'src/gs_tmr.h', 'include/uapi/gs_native.h',
 )

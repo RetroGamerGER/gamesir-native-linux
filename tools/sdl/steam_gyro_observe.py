@@ -20,6 +20,11 @@ import struct
 import sys
 import time
 
+# This optional diagnostic must remain a standalone script. Its pinned table
+# is checked against the service family by the offline receiver-pair tests.
+NATIVE_PIDS = frozenset(('109c', '105e', '106b', '0924', '1004', '10bb', '10a8', '0926',
+                         '0931', '092f', '10e3', '1021', '090c', '10f7', '10fa', '10c1',
+                         '10c3', '0920', '10df', '10cc'))
 SDL_SHA = '770801484962a75780b8eebed5e16b4f4735c1dbf422445af48764cff415ea97'
 SDL_BYTES = 3911164
 LIST_OFFSET = 0x3b3a00
@@ -158,7 +163,7 @@ def target_identity():
         require(name not in found, 'More than one GameSir; no automatic selection')
         product = (device/'id/product').read_text().strip()
         require((device/'id/vendor').read_text().strip() == '3537' and
-                product in ('109c', '105e', '106b', '0924'), 'Unexpected GameSir ID')
+                product in NATIVE_PIDS, 'Unexpected GameSir ID')
         interface = next((p for p in device.resolve().parents if (p/'bInterfaceNumber').exists()), None)
         require(interface is not None, 'No USB interface parent')
         require((interface/'bInterfaceNumber').read_text().strip() == '00' and

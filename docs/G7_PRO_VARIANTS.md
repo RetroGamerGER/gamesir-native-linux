@@ -2,6 +2,68 @@
 
 # Ein gemeinsamer Treiber: Varianten und experimenteller ZZZ-Start
 
+## Lokaler Teststand mit Treiber -37 und Control Center alpha33
+
+Die gemeinsame Erkennung gilt für 20 genaue Kennungen der 2,4-GHz-Empfänger
+mit Herstellerkennung `3537`. Sie belegt keine identischen Platinen oder
+Firmwarestände. Namen bezeichnen Profile, keine verlässliche Farberkennung.
+Ein einzelnes Gerät kann je nach Betriebsart unterschiedliche Kennungen haben.
+
+| Profil | Empfänger | Stand |
+| --- | --- | --- |
+| Standard, darunter der rote Testcontroller | `109c` | bisherige Unterstützung |
+| Zenless Zone Zero | `105e` | bisherige Unterstützung mit eigenem Gyro-Schalter |
+| Dragon’s Dogma 2 | `106b` | bisherige Unterstützung |
+| Sunset BLVD | `0924` | bisherige Unterstützung |
+| White | `1004` | experimentell, zusätzliche Namensprüfung |
+| Amazon | `10bb` | experimentell |
+| Wuchang Fallen Feathers | `10a8` | experimentell |
+| Ocean Breeze | `0926` | experimentell |
+| BlackRed, BlackPink | `0931`, `092f` | experimentell |
+| Gradient Silver, Gradient Pink, Gradient Gray | `10e3`, `1021`, `090c` | experimentell |
+| Silver, Blue, Purple, Orange | `10f7`, `10fa`, `10c1`, `10c3` | experimentell |
+| RuLong, Aimlabs, MechaBreak | `0920`, `10df`, `10cc` | experimentell |
+
+Die zusätzlichen Kennungen stammen aus der [Nexus-Auswertung von Bulwark](https://github.com/TheElevatedOne/bulwark/blob/main/REBUILD.md#3-supported-devices).
+Für [Amazon und White](https://github.com/broroeror/deadband/releases/tag/v0.4.0)
+und [Wuchang](https://github.com/broroeror/deadband/issues/17) gibt es externe
+USB-Beobachtungen. Die 16 neuen Profile sind in diesem Projekt ausschließlich
+simuliert. Kabel, Bluetooth, 8K und Championship bleiben außerhalb dieses Tests.
+
+Der Manager übernimmt die neuen Empfänger nur direkt auf derselben USB-Instanz.
+Beide Schnittstellen müssen zum GIP-Layout passen. Schnittstelle 0 benötigt
+Interrupt-Endpunkte `02/82` mit jeweils 64 Byte, Schnittstelle 1 muss frei
+und ohne Endpunkte sein. Für `1004` ist zusätzlich der genaue USB-Produktname
+`GameSir-G7 Pro` oder `GameSir G7 Pro` erforderlich. Der Kernel prüft vor der
+Übernahme erneut. [Auch der T4 Kaleid verwendet 1004](https://github.com/broroeror/deadband/issues/14#issuecomment-5944635423).
+Bei White kann xpad den falschen Gerätetyp auswählen. Eine bestätigte Bindung
+an xpad allein belegt daher keine funktionierenden Eingaben. Nur `109c` und
+`106b` dürfen als Ziel eines beobachteten Übergangs von `100a` folgen.
+Die getrennten Modi `0575` und `1022` bleiben unberührt.
+
+Der [externe 106b-Hardwaretest mit -36](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8064232639)
+bestätigt die direkte Pause, Eingaben unter `106b/xpad` und das Fortsetzen ohne
+Abziehen. Rückkehr zu `100a`, Deinstallation und die Arch-Oberfläche waren
+nicht Gegenstand dieses Tests.
+
+### Abnahme pro Empfänger
+
+1. Edition, Empfängerkennung, USB-Schnittstellen und Kernel aufnehmen. Bei unbekannter
+   Zuordnung den lokalen Diagnoseknopf in der App nutzen. Keine Seriennummern senden.
+2. Aktive Verbindung und Standby getrennt prüfen. Sticks und Trigger über den ganzen
+   Weg, Steuerkreuz, Stick-Klicks, Zusatztasten, Akku und Gyro-Richtungen vergleichen.
+3. Nur nach ausdrücklicher Auswahl die vier Motoren einzeln und die geführte
+   Kalibrierung prüfen. Nach dem Wiederverbinden die Ruheposition kontrollieren.
+4. Bei Pause die tatsächlichen Eingaben unter xpad prüfen, anschließend GameSir
+   fortsetzen und Sensoren erneut kontrollieren. Bei einer Abweichung die genaue
+   Kennung und den beobachteten Treiber festhalten. Keine Sperren löschen.
+
+Die maßgebliche Liste liegt in `tools/service/g7_family.py`. Nach Änderungen
+`python3 -B scripts/sync_g7_receivers.py --write` ausführen und die erzeugten
+App- und C-Dateien prüfen. `make test-alpha` kontrolliert die Übereinstimmung.
+Für neue IDs die getrennten SDL-Tests und die Steam-Belegungen mitprüfen.
+Die bisherigen Untersuchungsberichte folgen unverändert.
+
 ## ZZZ-Gyroprofil: Revision17 offline vorbereitet
 
 Der ZZZ kann das experimentelle SDL-/evdev-Profil jetzt zusätzlich mit

@@ -5,6 +5,7 @@ import importlib.util
 import json
 from pathlib import Path
 import subprocess
+from runpy import run_path
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("hw002", ROOT / "tools/native/hardware_test_002.py")
@@ -19,7 +20,7 @@ prefix = ["start_call", "started", "help"]
 normal = prefix + ["info", "sample", "pulse", "stop"]
 cases = (
     ("normal", 0, normal + ["ended"], ""),
-    *((f"family-{pid}", 0, ["info"] + normal + ["ended"], "") for pid in ("109c", "105e", "106b", "0924")),
+    *((f"family-{pid}", 0, ["info"] + normal + ["ended"], "") for pid in sorted(run_path(str(ROOT / "tools/service/g7_family.py"))["NATIVE_PIDS"])),
     ("deadline", 0, prefix + ["ended"], ""),
     ("limit-300", 0, ["info"] + prefix + ["ended"], ""),
     ("limit-301", 2, [], ""),

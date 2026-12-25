@@ -12,6 +12,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../../src/gs_protocol.h"
+
 /* Extended from the project-owned Forza bridge at 3a78390. SDL2 >= 2.24,
  * glibc x86_64 only: SDL3 has a different ABI and is deliberately untouched.
  * No SDL initialization, USB open or input-device open happens in this hook.
@@ -105,12 +107,15 @@ static void initialize(void)
         !decimal(getenv("GSN_TRIGGER_USB_ADDRESS"), 127, &usb_address)) return;
     /* A launch selects exactly one product. Never substitute another family
      * member at the same event path or USB address. */
-    if (!product) return;
-    if (!strcmp(product, "109c")) usb_product = 0x109c;
-    else if (!strcmp(product, "105e")) usb_product = 0x105e;
-    else if (!strcmp(product, "106b")) usb_product = 0x106b;
-    else if (!strcmp(product, "0924")) usb_product = 0x0924;
-    else return;
+    if (!product || strlen(product) != 4) return;
+    unsigned int pid = 0;
+    for (size_t i = 0; i < 4; i++) {
+        int digit = hex_digit(product[i]);
+        if (digit < 0) return;
+        pid = (pid << 4) | (unsigned int)digit;
+    }
+    if (!gs_pid_native(pid)) return;
+    usb_product = (uint16_t)pid;
     unsigned int nonzero = 0;
     for (size_t i = 0; i < sizeof(session); i++) {
         int a = hex_digit(token[2 * i]), b = hex_digit(token[2 * i + 1]);

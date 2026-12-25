@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "../src/gs_runtime.h"
 #include <assert.h>
+#include "g7_receiver_fixture.h"
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -436,11 +437,12 @@ int main(void)
 	for (unsigned int pid = 0; pid < 65536; pid++) {
 		int target = pid == 0x109c || pid == 0x106b;
 		assert(gs_pid_transition_target(pid) == target);
-		int same = pid == 0x105e || pid == 0x0924;
+		int same = test_expected_native(pid) && !target;
+		assert(gs_pid_experimental(pid) == (same && pid != 0x105e && pid != 0x0924));
 		assert(gs_pid_same_instance(pid) == same);
 		assert(gs_pid_native(pid) == (target || same));
 	}
-	const unsigned int pids[] = {0x109c, 0x105e, 0x106b, 0x0924};
+	const unsigned int pids[] = {TEST_NATIVE_PIDS};
 	for (unsigned int i = 0; i < sizeof(pids) / sizeof(pids[0]); i++) {
 		native_pid = pids[i];
 		mode_policy();
@@ -454,6 +456,6 @@ int main(void)
 		application_ff_duration();
 		four_motor_private_bridge();
 	}
-	puts("PASS: exact 109c/105e/106b/0924 family, finite/persistent sessions, 30-day runtime, 5s/60s/1h FF with wire leases, simultaneous four-motor bridge, per-channel cancel/FF ownership, stop/overlap/overflow, idle recovery, ABI and fault/suspend/disconnect gates");
+	puts("PASS: exact 20-PID family and all 65536 PID gates, finite/persistent sessions, 30-day runtime, 5s/60s/1h FF with wire leases, simultaneous four-motor bridge, per-channel cancel/FF ownership, stop/overlap/overflow, idle recovery, ABI and fault/suspend/disconnect gates");
 	return 0;
 }

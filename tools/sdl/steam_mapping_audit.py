@@ -12,12 +12,12 @@ import os
 import re
 import stat
 
-from gamesir_mapping import mapping, native_guid_pid
+from gamesir_mapping import EDITIONS, mapping, native_guid_pid
 
 MAX_LOG_BYTES = 4 * 1024 * 1024
 MAX_MAPPING_CHARS = 4096
 TARGET_LINE = re.compile(
-    r"^(?:\[[0-9 :.-]+\]\s*)?SDL Mapping for 3537/(109c|105e|106b|0924):\s*(.*)$",
+    r"^(?:\[[0-9 :.-]+\]\s*)?SDL Mapping for 3537/(" + "|".join(EDITIONS) + r"):\s*(.*)$",
     re.IGNORECASE,
 )
 PADDLE_FIELDS = frozenset(("paddle1", "paddle2", "paddle3", "paddle4"))
@@ -35,7 +35,7 @@ def _candidate(guid):
     try:
         return mapping(guid, "alpha17")
     except ValueError:
-        raise AuditError("Expected a native USB 3537:109c/105e/106b/0924 evdev GUID") from None
+        raise AuditError("Expected a native USB GameSir G7 Pro evdev GUID") from None
 
 
 def _fields(line):
@@ -108,7 +108,7 @@ def audit_text(text, guid=None):
         if match:
             records.append(_record(match.group(2), line_number, int(match.group(1), 16)))
     if not records:
-        raise AuditError("No native 3537:109c/105e/106b/0924 SDL mapping found")
+        raise AuditError("No native GameSir G7 Pro SDL mapping found")
     identities = sorted({record["guid"] for record in records})
     if selected_guid is None:
         if len(identities) != 1:

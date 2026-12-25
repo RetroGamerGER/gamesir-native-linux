@@ -220,9 +220,8 @@ int main(void)
 #endif
     const char *variant = getenv("GS_VARIANT");
     if (!variant) return 2;
-    unsigned expected_pid = !strcmp(variant, "105e") ? 0x105e : !strcmp(variant, "106b") ? 0x106b :
-                            !strcmp(variant, "0924") ? 0x0924 : !strcmp(variant, "109c") ? 0x109c : 0;
-    if (!expected_pid) return 2;
+    unsigned expected_pid = strtoul(variant, NULL, 16);
+    if (!expected_pid || strlen(variant) != 4 || expected_pid > 0xffff) return 2;
 #ifdef TEST_SDL2
     if (SDL_JoystickGetVendor(j)!=0x3537 || SDL_JoystickGetProduct(j)!=expected_pid) return 2;
 #else

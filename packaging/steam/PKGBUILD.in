@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 pkgname=gamesir-native-steam
 pkgver=@VERSION@
-pkgrel=2
+pkgrel=3
 pkgdesc='Optional GameSir G7 Pro Paddle mapping for Steam and Plasma sessions'
 arch=('any')
 license=('GPL-2.0-only')

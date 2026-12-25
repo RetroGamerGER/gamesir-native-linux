@@ -19,9 +19,13 @@ static unsigned ff_uploads, ff_plays;
 static int alpha(void) { return strstr(scenario(), "alpha17") != NULL || (!strcmp(scenario(), "observed-gyro") || !strcmp(scenario(), "experimental-six-axis")); }
 static int xpad(void) { return strstr(scenario(), "xpad11") != NULL; }
 /* Synthetic evdev identities, never actual USB/evdev traffic. */
-static int dd2(void) { return getenv("GS_VARIANT") && !strcmp(getenv("GS_VARIANT"), "106b"); }
-static int sunset(void) { return getenv("GS_VARIANT") && !strcmp(getenv("GS_VARIANT"), "0924"); }
-static int zzz(void) { return getenv("GS_VARIANT") && !strcmp(getenv("GS_VARIANT"), "105e"); }
+static unsigned product(void)
+{
+    const char *id = getenv("GS_VARIANT");
+    return id ? strtoul(id, NULL, 16) : 0x109c;
+}
+static int sunset(void) { return product() == 0x0924; }
+static int zzz(void) { return product() == 0x105e; }
 int open(const char *p, int flags, ...)
 {
     mode_t mode = 0;
@@ -44,12 +48,12 @@ int ioctl(int fd, unsigned long req, ...)
     if ((k == 1 || k == 2) && _IOC_TYPE(req) == 'E' && n == 0x02) {
         /* Both halves of a synthetic pair keep the real variant identity. */
         *(struct input_id *)arg = (struct input_id){BUS_USB, 0x3537,
-            zzz() ? 0x105e : dd2() ? 0x106b : sunset() ? 0x0924 : 0x109c,
-            zzz() ? 0x0607 : (dd2() || sunset()) ? 0x0153 : 1};
+            product(), zzz() ? 0x0607 : product() == 0x109c ? 1 : 0x0153};
         return 0;
     }
     if (k == 1 && _IOC_TYPE(req) == 'E') {
-        if (n == 0x06) { snprintf(arg, size, "%s", xpad() ? "Generic X-Box pad" : "GameSir G7 Pro"); return (int)strlen(arg) + 1; }
+        if (n == 0x06) { snprintf(arg, size, "%s", strstr(scenario(), "kaleid") ?
+                "GameSir T4 Kaleid" : xpad() ? "Generic X-Box pad" : "GameSir G7 Pro"); return (int)strlen(arg) + 1; }
         if (n == 0x18) { memset(arg, 0, size); memcpy(arg, pressed, size < sizeof(pressed) ? size : sizeof(pressed)); return (int)size; }
         if (n == 0x20 + EV_FF) {
             memset(arg, 0, size); bit(arg, size, FF_RUMBLE);

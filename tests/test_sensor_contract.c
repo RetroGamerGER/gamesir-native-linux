@@ -3,6 +3,7 @@
  */
 #include "../src/gs_sensor.h"
 #include <assert.h>
+#include "g7_receiver_fixture.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -123,8 +124,7 @@ int main(void)
 	for (unsigned pid = 0; pid < 65536; pid++)
 	for (int enabled = 0; enabled <= 1; enabled++)
 	for (int zzz = 0; zzz <= 1; zzz++) {
-		int accepted = enabled && (pid == 0x109c || pid == 0x106b || pid == 0x0924 ||
-		                           (pid == 0x105e && zzz));
+		int accepted = enabled && test_expected_native(pid) && (pid != 0x105e || zzz);
 		evdev[0] = 11; evdev[1] = 22; evdev[2] = 33;
 		assert(gs_gyro_profile_enabled(pid, enabled, zzz) == accepted);
 		assert(gs_gyro_convert_observed(pid, enabled, zzz, observed, evdev) ==
@@ -134,7 +134,7 @@ int main(void)
 		else
 			assert(evdev[0] == 11 && evdev[1] == 22 && evdev[2] == 33);
 	}
-	const gs_u16 pids[] = {0x109c, 0x105e, 0x106b, 0x0924};
+	const gs_u16 pids[] = {TEST_NATIVE_PIDS};
 	for (unsigned model = 0; model < sizeof(pids) / sizeof(pids[0]); model++) {
 		assert(gs_gyro_convert_observed(pids[model], 1, 1, NULL, evdev) == GS_SENSOR_BAD_CONFIG);
 		assert(gs_gyro_convert_observed(pids[model], 1, 1, observed, NULL) == GS_SENSOR_BAD_CONFIG);

@@ -51,6 +51,7 @@ def main():
               "sanitizers": ["address", "undefined"], "coverage": tested.stdout.strip(),
               "source_sha256": {s: hashlib.sha256((PROJECT / s).read_bytes()).hexdigest()
                                 for s in sources + ["src/gs_startup.h", "src/gs_protocol.h", "src/gs_runtime.h",
+                                                    "src/gs_g7_receivers.h", "tests/g7_receiver_fixture.h",
                                                     "tests/run_startup_test.py", "fixtures/startup-capture.json"]},
               "limits": ["No live USB or kernel lifecycle executed.",
                          "This shared-core test excludes the kernel coordinator and activation interface; see kernel-startup-test.json for their separate simulation.",

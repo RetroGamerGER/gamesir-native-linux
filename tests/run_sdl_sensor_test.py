@@ -21,6 +21,9 @@ import stat
 
 from project_paths import PROJECT, BUILD as BUILD_ROOT, RESULTS
 
+sys.path.insert(0, str(PROJECT / "tools/service"))
+from g7_family import EDITIONS
+
 BUILD = BUILD_ROOT / "sdl-sensor-test"
 REPORT = RESULTS / "sdl-validation"
 
@@ -132,7 +135,7 @@ def main():
         converted.extend(out)
     assert converted == [10000, 0, -10000, 9000, -9000, 0]
     results = []
-    for version, variant in itertools.product(([3] if library is not None else [3, 2]), ("109c", "105e", "106b", "0924")):
+    for version, variant in itertools.product(([3] if library is not None else [3, 2]), EDITIONS):
         candidate = (c.c_int32 * 3)()
         assert lib.gs_gyro_convert_observed(int(variant, 16), 1, variant == "105e",
                                            (c.c_int16 * 3)(*axes[:3]), candidate) == 1

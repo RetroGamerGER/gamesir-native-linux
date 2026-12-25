@@ -107,6 +107,7 @@ test-public-readme:
 	$(PYTHON) -B tests/test_public_readme.py
 
 test-alpha:
+	$(PYTHON) -B scripts/sync_g7_receivers.py
 	$(PYTHON) -B tests/test_tmr_maintenance.py
 	$(PYTHON) -B tests/test_tmr_usb_framing.py
 	$(PYTHON) -B tests/test_manager_standalone.py

@@ -2,6 +2,7 @@
 /* Compile the real session function against fake syscalls, never a device. */
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
+#include "g7_receiver_fixture.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -195,7 +196,7 @@ int main(int argc, char **argv)
 	if (family) {
 		char *client_argv[] = {"gsnative-ctl", "session", "/dev/gsnative-offline-test", "1", NULL};
 		native_pid = strtoul(mode + 7, NULL, 16);
-		assert(native_pid == 0x109c || native_pid == 0x105e || native_pid == 0x106b || native_pid == 0x0924);
+		assert(test_expected_native(native_pid));
 		allow_open = 1;
 		result = unused_client_main(4, client_argv);
 		assert(opens == 1 && closes == 1);

@@ -49,7 +49,11 @@ class ReceiverPairTests(unittest.TestCase):
                 return m.target_identity()
 
     def test_native_receivers_require_two_nodes_of_same_product(self):
-        for product in ('109c', '105e', '106b', '0924'):
+        spec = importlib.util.spec_from_file_location('family', ROOT / 'tools/service/g7_family.py')
+        family = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(family)
+        self.assertEqual(m.NATIVE_PIDS, family.NATIVE_PIDS)
+        for product in m.NATIVE_PIDS:
             self.assertEqual([node[-1] for node in self.pair(product, product)], [product, product])
         for pair in (('109c', '106b'), ('106b', '109c'), ('105e', '106b'),
                      ('0924', '106b'), ('109c', '0924'), ('0925', '0925'), ('100a', '100a'), ('106a', '106a')):

@@ -48,7 +48,7 @@ module_param(test_interface, charp, 0400);
 MODULE_PARM_DESC(test_interface, "Exact sysfs interface (e.g. 8-6:1.0); required, single binding only");
 static ushort test_pid;
 module_param(test_pid, ushort, 0400);
-MODULE_PARM_DESC(test_pid, "Exact expected PID: 0x100a, 0x109c, 0x106b, 0x105e or 0x0924; required");
+MODULE_PARM_DESC(test_pid, "Exact expected PID: 0x100a or an allowlisted G7 Pro receiver; required");
 static bool enable_output;
 static bool experimental_tmr;
 module_param(experimental_tmr, bool, 0400);
@@ -63,7 +63,7 @@ static bool defer_input;
 module_param(defer_input, bool, 0400);
 MODULE_PARM_DESC(defer_input, "Opt-in two-phase persistent motion-profile input; requires updated manager, default false");
 module_param(experimental_gyro, bool, 0400);
-MODULE_PARM_DESC(experimental_gyro, "Opt-in 109c/106b/0924 evdev gyro: experimental axes and 0.07 dps/raw; no accelerometer calibration");
+MODULE_PARM_DESC(experimental_gyro, "Opt-in G7 Pro evdev gyro: experimental axes and 0.07 dps/raw; no accelerometer calibration");
 static uint accel_counts_per_g_num = 8192;
 module_param(accel_counts_per_g_num, uint, 0400);
 MODULE_PARM_DESC(accel_counts_per_g_num, "EXPERIMENTAL replaceable acceleration counts/g numerator");
@@ -1153,7 +1153,7 @@ static int gsn_describe(struct usb_interface *intf, struct gs_boot_device *d)
 }
 
 /* Private version-1 text ABI: version interface bus address device-ino parent-ino.
- * 100a/105e/0924 xpad return appends interface-ino owner. On 109c/106b
+ * 100a and same-instance xpad return append interface-ino owner. On 109c/106b
  * both xpad return and upgrade require interface-ino port-token
  * instance-token and only accept a quiesced native owner.
  */
@@ -1199,6 +1199,32 @@ static int gsn_claim_parse(struct gsn_claim *claim, const char *buf, size_t coun
 	return 0;
 }
 
+/* USB parent locked. Match the second interface without ever claiming
+ * it. 1004 is also used by T4 Kaleid, so the G7 Pro name must match too.
+ * This is checked before any xpad detach and on the final probe path.
+ */
+static bool gsn_receiver_layout(struct usb_device *udev, unsigned int pid)
+{
+	struct usb_interface *other;
+	struct usb_host_interface *alt;
+
+	if (!gs_pid_experimental(pid))
+		return true;
+	if (pid == 0x1004 &&
+	    (!udev->product || (strcmp(udev->product, "GameSir-G7 Pro") &&
+				strcmp(udev->product, "GameSir G7 Pro"))))
+		return false;
+	if (!udev->actconfig || udev->actconfig->desc.bNumInterfaces != 2)
+		return false;
+	other = usb_ifnum_to_if(udev, 1);
+	if (!other || !other->authorized || other->dev.driver)
+		return false;
+	alt = other->cur_altsetting;
+	return alt && alt->desc.bInterfaceNumber == 1 && !alt->desc.bAlternateSetting &&
+		alt->desc.bInterfaceClass == 0xff && alt->desc.bInterfaceSubClass == 0x47 &&
+		alt->desc.bInterfaceProtocol == 0xd0 && !alt->desc.bNumEndpoints;
+}
+
 /* USB device lock held, including by the driver core at the final probe gate. */
 static bool gsn_claim_identity(struct gsn_claim *claim, struct usb_device *udev)
 {
@@ -1209,7 +1235,8 @@ static bool gsn_claim_identity(struct gsn_claim *claim, struct usb_device *udev)
 		device_is_registered(&udev->dev) && device_is_registered(&udev->parent->dev) &&
 		udev->dev.kobj.sd && udev->parent->dev.kobj.sd &&
 		kernfs_ino(udev->dev.kobj.sd) == claim->device_inode &&
-		kernfs_ino(udev->parent->dev.kobj.sd) == claim->parent_inode;
+		kernfs_ino(udev->parent->dev.kobj.sd) == claim->parent_inode &&
+		gsn_receiver_layout(udev, claim->pid);
 }
 
 static int gsn_claim_find(struct usb_device *udev, void *data)
@@ -1599,6 +1626,26 @@ static ssize_t release_upgrade_106b_store(struct device_driver *driver,
 }
 static DRIVER_ATTR_WO(release_upgrade_106b);
 
+/* Fixed PID per attribute. The unbound-only claim does not grant xpad
+ * takeover. Only the two transition PIDs have separate upgrade commands.
+ */
+#define GS_G7_EXPERIMENTAL(id) \
+static ssize_t claim_##id##_store(struct device_driver *drv, const char *buf, size_t count) \
+{ \
+	return gsn_claim_store(buf, count, 0x##id, false); \
+} \
+static ssize_t acquire_##id##_store(struct device_driver *drv, const char *buf, size_t count) \
+{ \
+	return gsn_claim_store(buf, count, 0x##id, true); \
+} \
+static ssize_t return_xpad_##id##_store(struct device_driver *drv, const char *buf, size_t count) \
+{ \
+	return gsn_return_store(buf, count, 0x##id); \
+}
+
+#include "../src/gs_g7_receivers.h"
+#undef GS_G7_EXPERIMENTAL
+
 static struct attribute *gsn_driver_attrs[] = {
 	&driver_attr_claim_100a.attr,
 	&driver_attr_claim_105e.attr,
@@ -1615,6 +1662,17 @@ static struct attribute *gsn_driver_attrs[] = {
 	&driver_attr_return_xpad_106b.attr,
 	&driver_attr_release_upgrade_109c.attr,
 	&driver_attr_release_upgrade_106b.attr,
+#define GSN_WO(name) (&((struct driver_attribute)__ATTR_WO(name)).attr)
+#define GS_G7_EXPERIMENTAL(id) GSN_WO(claim_##id),
+#include "../src/gs_g7_receivers.h"
+#undef GS_G7_EXPERIMENTAL
+#define GS_G7_EXPERIMENTAL(id) GSN_WO(acquire_##id),
+#include "../src/gs_g7_receivers.h"
+#undef GS_G7_EXPERIMENTAL
+#define GS_G7_EXPERIMENTAL(id) GSN_WO(return_xpad_##id),
+#include "../src/gs_g7_receivers.h"
+#undef GS_G7_EXPERIMENTAL
+#undef GSN_WO
 	NULL
 };
 ATTRIBUTE_GROUPS(gsn_driver);
@@ -1681,6 +1739,12 @@ static int gsn_probe_authorize(struct usb_interface *intf, unsigned int pid,
 			       bool *direct_native)
 {
 	*direct_native = false;
+	/* New receivers need an exact grant or an explicit test port/PID.
+	 * A legacy nonpersistent bootstrap is not an acquisition grant.
+	 */
+	if (gs_pid_experimental(pid) && !persistent_mode &&
+	    (bootstrap_mode || !gsn_receiver_layout(interface_to_usbdev(intf), pid)))
+		return -ENODEV;
 	if (persistent_mode && (pid == 0x100a || gs_pid_same_instance(pid)) &&
 	    !gsn_claim_consume(intf))
 		return -ENODEV;
@@ -3025,7 +3089,8 @@ static int gsn_probe(struct usb_interface *intf, const struct usb_device_id *id)
 	identity.instance = atomic64_inc_return(&instance_counter);
 	identity.port = identity.instance;
 	identity.enumerated_us = gsn_now_us(); /* Conservative first-observed age. */
-	if (!identity.instance || (bootstrap_mode && gsn_describe(intf, &identity)))
+	if (!identity.instance ||
+	    ((bootstrap_mode || gs_pid_experimental(pid)) && gsn_describe(intf, &identity)))
 		return -ENODEV;
 	for (i = 0; i < alt->desc.bNumEndpoints; i++) {
 		struct usb_endpoint_descriptor *ep = &alt->endpoint[i].desc;
@@ -3181,6 +3246,9 @@ static const struct usb_device_id gsn_ids[] = {
 	{ USB_DEVICE_INTERFACE_NUMBER(0x3537, 0x106b, 0) },
 	{ USB_DEVICE_INTERFACE_NUMBER(0x3537, 0x105e, 0) },
 	{ USB_DEVICE_INTERFACE_NUMBER(0x3537, 0x0924, 0) },
+#define GS_G7_EXPERIMENTAL(id) { USB_DEVICE_INTERFACE_NUMBER(0x3537, 0x##id, 0) },
+#include "../src/gs_g7_receivers.h"
+#undef GS_G7_EXPERIMENTAL
 	{ }
 };
 
