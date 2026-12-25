@@ -11,7 +11,7 @@ Installer: CachyOS and Garuda Linux (x86-64).
 
 *Recorded on a real standard G7 Pro with driver -37, not a simulated controller.*
 
-[Watch the 40-second hardware demo (MP4)](docs/media/gamesir-alpha1-demo.mp4) · [Screenshots](docs/SHOWCASE.md)
+[More screenshots](docs/SHOWCASE.md)
 
 > **Experimental kernel software.** Use a recoverable test system and keep a keyboard available. Crashes, boot failures and data loss are possible. Not for production-critical systems.
 

@@ -11,7 +11,7 @@ Installer: CachyOS und Garuda Linux (x86-64).
 
 *Aufnahme eines echten Standard-G7-Pro mit Treiber -37; englische Oberfläche, keine Simulation.*
 
-[40-Sekunden-Demo am echten Gerät (MP4)](docs/media/gamesir-alpha1-demo.mp4) · [Screenshots](docs/SHOWCASE.md)
+[Weitere Screenshots](docs/SHOWCASE.md)
 
 > **Experimenteller Kerneltreiber.** Verwende ein wiederherstellbares Testsystem und halte eine Tastatur bereit. Abstürze, Startprobleme und Datenverlust sind möglich. Nicht für produktionskritische Systeme.
 
