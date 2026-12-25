@@ -1,3 +1,31 @@
+# ALPHA.1 · G7 Pro receiver profiles · 25 December 2026
+
+[Control Center alpha33](RELEASE_ALPHA_1.md) bundles driver
+`0.1.0.alpha3-37`. Two builds reproduced the AppImage, package and
+corresponding sources. The app snapshot passed 2,709 automated tests,
+527 SDL cases, the kernel build and static analysis.
+
+## Physical evidence
+
+On CachyOS 7.4.0-4, the red G7 Pro (`3537:109c`) stayed plugged in during
+the upgrade from `-36` to `-37`. The driver reconnected without a reboot
+and provided 100 valid samples. This test used the earlier alpha33 build.
+The final ALPHA build contains the same driver package.
+
+[Community testing on Dragon’s Dogma 2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8064232639)
+covered driver `-36` with the CLI. The receiver kept `106b` through the
+handoff to xpad. The tester confirmed input and subsequent native resume
+without unplugging. A switch to `100a`, GUI operation on Arch and a full
+suspend cycle remain separate checks.
+
+## Scope of the new profiles
+
+The [16 new receiver profiles](G7_PRO_VARIANTS.md) have simulated coverage.
+On White, `3537:1004` also occurs on the T4 Kaleid. The driver requires
+additional product and interface checks. Please include the controller
+edition, USB ID and features tested in a [hardware report](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new?template=controller.yml).
+Omit serial numbers and personal data.
+
 # PRE-ALPHA.15 · Shutdown after suspend · 24 December 2026
 
 [Control Center alpha32](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_15.md)

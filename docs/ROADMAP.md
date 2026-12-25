@@ -1,3 +1,13 @@
+# ALPHA.1 · 25 December 2026
+
+1. Collect physical [receiver reports](G7_PRO_VARIANTS.md) for the 16
+   experimental profiles. Check the product name for White, then test
+   native controls, input under xpad and resume separately.
+2. Repeat a full suspend and wake with the pad both connected and asleep.
+   Record the receiver ID and interface owner before and after suspend.
+3. Exercise fresh installs and upgrades on CachyOS and Garuda desktops.
+   Keep the signed PRE-ALPHA update paths in the regression suite.
+
 # Compact Control Center · 21 December 2026
 
 1. Reproduce clean installation, cancellation, repair, removal and restart

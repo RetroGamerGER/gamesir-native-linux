@@ -6,17 +6,17 @@ I wanted to use my G7 Pro on Linux with the controls I relied on under Windows. 
 
 ## Project health
 
-| Area | Status on 24 December 2026 |
+| Area | Status on 25 December 2026 |
 | --- | --- |
 | Maintainer | [RetroGamerGER](https://github.com/RetroGamerGER) · Active development and maintenance |
-| Release | [PRE-ALPHA.15](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.15) · Control Center alpha32 · driver `0.1.0.alpha3-36` |
-| Real hardware | [24 December 2026](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_AUDIT.md) · Red G7 Pro `3537:109c`, CachyOS 7.4.0-4. After the upgrade to `-36`, an interrupted suspend reproduced the change to `0575/usbhid`. The service stopped cleanly in 1.046 s during reboot. The earlier power-off with `-35` took 75.195 s and failed. |
-| Community tests | On the [Dragon’s Dogma 2 Edition](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2), tit4nnub confirmed a service restart and all four vibration motors with `-30`. The [later report on `-32`](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8032370321) distinguishes a quick stop from a confirmed return to `100a`. |
-| Still to verify | Hardware power-off after suspend with `-36`, full travel, extra buttons, calibration, motor response and restart behavior on Sunset BLVD, direct xpad handoff on `106b`, `105e` and `0924`, stick clicks under `109c/xpad`, a fresh Garuda installation and recovery after a failed return on hardware. |
-| Update channel | [Catalog revision 14](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/COMPACT_UPDATES.md) expires on 23 January 2027 at 17:37:30 UTC. New updates require a valid catalog. The last activated AppImage can still run offline after verification. |
-| Security review | The [publication checks](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/PUBLIC_RELEASE_CHECK.md) cover release integrity. No separate security review date is recorded here for PRE-ALPHA.15. |
+| Release | [ALPHA.1](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.16) · Control Center alpha33 · driver `0.1.0.alpha3-37` |
+| Real hardware | [25 December 2026](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_AUDIT.md) · Red G7 Pro `3537:109c`, CachyOS 7.4.0-4. With the receiver plugged in, the upgrade from `-36` to `-37` completed without rebooting. All 100 input samples were valid. The final ALPHA build contains the identical driver package. |
+| Community tests | On the [Dragon’s Dogma 2 Edition](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8064232639), tit4nnub confirmed pause, input under `106b/xpad` and resume without unplugging the receiver on `-36`. Earlier tests confirmed all four motors. |
+| Still to verify | [16 new receiver profiles](docs/G7_PRO_VARIANTS.md) on hardware, especially White and T4 Kaleid on `1004`, full suspend and shutdown, full control travel on Sunset BLVD, direct xpad input on `105e` and `0924`, and fresh Garuda installation. |
+| Update channel | [Catalog revision 15](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/COMPACT_UPDATES.md) expires on 24 January 2027 at 15:12:47 UTC. New updates require a valid catalog. The last activated AppImage can still run offline after verification. |
+| Security review | The [publication checks](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/PUBLIC_RELEASE_CHECK.md) cover release integrity. No separate security review date is recorded here for ALPHA.1. |
 
-For each result, I record the date, receiver, kernel, app, driver, method and limits. Before moving beyond pre-alpha, I want repeatable hardware results for installation, recovery and everyday input on the configurations I recommend.
+For each result, I record the date, receiver, kernel, app, driver, method and limits. Before moving beyond alpha, I want repeatable hardware results for installation, recovery and everyday input on the configurations I recommend.
 
 ## Who makes decisions
 

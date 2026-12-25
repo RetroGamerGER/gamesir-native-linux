@@ -2,7 +2,7 @@
 
 # Ein gemeinsamer Treiber: Varianten und experimenteller ZZZ-Start
 
-## Lokaler Teststand mit Treiber -37 und Control Center alpha33
+## ALPHA.1 mit Treiber -37 und Control Center alpha33
 
 Die gemeinsame Erkennung gilt für 20 genaue Kennungen der 2,4-GHz-Empfänger
 mit Herstellerkennung `3537`. Sie belegt keine identischen Platinen oder

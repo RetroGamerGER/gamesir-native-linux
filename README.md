@@ -1,6 +1,6 @@
 # GameSir Native Linux
 
-> ⚠️ **PRE-ALPHA — experimental software.** For experienced Linux users.
+> ⚠️ **ALPHA — experimental software.** For experienced Linux users.
 > Crashes, freezes and data loss are possible. Do not use on critical systems.
 
 <details>
@@ -8,7 +8,7 @@
 
 ⚠️ **WARNING: EXPERIMENTAL SOFTWARE**
 
-This project is in a **PRE-ALPHA** development stage.
+This project is in the **ALPHA** development stage.
 
 Intended exclusively for experienced Linux users and developers with a solid understanding of kernel modules, system recovery and debugging.
 
@@ -31,7 +31,7 @@ No stability, compatibility or safety guarantees are provided.
 
 Use the **GameSir G7 Pro** on Linux over its **2.4 GHz USB receiver**. Map L4, R4, L5 and R5 separately in Steam Input, check the battery and use motion data in supported games and emulators.
 
-**PRE-ALPHA.15** · Control Center alpha32 · Driver `0.1.0.alpha3-36` · CachyOS and Garuda Linux on x86-64
+**ALPHA.1** · Control Center alpha33 · Driver `0.1.0.alpha3-37` · CachyOS and Garuda Linux on x86-64
 
 ## Why I built this driver
 
@@ -41,24 +41,27 @@ The Control Center lets me check what Linux sees when I press a button, move a s
 
 ## Downloads
 
-**[Download the alpha32 AppImage](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.15/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha32-x86_64.AppImage)** · [Checksums](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.15/SHA256SUMS) · [All files and release notes](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.15)
+**[Download the alpha33 AppImage](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.16/GameSir-Control-Center-ALPHA-0.1.0.alpha33-x86_64.AppImage)** · [Checksums](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.16/SHA256SUMS) · [All files and release notes](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.16)
 
-**New in alpha32** · After an interrupted suspend, the GameSir service could delay shutdown or reboot by 75 seconds. Driver `-36` now recognizes when the receiver has switched from `109c` to `0575` on the same port. During a [reboot with a red G7 Pro](#compatibility), the service stopped in about one second.
+**New in ALPHA.1** · The app recognizes [20 G7 Pro receiver profiles](docs/G7_PRO_VARIANTS.md). The 16 new editions have only been tested in simulation and are marked **Preview** in the app. [See the hardware results](#compatibility).
+
+**Download just one AppImage.** Choose the `ALPHA` file above. The same release provides an identical `PRE-ALPHA` copy and retains the technical tag `v0.1.0-pre-alpha.16` so earlier updaters can find it.
 
 Once a verified update starts successfully, a supported shortcut opens the current version directly at `~/Applications/GameSir-Control-Center.AppImage`. The app keeps one working predecessor in its update folder. [Which shortcuts qualify?](docs/COMPACT_UPDATES.md#what-happens-to-my-menu-shortcut)
 
-**Start with the AppImage.** It includes the driver and calibration helper. You can skip the separate DKMS package. [Verify the download](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_15.md#english) before opening it. The guide uses `sha256sum`. Compare the full value against a trusted copy and stop if it differs.
+**Start with the AppImage.** It includes the driver and calibration helper. You can skip the separate DKMS package. [Verify the download](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_1.md#english) before opening it. The guide uses `sha256sum`. Compare the full value against a trusted copy and stop if it differs.
 
-**Using alpha25, alpha26, alpha27, alpha28 or alpha31?** Open GameSir as usual. You can update directly to alpha32, even if you skipped a release. By default, the app checks the signed catalog at startup, verifies the download and opens it. You can cancel the download. Under **Check for updates** you can also update manually or turn off **Update automatically at startup**. Driver changes require system authorization and can interrupt input.
+**Using alpha25, alpha26, alpha27, alpha28, alpha31 or alpha32?** Open GameSir as usual. You can update directly to alpha33, even if you skipped a release. By default, the app checks the signed catalog at startup, verifies the download and opens it. You can cancel the download. Under **Check for updates** you can also update manually or turn off **Update automatically at startup**. Driver changes require system authorization and can interrupt input.
 
-**Using alpha24 or earlier?** Finish any pending update. Leave the driver installed and the receiver plugged in. Download and verify alpha32 once. Put it in `~/Applications` and point your menu shortcut at it. If you use alpha2, this download also switches you to the current [update key](docs/COMPACT_UPDATES.md).
+**Using alpha24 or earlier?** Finish any pending update. Leave the driver installed and the receiver plugged in. Download and verify alpha33 once. Put it in `~/Applications` and point your menu shortcut at it. If you use alpha2, this download also switches you to the current [update key](docs/COMPACT_UPDATES.md).
 
 <details>
 <summary>Release history and older installation guides</summary>
 
 | Version | Setup and older downloads |
 | --- | --- |
-| Control Center alpha32 with driver `-36` | [PRE-ALPHA.15](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.15) · [Setup and recovery](docs/DESKTOP_SETUP.md) |
+| Control Center alpha33 with driver `-37` | [ALPHA.1](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.16) · [Setup and recovery](docs/DESKTOP_SETUP.md) |
+| Control Center alpha32 with driver `-36` | [PRE-ALPHA.15](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.15) · [Earlier release](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_15.md) |
 | Control Center alpha31 with driver `-35` | [PRE-ALPHA.14](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.14) · [Earlier release](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_14.md) |
 | Control Center alpha28 with driver `-32` | [PRE-ALPHA.13](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.13) · [Earlier release](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_13.md) |
 | Control Center alpha27 with driver `-32` | [PRE-ALPHA.12](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.12) · [Earlier release](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_12.md) |
@@ -88,14 +91,14 @@ Use a test system you can recover and keep a keyboard available. Run setup from 
 <details>
 <summary>What happens to my installed driver?</summary>
 
-| Installed driver | What alpha32 offers |
+| Installed driver | What alpha33 offers |
 | --- | --- |
 | Public `-20.1` | If the checks pass, choose **Repair** and review the plan. This route still needs a complete hardware test. |
-| Verified local `-23` or `-24` | Upgrade to `-36`. The app may prepare the change for the next boot. |
-| Verified `-25` through `-30` | Upgrade to `-36`. The connection may drop briefly. |
-| Verified `-31`, `-32` or local `-33` and `-34` | Approve the upgrade to `-36`. The app updates the calibration helper and any eligible Steam integration already installed as needed. |
-| Verified `-35` | Approve the upgrade to `-36`. If paused on `109c/xpad` or `106b/xpad`, choose **Resume** first. Then reopen the app or choose **Repair**. |
-| Current `-36` | Test inputs, pause the driver, **Repair** or **Uninstall**. |
+| Verified local `-23` or `-24` | Upgrade to `-37`. The app may prepare the change for the next boot. |
+| Verified `-25` through `-30` | Upgrade to `-37`. The connection may drop briefly. |
+| Verified `-31`, `-32` or local `-33` and `-34` | Approve the upgrade to `-37`. The app updates the calibration helper and any eligible Steam integration already installed as needed. |
+| Verified `-35` or `-36` | Approve the upgrade to `-37`. If paused on `109c/xpad` or `106b/xpad`, choose **Resume** first. Then reopen the app or choose **Repair**. |
+| Current `-37` | Test inputs, pause the driver, **Repair** or **Uninstall**. |
 
 If Steam mappings change, sign out and back in once. [Setup and recovery](docs/DESKTOP_SETUP.md)
 
@@ -119,9 +122,9 @@ Choose **Pause** to hand the receiver directly to the Xbox driver (`xpad`). The 
 
 ## What you can test
 
-![GameSir Control Center with stick positions, battery, input tests and driver controls](docs/images/gamesir-alpha17-en.png)
+![GameSir Control Center with stick positions, battery, input tests and driver controls](docs/images/gamesir-alpha33-en.png)
 
-*The alpha17 dashboard with simulated input. The current download is alpha32.*
+*ALPHA.1 · The alpha33 dashboard with a simulated Wuchang receiver and simulated input.*
 
 | Try this | What to look for |
 | --- | --- |
@@ -136,14 +139,32 @@ Choose **Pause** to hand the receiver directly to the Xbox driver (`xpad`). The 
 
 ## Compatibility
 
-**The test results below cover 2.4 GHz receivers.** Wired and Bluetooth operation remain unverified. Long wireless idle periods or reconnects can still lead to missing inputs. Alpha32 has no firmware updater.
+**20 receiver profiles over 2.4 GHz** · The four existing profiles below are joined by [16 experimental profiles](docs/G7_PRO_VARIANTS.md). The labels come from [Bulwark’s analysis of Nexus](https://github.com/TheElevatedOne/bulwark/blob/main/REBUILD.md#3-supported-devices). They cannot establish case colour or identical hardware. White shares `1004` with the T4 Kaleid, so the driver checks the product name as well as both USB interfaces. If controls stop working after you pause on White, choose **Resume**. Wired, Bluetooth, 8K and Championship models are outside these tests.
+
+<details>
+<summary>All 16 experimental profiles and USB IDs</summary>
+
+| Receiver profile | USB | Receiver profile | USB |
+| --- | --- | --- | --- |
+| Aimlabs | `3537:10df` | MechaBreak | `3537:10cc` |
+| Amazon | `3537:10bb` | Ocean Breeze | `3537:0926` |
+| BlackPink | `3537:092f` | Orange | `3537:10c3` |
+| BlackRed | `3537:0931` | Purple | `3537:10c1` |
+| Blue | `3537:10fa` | RuLong | `3537:0920` |
+| Gradient Gray | `3537:090c` | Silver | `3537:10f7` |
+| Gradient Pink | `3537:1021` | White | `3537:1004` |
+| Gradient Silver | `3537:10e3` | Wuchang Fallen Feathers | `3537:10a8` |
+
+</details>
+
+**Red G7 Pro with driver `-37`.** On CachyOS 7.4.0-4, the upgrade from `-36` completed with the receiver plugged in and no reboot. All 100 samples over five seconds returned stick, trigger and gyro readings. Battery status showed 96%. This check used an earlier alpha33 test build with the identical driver package. It did not cover full travel, motor operation or calibration.
 
 | G7 Pro edition | Evidence and limits |
 | --- | --- |
 | Sunset BLVD (`0924`) | On CachyOS 7.4.0-2, the plugged-in receiver switched from `xpad` to `gs_native` when alpha26 upgraded the driver from `-31` to `-32` without a reboot. |
 | Standard (`109c`) | On CachyOS 7.4.0-2, the upgrade from `-30` to `-31` completed without rebooting, with the receiver plugged in and the controller on. |
 | Zenless Zone Zero (`105e`) | Experimental support with limited hardware coverage. |
-| Dragon’s Dogma 2 (`106b`) | M1 and Share are separate. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) is closed. On physical hardware with `-30`, tit4nnub reported a [successful service restart and all four motors working](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8008822967). [Return to the stock driver can still fail](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8013802431). The [hardware report for `-32`](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8032370321) covers service stop and return. Tests with `-31`, direct handoff with `-35` and stick calibration on this edition used simulated devices. |
+| Dragon’s Dogma 2 (`106b`) | M1 and Share are separate. [Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2) is closed. On physical hardware with `-30`, tit4nnub reported a [successful service restart and all four motors working](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8008822967). [Return to the stock driver can still fail](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8013802431). The [hardware report for `-32`](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8032370321) covers service stop and return. Tests with `-31`, direct handoff with `-35` and stick calibration on this edition used simulated devices. [With `-36`, tit4nnub confirmed](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8064232639) four direct handoffs to `106b/xpad`, standard inputs and resuming without unplugging. The receiver kept its ID. |
 
 **Red G7 Pro (`109c`) after an interrupted suspend.** On CachyOS 7.4.0-4, the controller was off and the receiver stayed plugged in. After a USB reset the receiver appeared as `0575/usbhid`. With `-35` the service failed after 75.195 s during power-off. With `-36` it stopped successfully in 1.046 s during reboot. Both timings cover only the service stop. The cause of the interrupted suspend remains unknown.
 
@@ -153,9 +174,13 @@ Choose **Pause** to hand the receiver directly to the Xbox driver (`xpad`). The 
 
 **Standard receiver with `-31`.** During a PC reboot, the service stopped in 1.25 s while waiting for the controller. Input was ready 1.13 s after the receiver reappeared as `109c`.
 
+Long wireless idle periods or reconnects can still lead to missing inputs. Alpha33 has no firmware updater.
+
 **Garuda Linux.** Testing so far covers isolated environments. A clean installation on physical hardware is still pending. [Full test results and limitations](docs/RELEASE_AUDIT.md)
 
 ## Help and development
+
+**Tried a new edition?** Use **Open GitHub** to [tell us](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new?template=controller.yml) the exact edition, the USB ID shown in the app and which features you tested. For unrecognized GameSir devices the app can offer **Copy USB diagnostics**. This only copies information to your clipboard and omits the serial number. You decide what to submit.
 
 [Report a setup or controller problem](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new/choose) in English or German. Include the edition, receiver ID, distribution, kernel, app and driver versions. Tell me what happened immediately before the failure and what restored input. Remove names, private paths and serial numbers from logs or screenshots.
 
@@ -163,17 +188,17 @@ Choose **Pause** to hand the receiver directly to the Xbox driver (`xpad`). The 
 
 ## Development and maintenance
 
-I’m [RetroGamerGER](https://github.com/RetroGamerGER). I developed this driver with extensive help from ChatGPT and Codex. Dot helps me follow issues and pull requests. Astra and Codex help investigate bugs, prepare patches and run tests. As the maintainer, I review the changes, test on real hardware and take responsibility for what I merge, sign and release.
+I’m [RetroGamerGER](https://github.com/RetroGamerGER). I developed this driver entirely with AI using ChatGPT and Codex. Dot helps me follow issues and pull requests. Astra and Codex help investigate bugs, prepare patches and run tests. As the maintainer, I review the changes, test on real hardware and take responsibility for what I merge, sign and release.
 
-I use the G7 Pro myself and intend to maintain this project for the long term. Before moving beyond pre-alpha, I want to see repeatable installation, recovery and everyday input tests on the hardware I recommend.
+I use the G7 Pro myself and intend to maintain this project for the long term. Before moving beyond alpha, I want to see repeatable installation, recovery and everyday input tests on the hardware I recommend.
 
 | Project health | Current scope |
 | --- | --- |
 | Active development · Experimental | [Maintenance plan and security reporting](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/MAINTENANCE.md) |
-| Hardware check · 24 Dec 2026 | [Red G7 Pro on CachyOS](docs/RELEASE_AUDIT.md) · Reboot after interrupted suspend with `-36` and direct handoff to `xpad` and back with `-35`. |
+| Hardware check · 25 Dec 2026 | [Red G7 Pro on CachyOS](docs/RELEASE_AUDIT.md) · Live upgrade to `-37` with the receiver connected and 100 input checks. |
 | Release verification | [Public download checks](docs/PUBLIC_RELEASE_CHECK.md) · [Signed update catalog](docs/COMPACT_UPDATES.md) |
 
-For a complete rebuild, use **Corresponding Sources** from the [release assets](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.15) and the [alpha32 build guide](docs/COMPACT_REBUILD.md).
+For a complete rebuild, use **Corresponding Sources** from the [release assets](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.16) and the [alpha33 build guide](docs/COMPACT_REBUILD.md).
 
 ## Acknowledgements / Special Thanks
 

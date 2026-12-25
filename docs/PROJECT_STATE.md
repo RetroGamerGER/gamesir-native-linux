@@ -1,3 +1,12 @@
+# ALPHA.1 · 20 G7 Pro receiver profiles · Driver -37
+
+[Control Center alpha33](RELEASE_ALPHA_1.md) is the first ALPHA. It includes
+the four previously supported profiles and 16 experimental profiles.
+See [receiver IDs](G7_PRO_VARIANTS.md), [hardware evidence](RELEASE_AUDIT.md)
+and [updates from PRE-ALPHA](COMPACT_UPDATES.md). Compact revision 15
+points to app snapshot `42e25b8` with driver inputs from `1c5b2d9`.
+Older entries below describe earlier releases.
+
 # PRE-ALPHA.15 · Shutdown after interrupted suspend · Driver -36
 
 [Control Center alpha32](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_15.md)

@@ -1,3 +1,27 @@
+# ALPHA.1 · Release checklist
+
+[Download and verification](RELEASE_ALPHA_1.md) · [Hardware results](RELEASE_AUDIT.md)
+· [Update policy](COMPACT_UPDATES.md) · [Download record](evidence/ALPHA1_PUBLICATION_20261225.json)
+
+**GameSir Native Linux ALPHA.1 · 20 G7 Pro Receiver Profiles (Driver -37)**
+pairs Control Center `0.1.0.alpha33` with `gamesir-native-dkms 0.1.0.alpha3-37`.
+
+- The [tag](https://github.com/RetroGamerGER/gamesir-native-linux/tree/v0.1.0-pre-alpha.16)
+  identifies the [tested](https://github.com/RetroGamerGER/gamesir-native-linux/actions/runs/51805257269)
+  snapshot `42e25b8d8d236ab2e249e522a544c816093798e1`. The driver source
+  matches `1c5b2d9ae08cdeeed1d0a1c6c353274d661c04b2`.
+- All eight public downloads match their local builds. Both AppImage
+  filenames serve the same bytes. The downloaded app passed six self-tests.
+  The previous 15 releases retain their 124 assets.
+- The signature on compact revision 15 binds the application, driver and
+  source archive. The catalog expires on 24 January 2027 at 15:12:47 UTC.
+  The original update clients need the technical tag and PRE-ALPHA filename.
+- Before activating the feed, isolated clients from alpha25, 26, 27,
+  28, 31 and 32 started the signed target and acknowledged the handoff.
+  Fourteen launcher scenarios checked menu migration, retention of the
+  previous image and reopening offline. Alpha18, 19, 21 and 23 can check
+  the catalog and need a manual AppImage download.
+
 # PRE-ALPHA.15 · Release checklist
 
 [Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_15.md)

@@ -3,8 +3,8 @@
 ## Project goal and release stage
 
 Native, community-driven Linux support for the GameSir G7 Pro: gamepad
-inputs, independent paddles, raw IMU and four motor channels. PRE-ALPHA only;
-read README.md, docs/RELEASE_AUDIT.md and docs/PUBLIC_RELEASE_CHECK.md first.
+inputs, independent paddles, raw IMU and four motor channels. The project is in ALPHA.
+Read README.md, docs/RELEASE_AUDIT.md and docs/PUBLIC_RELEASE_CHECK.md first.
 Wider support and Linux-kernel inclusion are long-term goals.
 
 ## Work rules
@@ -32,6 +32,15 @@ a code push or creating a tag alone gives no signing permission. A changed
 payload, another signature or a key change requires fresh explicit approval.
 Keep existing tags, assets and signed revisions immutable. Live installation
 and hardware actions still need their own approval.
+
+## ALPHA.1 · Control Center alpha33 and driver -37
+
+Keep app snapshot `42e25b8`, driver inputs `1c5b2d9` and compact revision 15
+together. The ALPHA download and the historical filename contain identical
+bytes. Keep the technical tag `v0.1.0-pre-alpha.16` and all signed receipts
+so the previous clients can update directly. See the [release checklist](docs/PUBLIC_RELEASE_CHECK.md)
+and [hardware results](docs/RELEASE_AUDIT.md). The 16 new receiver profiles
+still need community hardware verification.
 
 ## PRE-ALPHA.15 · Control Center alpha32 and driver -36
 

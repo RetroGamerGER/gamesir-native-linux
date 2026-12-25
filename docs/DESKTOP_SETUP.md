@@ -2,14 +2,17 @@
 
 [English overview](../README.md#setup) · [Deutsch](../README.de.md#einrichtung) · [Updates](COMPACT_UPDATES.md)
 
-## Local ALPHA build · alpha33
+## ALPHA.1 · Control Center alpha33
 
-The window, badge, desktop comments and local AppImage filename use ALPHA.
-The first compact update protocol checks the exact `v0.1.0-pre-alpha.N` tag
-and the `PRE-ALPHA` asset names, including the source archive. Keep those
-technical names for existing clients. Stage the identical AppImage bytes under
-the catalog filename before preparing a release. The application version,
-driver digest, catalog signature and launch handshake are still checked.
+[Download and verify alpha33](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_1.md#english) for CachyOS or Garuda Linux on x86-64.
+The AppImage includes `gamesir-native-dkms 0.1.0.alpha3-37`.
+Kernel drivers can cause freezes, boot failures and data loss.
+Use a disposable test system with a recovery path.
+
+Use the `ALPHA` AppImage for a manual download. The identical
+`PRE-ALPHA` file and the `v0.1.0-pre-alpha.16` tag keep earlier updaters
+working. The application version, driver digest, catalog signature and
+launch handshake are still checked during automatic updates.
 
 Automatic AppImage updates start with alpha25. Earlier compact versions
 can check the catalog and need a manual download. An unpublished test
@@ -22,24 +25,25 @@ If your edition works, choose **Open GitHub** and tell us the edition printed
 on your controller or box, the USB ID shown in the app, and which features
 you tried. The button opens a public issue form without attaching device
 data. You choose what to submit. Leave out serial numbers and raw logs.
+For unknown GameSir devices, **Copy USB diagnostics** copies a short
+USB summary and the app and bundled driver versions to the clipboard.
 
-## Control Center alpha32
+For the 16 new profiles, the driver checks both USB interfaces before
+taking over. White shares `1004` with the T4 Kaleid and also needs an exact
+G7 Pro product name. A matching USB vendor alone is insufficient.
 
-[Download and verify alpha32](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_15.md#english) for CachyOS or Garuda Linux on x86-64.
-The AppImage includes `gamesir-native-dkms 0.1.0.alpha3-36`.
-Kernel drivers can cause freezes, boot failures and data loss.
-Use a disposable test system with a recovery path.
+## Installation and upgrades
 
-Close games and controller tools. Open alpha25, alpha26, alpha27, alpha28
-or alpha31 to update directly to alpha32. For a first installation or an
+Close games and controller tools. Open alpha25, alpha26, alpha27, alpha28,
+alpha31 or alpha32 to update directly to alpha33. For a first installation or an
 older starter, save the verified download in `~/Applications` and point
 the GameSir menu entry at it. Installation and upgrades require system
 approval.
 
-**Upgrading from driver `-35`?** Leave the receiver plugged in. If the
+**Upgrading from driver `-35` or `-36`?** Leave the receiver plugged in. If the
 driver is paused on `109c/xpad` or `106b/xpad`, choose **Resume** first.
-Alpha32 checks the existing session and USB binding and leaves the update
-pending. Choose **Repair** or reopen the app to install `-36`.
+Alpha33 checks the existing session and USB binding and leaves the update
+pending. Choose **Repair** or reopen the app to install `-37`.
 
 After a confirmed update, a supported GameSir menu entry opens
 `~/Applications/GameSir-Control-Center.AppImage` directly. The update
@@ -49,8 +53,9 @@ leave the existing starter in place. See [automatic updates](COMPACT_UPDATES.md)
 for supported shortcuts, recovery and offline use.
 
 Use one 2.4 GHz receiver for the live display. The standard G7 Pro
-(`109c`), ZZZ (`105e`), Dragon’s Dogma 2 (`106b`) and Sunset BLVD (`0924`)
-share guided stick calibration and four motor controls. For Sunset BLVD,
+(`109c`), ZZZ (`105e`), Dragon’s Dogma 2 (`106b`), Sunset BLVD (`0924`)
+and the 16 experimental profiles share guided stick calibration and four
+motor controls. The 16 new profiles have only been tested in simulation. For Sunset BLVD,
 use its own receiver in 2.4 GHz mode. The tested receiver switched from
 `xpad` to `gs_native` under `3537:0924`. The HID mode `3537:1022` remains
 separate. Physical motor and calibration checks on Sunset BLVD are pending.
@@ -59,8 +64,11 @@ In [issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2)
 a tester confirmed all four motors and a service restart on a physical
 `106b` with `-30`. Results for deliberate return to `100a/xpad` were mixed.
 The issue is closed. A [further hardware report for `-32`](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8032370321)
-covers service stop and return. The [direct handoff test on `-35`](106B_RETURN_COMPARISON.md)
-still needs a physical `106b`.
+covers service stop and return. After our [simulated handoff on `-35`](106B_RETURN_COMPARISON.md),
+[tit4nnub tested `-36` on a physical receiver](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8064232639).
+Four pauses handed the same receiver to `106b/xpad`. Standard controls
+worked and GameSir resumed without unplugging. This CLI test did not cover
+`100a` return, uninstall or the Arch desktop app.
 
 Open **Test gyro** and turn the connected controller to see a live cube.
 The cube estimates relative rotation from the three gyro axes. The scale is
@@ -75,7 +83,7 @@ pause survives reboots. Check which state the app shows before continuing.
 
 | State | What you can do |
 | --- | --- |
-| **Xbox driver active** or **xpad active · Preview** | Linux has attached `xpad` under the same USB ID. Check the inputs separately, especially with Dragon’s Dogma 2. Choose **Resume** to return to GameSir. |
+| **Xbox driver active** or **xpad active · Preview** | Linux has attached `xpad` under the same USB ID. Check the inputs separately, especially on White (`1004`), which `xpad` can mistake for a T4 Kaleid. Choose **Resume** to return to GameSir. |
 | **Xbox mode confirmed** | The app observed `100a/xpad`. You can leave GameSir paused or choose **Resume**. |
 | **Waiting for Xbox mode** | If **Reconnect GameSir** is offered, select it once for native play with the receiver plugged in. Otherwise wait and check the status. |
 | **Receiver return failed** or **Still in native mode** | Follow the on-screen instructions. If asked, unplug only the identified receiver and wait for **Receiver removed**. Leave saved state intact. |
@@ -91,8 +99,9 @@ unplug only that receiver and wait for **Receiver removed**.
 Schließe Spiele, Steam und Controller-Programme. Wähle **Pausieren** und
 lass den Empfänger eingesteckt. **Xbox-Treiber aktiv** bestätigt, dass
 `xpad` den Empfänger unter seiner bisherigen USB-Kennung übernommen hat.
-Bei Dragon’s Dogma 2 (`106b`) zeigt die App **xpad aktiv · Testphase**.
-Prüfe die Eingaben separat. **Xbox-Modus bestätigt** erscheint nur bei
+Bei Dragon’s Dogma 2 (`106b`) und White (`1004`) zeigt die App **xpad aktiv · Testphase**.
+Prüfe die Eingaben separat. Bei White kann `xpad` das Gerät als T4 Kaleid
+erkennen. Wähle **Fortsetzen**, wenn die Eingaben ausbleiben. **Xbox-Modus bestätigt** erscheint nur bei
 `100a/xpad`.
 
 Mit **Fortsetzen** wechselst du wieder zu GameSir. Wähle bei `109c/xpad`
@@ -125,30 +134,35 @@ an. Möchtest du zum Xbox-Modus wechseln, lass GameSir pausiert.
 
 ## How the app checks receiver status
 
-Alpha32 reads the [redacted service summary](ALPHA_RUNTIME.md)
-from driver `-36`. The app checks file ownership, the running service
+Alpha33 reads the [redacted service summary](ALPHA_RUNTIME.md)
+from driver `-37`. The app checks file ownership, the running service
 process and an age limit of three seconds. Display data can restrict
 actions. The privileged helper independently verifies the private service
 state before attempting to resume. A saved pause survives restarts.
 For `109c` and `106b` the service must observe `100a/xpad` to confirm
-stock return. For `105e` and `0924` it checks the original device instance
+stock return. For the other 18 profiles it checks the original device instance
 under the same product ID with `xpad`. Refreshing status sends no command.
 
 ## Bedienung
 
-**Erster Start** · Öffne alpha25, alpha26, alpha27, alpha28 oder alpha31
-wie gewohnt, um direkt auf alpha32 zu aktualisieren. Für eine neue
+**ALPHA.1** · Lade nur die Datei mit `ALPHA` im Namen herunter.
+Die zweite AppImage mit `PRE-ALPHA` im Namen ist bytegleich und dient
+älteren Updatern. Eine lokale Testversion mit derselben Nummer alpha33
+musst du manuell ersetzen. Ein intakter Treiber `-37` bleibt installiert.
+
+**Erster Start** · Öffne alpha25, alpha26, alpha27, alpha28, alpha31 oder alpha32
+wie gewohnt, um direkt auf alpha33 zu aktualisieren. Für eine neue
 Installation oder einen älteren Starter
-[alpha32 mit Treiber `-36` herunterladen und prüfen](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_PRE_ALPHA_15.md#deutsch).
+[alpha33 mit Treiber `-37` herunterladen und prüfen](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_1.md#deutsch).
 Lege die Datei in `~/Applications` ab und passe den Menüeintrag an.
 Lass einen vorhandenen Treiber installiert und schließe ein früher
 vorbereitetes Update zuerst ab. Unter **Updates prüfen** kannst du
 **Beim Start automatisch aktualisieren** abschalten.
 
-**Update von Treiber `-35`** · Lass den Empfänger eingesteckt. Hast du
+**Update von Treiber `-35` oder `-36`** · Lass den Empfänger eingesteckt. Hast du
 an `109c/xpad` oder `106b/xpad` übergeben, wähle zuerst **Fortsetzen**.
 Die App prüft die Verbindung und lässt das Update offen. Wähle anschließend
-**Reparieren** oder öffne die App erneut, um `-36` zu installieren.
+**Reparieren** oder öffne die App erneut, um `-37` zu installieren.
 
 Nach einem bestätigten Update öffnet ein unterstützter GameSir-Menüeintrag
 direkt `~/Applications/GameSir-Control-Center.AppImage`. Im Update-Ordner
@@ -189,7 +203,13 @@ Hardware noch nicht vollständig getestet.
 **G7-Pro-Varianten** · Die Standardversion (`109c`), ZZZ (`105e`),
 Dragon’s Dogma 2 (`106b`) und Sunset BLVD (`0924`) bieten dieselbe
 Stick-Kalibrierung und vier einzeln wählbare Motoren. Die Installation
-startet keine Kalibrierung.
+startet keine Kalibrierung. Die [16 neuen Empfängerprofile](G7_PRO_VARIANTS.md)
+bieten dieselben Funktionen experimentell. Bisher liegen dafür ausschließlich
+simulierte Tests vor. Mit **GitHub öffnen** kannst du deine Erfahrungen
+freiwillig melden. Bei unbekannten GameSir-Geräten kopiert
+**USB-Diagnose kopieren** die USB-Kurzübersicht und die Versionen von
+App und mitgeliefertem Treiber in die Zwischenablage. Die App sendet
+diese Angaben nicht an GitHub.
 
 Verwende für die **Sunset BLVD** den mitgelieferten Empfänger im
 2,4-GHz-Modus. Beim Update von `-31` wechselte `3537:0924` von `xpad` zu
@@ -202,14 +222,18 @@ unter `-30` alle vier Motoren und den Dienstneustart. Die manuelle Rückgabe
 an `100a/xpad` gelang bei einigen Versuchen und scheiterte bei anderen.
 Für `-32` gibt es einen [Hardwarebericht zum Dienststopp und zur Rückgabe](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8032370321).
 Die direkte Übergabe mit `-35` haben wir für diese Edition simuliert.
+[Mit `-36` bestätigte tit4nnub](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8064232639)
+vier Übergaben an `106b/xpad`, normale Eingaben und das Fortsetzen ohne
+Abziehen. Der Test per Kommandozeile umfasste weder die Rückkehr zu `100a`
+noch die Deinstallation oder die grafische Oberfläche unter Arch.
 
-**Zusatztasten belegen** zeigt L4, R4, L5 und R5 live an. Bei `106b`
-und `0924` erscheint zusätzlich die vordere M-Taste als M1. Share ist eine eigene
+**Zusatztasten belegen** zeigt L4, R4, L5 und R5 live an. Bei `106b`, `0924`
+und den 16 experimentellen Profilen erscheint zusätzlich die vordere M-Taste als M1. Share ist eine eigene
 Taste. Mit **Steam-Bibliothek öffnen** ruft die App den registrierten
 Steam-Client über die Desktop-Sitzung auf. Dafür werden Steam und `xdg-open` aus `xdg-utils` benötigt. Die App
 übergibt nur den Bibliothekslink und startet kein Spiel. Die Zuordnung zum Spiel
 erfolgt in Steam Input. Das Update kann eine unterstützte vorhandene
-Steam-Integration auf `0.1.0.alpha3-2` aktualisieren. Nach Änderungen an
+Steam-Integration auf `0.1.0.alpha3-3` aktualisieren. Nach Änderungen an
 Steam oder Gamescope einmal ab- und wieder anmelden. Die App beendet keine
 Sitzung. Die optionale Gamescope-Anbindung benötigt die passende
 CachyOS-Sitzung.
@@ -237,13 +261,13 @@ abmelden und wieder anmelden. Die App beendet keine Sitzung.
 Bei einer belegten Paketverwaltung wartet die App. Nach einem unklaren
 Ergebnis zuerst den Status aktualisieren. Bei unpassenden Kernel-Headern
 das System über die Distribution aktualisieren, neu starten und erneut prüfen.
-Bei einer geprüften Installation von `-23` bis `-35` fragt die App beim
-Öffnen einmal automatisch nach der Systemfreigabe für `-36`. Vorher Spiele und
+Bei einer geprüften Installation von `-23` bis `-36` fragt die App beim
+Öffnen einmal automatisch nach der Systemfreigabe für `-37`. Vorher Spiele und
 Controller-Programme schließen. Abbrechen beendet diesen Versuch. Beim Update
 kalibriert die App keine Sticks und startet den Rechner nicht selbst neu. Wenn
 ein Neustart angefordert wird, die Arbeit speichern, neu starten und
 die App erneut öffnen. Eine vorhandene Pause bei Bedarf über **Fortsetzen**
-beenden. Für eine intakte `-36` fordert alpha32 kein Treiberupdate an. Unbekannte
+beenden. Für eine intakte `-37` fordert alpha33 kein Treiberupdate an. Unbekannte
 oder neuere Treiber bleiben geschützt.
 
 **Der Empfänger kann beim Update eingesteckt bleiben.** Kann der alte
@@ -251,7 +275,7 @@ Treiber ihn direkt freigeben, erfolgt das Update sofort. Bei `-23` und
 `-24` kann die App **Update vorbereitet** anzeigen, wenn der Dienst einen
 Empfänger im Modus `109c` verwaltet oder dessen Zuordnung noch offen ist. Bis zum
 Neustart bleibt der bisherige Treiber installiert. Du kannst die App schließen. Beim nächsten
-normalen Systemstart installiert die App `-36` vor dem Treiberstart.
+normalen Systemstart installiert die App `-37` vor dem Treiberstart.
 Du brauchst die App dafür nicht erneut zu öffnen. Der PC startet nie von
 selbst neu.
 
@@ -268,18 +292,18 @@ allein wiederholt den Auftrag nicht.
 **Ab installiertem Treiber `-25`** kann die App den Empfänger im Modus
 `109c` bei einem Treiberwechsel direkt übergeben, auch wenn der Controller
 gerade ausgeschaltet ist. Ab `-27` gibt es denselben Übergabeweg für
-`106b`. Bei ZZZ (`105e`) und Sunset BLVD (`0924`) prüft der Dienst
+`106b`. Bei den übrigen 18 Profilen prüft der Dienst
 die Rückgabe an `xpad` unter derselben USB-Kennung. Während der
 Übergabe ist die Verbindung zum Spiel kurz unterbrochen. Der Empfänger
 bleibt am selben USB-Anschluss. Schließe vorab Controller-Programme und beende jede Kalibrierung. Bei einem Fehler prüfe
 den Status in der App, bevor du es erneut versuchst. Für den ersten Wechsel
 von `-23` oder `-24` entscheidet noch die bisherige Version über die Freigabe.
 
-**Beim Neustart des GameSir-Dienstes** kann Treiber `-36` einen einzelnen
+**Beim Neustart des GameSir-Dienstes** kann Treiber `-37` einen einzelnen
 Empfänger (`109c` oder `106b`) wieder übernehmen, auch wenn der Controller
 gerade aus ist. Dazu muss der Dienst die Sitzung sauber beendet haben
 und beim selben Systemstart dieselbe freie USB-Schnittstelle erkennen.
-Bei `105e` und `0924` kann er nach bestätigter Rückgabe an `xpad` dieselbe
+Bei den übrigen 18 Profilen kann er nach bestätigter Rückgabe an `xpad` dieselbe
 Instanz einmalig wieder übernehmen. Dazu muss er sie bei der ersten
 Prüfung innerhalb von 30 Sekunden erkennen.
 Bei einer früher fehlgeschlagenen Rückgabe bleibt die Sperre bestehen.
@@ -295,7 +319,7 @@ genügen. Die Deinstallation erfordert bei `109c` und `106b` weiterhin
 [Hilfe bei Problemen](INSTALLATION.md#6-release-ownership-and-recover-safely)
 
 **Nach dem Standby** kann ein Empfänger von `109c` auf `0575/usbhid`
-wechseln. Beim Ausschalten oder Neustart des PCs prüft `-36` diese
+wechseln. Beim Ausschalten oder Neustart des PCs prüft `-37` diese
 Änderung erneut. Bei eindeutiger Zuordnung kann sich der Dienst ohne
 die bisherige Wartezeit von 75 Sekunden beenden. Im Protokoll steht
 dann `shutdown_hid_replaced`. Die bisherige Zuordnung bleibt gespeichert.
@@ -314,18 +338,18 @@ points at the exact local image path and should be regenerated after a move.
 
 Only an eligible initial inspection may automatically request system
 authorization for a fresh installation or a verified upgrade from
-revisions `-23` through `-35` to `-36`. Each setup operation runs a single
+revisions `-23` through `-36` to `-37`. Each setup operation runs a single
 pkexec worker. Isolated host Python verifies the sealed loader, planner,
 ALPM bridge and four pinned archives.
 No permanent privileged package installer is registered. The separate scoped
-TMR helper `0.1.0.alpha1-7` installs its own Polkit action and a vendor
+TMR helper `0.1.0.alpha1-9` installs its own Polkit action and a vendor
 modprobe option. It never
 runs automatically. Changes to package state and controller ownership are
 blocked during calibration and after an uncertain lease return. No automatic
 firmware writes, calibration replay or forced module unload.
 
 The verified installer adds motor access only after a successful install or
-repair, including upgrades from revisions 23 through 35. The authenticated desktop
+repair, including upgrades from revisions 23 through 36. The authenticated desktop
 caller's UID selects a local account. The worker checks the account and dedicated system
 group against local files and NSS, appends the single membership with usermod
 and verifies that existing memberships survived. An unsuccessful check is
@@ -338,7 +362,7 @@ is never retried. The same receiver and instance checks apply in both paths.
 SHA-256 pins check consistency with the local build. They do not authenticate
 the publisher.
 Alpha17 reads the legacy signed catalog on explicit request. Alpha18,
-alpha19, alpha21, alpha23, alpha25, alpha26, alpha27, alpha28, alpha31 and alpha32 share
+alpha19, alpha21, alpha23, alpha25, alpha26, alpha27, alpha28, alpha31, alpha32 and alpha33 share
 a separate public key. From alpha25 the default startup check can download, verify and start a newer
 AppImage under the desktop account. An expired catalog cannot authorize a
 new activation. A supported menu entry opens the current version offline. An
@@ -354,7 +378,7 @@ configured HTTPS repositories with trusted package signatures are used.
 There is no automatic database refresh, system upgrade or reboot. Unavailable
 matching headers, kernel signing restrictions and unknown package layouts
 can block setup. The app preserves unrecognized or newer drivers. It supports
-reviewed core revisions 16 through 20, 20.1, 20.2 and 23 through 36.
+reviewed core revisions 16 through 20, 20.1, 20.2 and 23 through 37.
 The automatic upgrade path checks the installed package metadata
 and guard files, verifies package integrity and rechecks the plan at
 authorization. Declining a request or losing a result never starts a retry.
@@ -364,12 +388,12 @@ For a managed 109c, the verified -23 and -24 managers can end its session while
 still refusing return. Binding xpad to a 109c does not prove a return to
 100a. The desktop worker checks the manager under the prepared package lock.
 For this case it stages the self-contained, local delta once in the private
-`/var/lib/gamesir-native-update-36` directory. The system unit
-`gamesir-native-update-36.service` is wanted by multi-user.target and ordered
+`/var/lib/gamesir-native-update-37` directory. The system unit
+`gamesir-native-update-37.service` is wanted by multi-user.target and ordered
 before gamesir-native.service. It checks a different kernel boot ID, the
 snapshot digest, old package and on-disk module, account and distribution.
 With the same kernel, the complete inventory and exact plan must still match.
-For a different kernel, alpha32 permits only a newer version of the same
+For a different kernel, alpha33 permits only a newer version of the same
 package as identified by its protected pkgbase file and package ownership.
 It requires matching header ownership, version and UTS release, a valid DKMS
 build for the running kernel and the original driver source identity. The
@@ -386,9 +410,9 @@ queues the enabled service without waiting on its own ordering dependency.
 The application confirms preparation separately from completed installation.
 Boot failures are recorded in the system journal under the update unit.
 
-Revisions 25 through 36 support in-place transfer of managed `109c`
-receivers during upgrades. Revisions 27 through 36 also support this for
-`106b`. The ZZZ `105e` and Sunset BLVD `0924` use the same-instance
+Revisions 25 through 37 support in-place transfer of managed `109c`
+receivers during upgrades. Revisions 27 through 37 also support this for
+`106b`. The remaining 18 profiles use the same-instance
 return path under their own product IDs.
 The worker records the manager PID and USB lifetime tokens under the
 package lock. The old manager ends its session, validates the kernel
@@ -400,9 +424,9 @@ unchanged inventory, guards and module build. A mixed installation is
 left for explicit repair. Healthy installations need no forced reinstall.
 
 The [shutdown correction](MANAGER_RECONNECT_FIX.md) is in the session
-manager. Driver packages `-35` and `-36` share identical kernel sources.
-For this upgrade the app verifies both package identities and checks
-the kernel module before accepting the unchanged source ID.
+manager. Driver packages `-35` and `-36` shared identical kernel sources.
+Driver `-37` changes the kernel module to include the new receiver profiles.
+The installer checks both package identity and the loaded module.
 Driver `-32` introduced kernel support for `0924`. The earlier packages
 `-28`, `-29`, `-30` and `-31` also shared kernel sources. Neither the
 module version `0.1.0.alpha3` nor its source ID identifies the package.
@@ -411,7 +435,7 @@ loaded `/sys/module/gs_native/srcversion` with `modinfo -F srcversion gs_native`
 The running module and the installed build for this kernel must agree.
 
 After suspend, a receiver can reappear as `0575/usbhid` on the same
-port. During a confirmed power-off or reboot, driver `-36` can log
+port. During a confirmed power-off or reboot, driver `-37` can log
 `shutdown_hid_replaced` after repeated checks of the shutdown request,
 the previous healthy `109c` session and the new HID instance. The service
 keeps the ownership record and sends no USB command. This result leaves
@@ -436,14 +460,14 @@ hand the verified interface directly to `xpad` under the same ID. Explicit
 release and uninstall still require verified stock return or stable absence
 for these two receivers.
 
-For a confirmed systemd restart with a single healthy `105e` or `0924`,
+For a confirmed systemd restart with a single healthy receiver from the other 18 profiles,
 the service checks that the session ended and that the same device
 returned to `xpad`. Only the first scan within 30 seconds in the same boot
 can authorize one new attempt for that exact instance. A saved pause, a
 failed return or a start limit still prevents takeover.
 
 After a confirmed END, a manual return can exceed its 30-second
-deadline. If systemd then requests a stop, driver `-36` can report
+deadline. If systemd then requests a stop, driver `-37` can report
 `stop_blocked` earlier. The same process must still have evidence for
 the same native instance and binding. It checks the pending stop
 and the instance again after at least one second. The stop fails and
@@ -464,12 +488,12 @@ its own.
 ## Offline build
 
 See [rebuild instructions](COMPACT_REBUILD.md) for a Git-free reconstruction
-from the corresponding source archive. For a Git build of PRE-ALPHA.15, check
-out `7faeb341492e0dd613ecfd81b4ef50e387ea6c27` with the driver commit
-`f497ea0887fbaf7bb3ba9444798f39ec4f09f891` in its history. The 205 driver
+from the corresponding source archive. For a Git build of ALPHA.1, check
+out `42e25b8d8d236ab2e249e522a544c816093798e1` with the driver commit
+`1c5b2d9ae08cdeeed1d0a1c6c353274d661c04b2` in its history. The driver
 inputs include the original package documentation. Their source archive
-at `SOURCE_DATE_EPOCH=1798131517` has SHA-256
-`59336209abb68074dade7e49f6472261c3664ab746f67a5106a3f6173513401d`.
+at `SOURCE_DATE_EPOCH=1798209693` has SHA-256
+`4d13f612c2e35bd0c4bcc544de137ffbb188592bd2de82c9b5e737d971bc6778`.
 The GitHub-generated source ZIP alone lacks this history.
 
 Build as an ordinary user in an empty workspace. The driver builder verifies
@@ -496,7 +520,7 @@ A changed build must be reviewed before updating any pin.
    and `--dest` to a new directory. This retains the verified
    generic x86-64 libraries and notices even on a CPU-optimized build host.
 4. Use `scripts/package_control_center.py image` on the prepared AppDir with
-   the original alpha2 runtime container, its full SHA-256, epoch 1798131784
+   the original alpha2 runtime container, its full SHA-256, epoch 1798211115
    and a trusted local mksquashfs. Check the output manifest and the image
    against the new source lock. The optional `desktop --extract-and-run`
    subcommand stages a launcher without registering it on a live desktop.
@@ -504,10 +528,27 @@ A changed build must be reviewed before updating any pin.
 Run `make test`, `make test-control-center-ui` and the AppImage flag
 `--bundle-desktop-self-test`. The latter runs a real nonprivileged loader
 probe and simulated workflows for both desktop distributions. The source
-kit still contains the alpha31 instructions. Use the linked PRE-ALPHA.15
-build guide for alpha32 and keep the original files intact for byte comparisons.
+kit still contains the alpha32 instructions. Use the linked ALPHA.1
+build guide for alpha33 and keep the original files intact for byte comparisons.
 
 ## Verification scope
+
+### ALPHA.1 receiver profiles and updates
+
+A red `109c` stayed on the same USB instance during the upgrade from
+`-36` to `-37` on CachyOS `7.4.0-4-cachyos`. An earlier alpha33 build
+installed the identical driver package without rebooting. All 100 samples
+over five seconds included sticks, triggers and three gyro axes. Battery
+status showed 96%. This check did not test full travel, vibration,
+calibration or a subsequent reboot.
+
+Two independent ALPHA.1 builds matched. All six bundle self-tests passed
+on each. Simulations covered all 20 profiles, including the 16 new profiles
+that still need real controller tests. In isolated tests, the original
+alpha25, alpha26, alpha27, alpha28, alpha31 and alpha32 updaters downloaded
+and launched alpha33 with a local test catalog. These checks exercised the
+AppImage handoff separately from driver installation and public delivery.
+
 
 ### PRE-ALPHA.15 shutdown after interrupted suspend
 
