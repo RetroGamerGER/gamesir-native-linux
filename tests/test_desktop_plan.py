@@ -67,19 +67,19 @@ class Planning(unittest.TestCase):
             self.assertEqual((item['state'], item['actions']), ('repair', ['repair', 'remove']))
         for order, expected in ((1, 'newer'), (-1, 'blocked'), (0, 'blocked')):
             with patch('package_alpm.version_compare', return_value=order):
-                item = snapshot('0.1.0.alpha3-38')[0]
+                item = snapshot('0.1.0.alpha3-39')[0]
                 self.assertEqual((item['state'], item['actions']), (expected, []))
 
     def test_only_healthy_attested_previous_build_is_auto_update_eligible(self):
         for distro in d.PLATFORMS:
             for installed in ('0.1.0.alpha3-23', '0.1.0.alpha3-24', '0.1.0.alpha3-25', '0.1.0.alpha3-26',
                               d.LOCAL_27, d.PUBLIC_28, d.LOCAL_29, '0.1.0.alpha3-30', d.PUBLIC_31, d.PUBLIC_32,
-                              d.LOCAL_33, d.LOCAL_34, d.PUBLIC_35, d.PUBLIC_36):
+                              d.LOCAL_33, d.LOCAL_34, d.PUBLIC_35, d.PUBLIC_36, d.PUBLIC_37):
                 for state in ('ready', 'waiting', 'active', 'missing', 'paused'):
                     result = snapshot(installed, state=state, distro=distro, verified_previous=True)[0]
                     self.assertTrue(result['auto_update'])
-                    self.assertEqual((result['installed'], result['version']), (installed, '0.1.0.alpha3-37'))
-                    self.assertEqual(result['actions'], ['repair', 'remove', 'resume'] if installed in (d.PUBLIC_35, d.PUBLIC_36)
+                    self.assertEqual((result['installed'], result['version']), (installed, '0.1.0.alpha3-38'))
+                    self.assertEqual(result['actions'], ['repair', 'remove', 'resume'] if installed in (d.PUBLIC_35, d.PUBLIC_36, d.PUBLIC_37)
                                      else ['repair', 'remove'])
                 self.assertFalse(snapshot(installed, distro=distro)[0]['auto_update'])
             for version in ('', '0.1.0.alpha3-20.2', d.TARGET):
@@ -134,7 +134,7 @@ class Planning(unittest.TestCase):
             self.assertEqual((item['state'], item['actions']), ('repair', ['repair', 'remove']))
             self.assertFalse(item['tmr'])
             host['inventory'].update(VERSIONS)
-            host['inventory'][d.CORE] = '0.1.0.alpha3-38'
+            host['inventory'][d.CORE] = '0.1.0.alpha3-39'
             with patch('package_alpm.version_compare', return_value=1):
                 item = d.plan(host, dict(state='ready', unit=True), dict(helper=True))
             self.assertTrue(item['tmr'] and item['steam'] and item['gamescope'])
@@ -391,7 +391,7 @@ class Worker(unittest.TestCase):
             self.enroll.assert_not_called()
 
     def setUp(self):
-        stub = patch.object(worker, 'ensure_haptics')
+        stub = patch.object(worker, 'ensure_access')
         self.enroll = stub.start()
         self.addCleanup(stub.stop)
 
@@ -471,7 +471,7 @@ class Worker(unittest.TestCase):
 
     def test_explicit_resume_before_upgrade_uses_installed_manager_and_no_package_writer(self):
         for distro in d.PLATFORMS:
-            for version in (d.PUBLIC_35, d.PUBLIC_36):
+            for version in (d.PUBLIC_35, d.PUBLIC_36, d.PUBLIC_37):
                 review = snapshot(version, distro=distro, verified_previous=True)
                 self.assertNotIn('resume', snapshot(version, distro=distro)[0]['actions'])
                 with (patch.object(worker, 'check_core'), patch.object(worker, 'inspect_plan', return_value=review),

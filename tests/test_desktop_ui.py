@@ -21,7 +21,7 @@ from desktop_client import DesktopController
 from desktop_ui import ERRORS, create_desktop
 
 
-VERSION = '0.1.0.alpha3-37'
+VERSION = '0.1.0.alpha3-38'
 CORE = 'gamesir-native-dkms'
 REMOVALS = ['gamesir-native-trigger-bridge', 'gamesir-native-steam-gamescope',
             'gamesir-native-steam', 'gamesir-native-tmr-helper', CORE]
@@ -131,10 +131,12 @@ class Desktop(unittest.TestCase):
         self.assertIn('linux-cachyos-headers, dkms', values)
         self.assertIn('Systemdialog', self.model.view['note'])
         self.assertIn('Vibrationsmotoren', self.model.view['note'])
+        self.assertIn('Controller-Profile', self.model.view['note'])
         self.click('En')
         self.assertEqual(self.window.title(), 'GameSir Control Center · ALPHA')
         self.assertEqual(self.item('Stage').property('text'), 'ALPHA')
         self.assertIn('vibration motors', self.model.view['note'])
+        self.assertIn('controller profiles', self.model.view['note'])
         self.assertEqual(self.item('Install').property('text'), 'Set up driver')
         self.assertEqual(QSettings(str(self.settings), QSettings.Format.IniFormat).value('language'), 'en')
         self.click('Details')
@@ -332,7 +334,7 @@ class Desktop(unittest.TestCase):
         self.assertFalse(self.controller.writes)
 
     def test_newer_install_is_untouched_even_when_offered_an_action(self):
-        self.open(fixture('newer', installed='0.1.0.alpha3-38', error='unsupported_version'))
+        self.open(fixture('newer', installed='0.1.0.alpha3-39', error='unsupported_version'))
         self.assertIn('bleibt erhalten', self.model.view['body'])
         for action in ('install', 'repair', 'remove', 'resume', 'unexpected'):
             self.model.request(action)

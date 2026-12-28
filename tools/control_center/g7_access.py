@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Explicit single-operation access for a standard G7 Pro. No persistent rule."""
+"""Explicit single-operation access for a wired G7 Pro. No persistent rule."""
 import hashlib
 import json
 import os
@@ -104,6 +104,7 @@ def backup(info, snapshot):
 
 def execute(info, bank, previous, changes):
     """No fallback/retry on operational errors, including partial completion."""
+    device.require(info.get('kind') == 'wired' and info.get('pid') in device.CABLE, 'unsupported')
     device.require(type(bank) is int and bank in range(1,5), 'invalid')
     device.require(info == device.candidate() and device.matches_status(info, read_manager_status('paused')))
     request = dict(instance=info['instance'], daemon=info['daemon'], bank=bank)

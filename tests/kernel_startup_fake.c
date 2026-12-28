@@ -462,6 +462,7 @@ static int usb_control_msg(struct usb_device *d, unsigned pipe, u8 request, u8 t
 enum profile_test { OFF, OK, EARLY, SILENT, NACK, SUSPEND, UNPLUG, BAD_CURRENT, GAP, FF, SHORT_OUT };
 static enum profile_test profile_test;
 static u8 profile_tx[64];
+static u8 (*profile_banks)[511]; /* Optional USB memory for check_profile_chain.py. */
 static unsigned profile_sends;
 static void profile_reply(void);
 static int usb_interrupt_msg(struct usb_device *d, unsigned ep, void *buf, int len, int *actual,
@@ -487,6 +488,13 @@ static int usb_interrupt_msg(struct usb_device *d, unsigned ep, void *buf, int l
 		assert(old_g->profile_wait && old_g->profile_wait->armed);
 		memcpy(profile_tx, p, 64);
 		profile_sends++;
+		if (profile_banks && (p[4] == 3 || p[4] == 4)) {
+			unsigned addr = p[6] * 256 + p[7];
+			assert((p[5] >= 1 && p[5] <= 4) || p[5] == 32);
+			assert(p[8] <= 55 && addr + p[8] <= (p[5] == 32 ? 511u : 480u));
+			if (p[4] == 3)
+				memcpy(profile_banks[p[5]] + addr, p + 9, p[8]);
+		}
 		if (profile_test == EARLY || (profile_test == NACK && p[4] == 3))
 			profile_reply();
 	}
@@ -1953,7 +1961,10 @@ static void profile_reply(void)
 		assert(profile_tx[3] == 5 && profile_tx[8] <= 55);
 		d[4] = 5;
 		memcpy(d + 5, profile_tx + 5, 4);
-		memset(d + 9, 0x55, d[8]);
+		if (profile_banks)
+			memcpy(d + 9, profile_banks[d[5]] + d[6] * 256 + d[7], d[8]);
+		else
+			memset(d + 9, 0x55, d[8]);
 		d[7] ^= 1;
 		profile_frame(d);
 		assert(!old_g->profile_wait->done.done); /* Wrong address ignored. */

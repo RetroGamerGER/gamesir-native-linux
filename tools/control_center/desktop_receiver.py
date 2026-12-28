@@ -16,22 +16,22 @@ import stat
 import sys
 
 
-ROOT = Path('/var/lib/gamesir-native-update-37')
-UNIT = Path('/etc/systemd/system/gamesir-native-update-37.service')
+ROOT = Path('/var/lib/gamesir-native-update-38')
+UNIT = Path('/etc/systemd/system/gamesir-native-update-38.service')
 OLDER_JOBS = ('gamesir-native-update-24', 'gamesir-native-update-25',
               'gamesir-native-update-26', 'gamesir-native-update-27',
               'gamesir-native-update-28', 'gamesir-native-update-29',
               'gamesir-native-update-30', 'gamesir-native-update-31',
               'gamesir-native-update-32', 'gamesir-native-update-33',
               'gamesir-native-update-34', 'gamesir-native-update-35',
-              'gamesir-native-update-36')
+              'gamesir-native-update-36', 'gamesir-native-update-37')
 LINK = UNIT.parent / 'multi-user.target.wants' / UNIT.name
 FAILED = 'receiver_update_failed'
 
 
 def _unit(digest):
     return f"""[Unit]
-Description=GameSir G7 Pro driver update to revision 37
+Description=GameSir G7 Pro driver update to revision 38
 Before=gamesir-native.service
 RefuseManualStart=yes
 RequiresMountsFor=/var/lib /usr /boot
@@ -81,7 +81,7 @@ if __name__ == '__main__':
 
 from artifacts import BackendError
 import desktop_runtime as runtime
-from desktop_haptics import ensure_haptics, local_identity
+from desktop_haptics import ensure_access, local_identity
 from desktop_plan import (BOOT_PREDECESSORS, CORE, GUARDS, PREVIOUS, LEGACY, TARGET, check_core, inventory, token)
 from desktop_tmr import ARCHIVES, check_archive
 from package_alpm import version_compare
@@ -296,7 +296,7 @@ def _apply(approved):
         source = runtime._module(kernel, runtime._target(kernel, TARGET))
         _check(source and source != old)
         start = True
-        ensure_haptics(uid)
+        ensure_access(uid)
     except Exception:
         if not start and inventory().get(CORE) == installed:
             start = (_verified_previous(installed) and runtime._module(kernel, runtime._target(kernel, installed)) == old)

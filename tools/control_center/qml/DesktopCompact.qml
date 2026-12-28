@@ -418,10 +418,16 @@ Rectangle {
             }
             Caption {
                 id: description
+                readonly property var profile: compact.profiles.view
+                objectName: "g7Summary"
                 visible: !screen.phone
                 Layout.fillWidth: true
                 color: screen.muted
-                text: screen.small ? (screen.de ? "Profile und Abfragerate" : "Profiles and polling rate")
+                text: profile.kind === "native" && profile.bank > 0 && !profile.busy
+                    ? (screen.de ? "Profil " : "Profile ") + profile.bank
+                      + (profile.settings.rate ? "  ·  " + profile.settings.rate + " Hz" : "")
+                    : profile.kind === "native" && profile.busy ? profile.status
+                    : screen.small ? (screen.de ? "Profile und Abfragerate" : "Profiles and polling rate")
                     : (screen.de ? "Profile · Abfragerate · Sticks · Trigger · Vibration" : "Profiles · Polling rate · Sticks · Triggers · Vibration")
                 font.pixelSize: screen.small ? 12 : 13
                 horizontalAlignment: Text.AlignRight

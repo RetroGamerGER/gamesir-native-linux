@@ -215,6 +215,9 @@ class DesktopStatus(unittest.TestCase):
     def test_35_direct_pause_prevents_automatic_update_until_verified_resume(self):
         self.check_direct_pause_prevents_automatic_update_until_verified_resume(d.PUBLIC_35)
 
+    def test_37_direct_pause_prevents_automatic_update_until_verified_resume(self):
+        self.check_direct_pause_prevents_automatic_update_until_verified_resume(d.PUBLIC_37)
+
     def test_36_direct_pause_prevents_automatic_update_until_verified_resume(self):
         self.check_direct_pause_prevents_automatic_update_until_verified_resume(d.PUBLIC_36)
 

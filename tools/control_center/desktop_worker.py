@@ -7,7 +7,7 @@ from pathlib import Path
 import stat
 
 from artifacts import BackendError
-from desktop_haptics import ensure_haptics
+from desktop_haptics import ensure_access
 from desktop_plan import (CORE, GUARDS, HANDOVER_VERSIONS, MANAGER_ACTIONS, TARGET, check_core,
                           inspect_plan, inventory, require_action)
 from desktop_receiver import schedule
@@ -98,8 +98,8 @@ def transaction(action, fingerprint, uid, package, progress):
                            warm=warm)
     if action in ('install', 'repair'):
         # Use the verified Polkit caller, never an account supplied by the UI.
-        # The package hook has created the dedicated group by this point.
-        ensure_haptics(uid)
+        # The package hook has created both dedicated groups by this point.
+        ensure_access(uid)
     return 'removed' if action == 'remove' else result['state']
 
 

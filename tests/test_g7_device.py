@@ -231,16 +231,16 @@ class Inventory(Isolated):
 class Interface(Isolated):
     def setUp(self):
         super().setUp()
-        self.dev = self.make_device()
+        self.dev = self.make_device('109b')
         self.link = self.dev / '2-5.7:1.0/driver'
         self.owner = 'xpad'
-        self.manager = self.enterContext(patch.object(usb, '_status', return_value=status()))
+        self.manager = self.enterContext(patch.object(usb, '_status', return_value=status(pid='', driver='', return_state='absent')))
         self.info = usb.candidate()
         self.fd = 109
         self.sys.open = Mock(return_value=self.fd)
         self.sys.fstat = Mock(return_value=self.node)
         self.sys.close = Mock()
-        self.desc = bytes.fromhex('12 01 00 02 00 00 00 40 37 35 9c 10') + bytes(6)
+        self.desc = bytes.fromhex('12 01 00 02 00 00 00 40 37 35 9b 10') + bytes(6)
         self.sys.pread = Mock(return_value=self.desc)
         self.request = dict(instance=self.info['instance'], daemon=self.info['daemon'], bank=1)
         self.ioctl.side_effect = self.call
@@ -290,6 +290,15 @@ class Interface(Isolated):
         else:
             self.fail(f'unexpected ioctl {op:#x}')
         return 0
+
+    def test_no_direct_receiver_access_even_with_confirmed_pause(self):
+        self.attributes(self.dev, idProduct='109c')
+        self.manager.return_value = status()
+        info = usb.candidate()
+        with self.assertRaisesRegex(ProfileError, 'unsupported'):
+            usb.run(dict(self.request, instance=info['instance']))
+        self.sys.open.assert_not_called()
+        self.ioctl.assert_not_called()
 
     def test_exact_device_node_and_descriptor(self):
         self.assertEqual(usb._open(self.info), self.fd)
@@ -379,10 +388,10 @@ class Interface(Isolated):
         with self.assertRaises(ProfileError):
             self.transport.write(packet)
         self.owner = 'usbfs'
-        self.manager.return_value = status(daemon=988)
+        self.manager.return_value = status(daemon=988, pid='', driver='', return_state='absent')
         with self.assertRaises(ProfileError):
             self.transport.write(packet)
-        self.manager.return_value = status()
+        self.manager.return_value = status(pid='', driver='', return_state='absent')
         self.boot.write_text('another-boot')
         with self.assertRaises(ProfileError):
             self.transport.write(packet)

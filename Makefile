@@ -37,6 +37,10 @@ test-control-center:
 	$(PYTHON) -B tests/test_g7_fields.py
 	$(PYTHON) -B tests/test_g7_protocol.py
 	$(PYTHON) -B tests/test_g7_device.py
+	$(PYTHON) -B tests/test_profile_native.py
+	$(PYTHON) -B tests/test_profile_service.py
+	$(PYTHON) -B tests/test_profile_bridge.py
+	$(PYTHON) -B tests/test_g7_client.py
 	$(PYTHON) -B tests/test_g7_access.py
 	$(PYTHON) -B tests/test_g7_handoff.py
 	$(PYTHON) -B tests/test_compact_store.py
@@ -162,6 +166,7 @@ steam-source:
 test-startup:
 	$(PYTHON) -B tests/run_startup_test.py
 	$(PYTHON) -B tests/check_kernel_startup.py
+	$(PYTHON) -B tests/check_profile_chain.py
 	$(PYTHON) -B tests/check_service_pm.py
 	$(PYTHON) -B tests/check_service_shutdown.py
 	$(PYTHON) -B tests/check_kernel_claim.py

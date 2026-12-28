@@ -18,7 +18,7 @@ import desktop_runtime as rt
 from artifacts import BackendError
 
 KERNEL = '7.3.8-1-cachyos'
-VERSION = '0.1.0.alpha3-37'
+VERSION = '0.1.0.alpha3-38'
 PUBLIC_26 = '0.1.0.alpha3-26'
 BASE = '0.1.0.alpha3'
 SOURCE = '8AF4202815708402A51EAB3'
@@ -126,6 +126,7 @@ class RuntimeTests(unittest.TestCase):
         self.fields.update(ActiveState='active', SubState='running', MainPID='77')
         self.write(rt.MODULE / 'version', BASE)
         self.write(rt.MODULE / 'srcversion', SOURCE)
+        self.write(rt.MODULE / 'parameters' / 'profile_abi', '1')
         for name in ('bootstrap_mode', 'persistent_mode', 'enable_output', 'experimental_tmr'):
             self.write(rt.MODULE / 'parameters' / name, 'Y')
         for pid in rt.PIDS:
@@ -297,6 +298,18 @@ class RuntimeTests(unittest.TestCase):
         self.uid = 0
         return rt.finish_change(action, self.release, VERSION, self.steps.append,
                                 prior_paused=paused, replaced=replaced)
+
+    def test_profile_abi_required_only_for_38(self):
+        self.running()
+        self.assertTrue(rt._matches(rt._loaded(), BASE, SOURCE, rt.TARGET))
+        abi = rt.MODULE / 'parameters' / 'profile_abi'
+        for value in (None, '0', '2'):
+            if value is None:
+                abi.unlink()
+            else:
+                self.write(abi, value)
+            self.assertFalse(rt._matches(rt._loaded(), BASE, SOURCE, rt.TARGET))
+            self.assertTrue(rt._matches(rt._loaded(), BASE, SOURCE, rt.PUBLIC_37))
 
     def test_pinned_unit_matches_source(self):
         self.assertEqual(hashlib.sha256(SERVICE.read_bytes()).hexdigest(), rt.UNIT_SHA256)
@@ -649,17 +662,27 @@ class RuntimeTests(unittest.TestCase):
     def test_33_to_34_reacquires_waiting_106b(self):
         self.check_same_source_handover(rt.LOCAL_33, '106b', waiting=True, after=rt.LOCAL_34)
 
-    def test_34_to_37_reacquires_active_109c_with_changed_module(self):
+    def test_37_to_38_reacquires_active_109c_with_changed_module(self):
+        self.check_same_source_handover(rt.PUBLIC_37, after=VERSION, previous='previous-build')
+
+    def test_37_to_38_reacquires_waiting_106b_with_changed_module(self):
+        self.check_same_source_handover(rt.PUBLIC_37, '106b', waiting=True,
+                                        after=VERSION, previous='previous-build')
+
+    def test_37_to_38_preserves_deliberate_pause(self):
+        self.check_paused_update(rt.PUBLIC_37, VERSION, 'previous-build')
+
+    def test_34_to_38_reacquires_active_109c_with_changed_module(self):
         self.check_same_source_handover(rt.LOCAL_34, after=VERSION, previous='previous-build')
 
-    def test_32_to_37_reacquires_waiting_106b_with_changed_module(self):
+    def test_32_to_38_reacquires_waiting_106b_with_changed_module(self):
         self.check_same_source_handover(rt.PUBLIC_32, '106b', waiting=True,
                                         after=VERSION, previous='previous-build')
 
-    def test_36_to_37_reacquires_active_109c_with_changed_module(self):
+    def test_36_to_38_reacquires_active_109c_with_changed_module(self):
         self.check_same_source_handover(rt.PUBLIC_36, after=VERSION, previous='previous-build')
 
-    def test_36_to_37_reacquires_waiting_106b_with_changed_module(self):
+    def test_36_to_38_reacquires_waiting_106b_with_changed_module(self):
         self.check_same_source_handover(rt.PUBLIC_36, '106b', waiting=True,
                                         after=VERSION, previous='previous-build')
 
@@ -709,7 +732,7 @@ class RuntimeTests(unittest.TestCase):
     def test_driver_34_keeps_explicit_pause_when_upgrading_33(self):
         self.check_paused_update(rt.LOCAL_33, rt.LOCAL_34, SOURCE)
 
-    def test_driver_37_keeps_explicit_pause_when_upgrading_34(self):
+    def test_driver_38_keeps_explicit_pause_when_upgrading_34(self):
         self.check_paused_update(rt.LOCAL_34, VERSION, 'previous-build')
 
     def test_driver_36_keeps_explicit_pause_when_upgrading_35(self):
@@ -895,6 +918,9 @@ class RuntimeTests(unittest.TestCase):
 
     def test_35_direct_pause_requires_explicit_verified_resume_before_package_change(self):
         self.check_direct_pause_requires_explicit_verified_resume_before_package_change(rt.PUBLIC_35)
+
+    def test_37_direct_pause_requires_explicit_verified_resume_before_package_change(self):
+        self.check_direct_pause_requires_explicit_verified_resume_before_package_change(rt.PUBLIC_37)
 
     def test_36_direct_pause_requires_explicit_verified_resume_before_package_change(self):
         self.check_direct_pause_requires_explicit_verified_resume_before_package_change(rt.PUBLIC_36)

@@ -40,9 +40,9 @@ class Stub(QObject):
     def __init__(self):
         super().__init__()
         self.calls = []
-        self.state = dict(de=True, visible=True, busy=False, canPause=False, canRead=True, canSave=True,
+        self.state = dict(de=True, visible=True, busy=False, canRead=True, canSave=True,
                           status='Profil gelesen', hint='Änderungen werden im Controller gespeichert.',
-                          pid='109c', kind='receiver', bank=2, current=3, instance='A', settings=values())
+                          pid='109b', kind='wired', bank=2, current=3, instance='A', settings=values())
 
     @Property(QObject, constant=True)
     def profiles(self):
@@ -56,12 +56,6 @@ class Stub(QObject):
         self.state.update(kw)
         self.changed.emit()
         QTest.qWait(20)
-
-    @Slot()
-    def pause(self):
-        self.calls.append('pause')
-        self.dismiss()
-        self.push(visible=False)
 
     @Slot(int)
     def load(self, bank):
@@ -144,14 +138,18 @@ class G7SettingsTests(unittest.TestCase):
         self.click('Confirm')
         self.assertEqual(self.api.calls, [('read', 1)])
 
-    def test_pause_guidance_and_close(self):
-        self.api.push(canPause=True, canRead=False, canSave=False, bank=0, settings={},
-                      hint='Zum Bearbeiten zuerst pausieren.')
-        self.assertFalse(self.item('Bank1').isEnabled())
-        self.assertIn('pausieren', self.item('Hint').property('text'))
+    def test_native_read_without_pause_or_extra_confirmation(self):
+        self.api.push(kind='native', connected=False, buttons=[], lx=0., ly=0., rx=0., ry=0., lt=0., rt=0.)
+        self.click('Bank4')
+        self.assertEqual(self.api.calls, [('read', 4)])
         self.click('Confirm')
-        self.assertFalse(self.item('Dialog').property('visible'))
-        self.assertEqual(self.api.calls, ['pause', 'dismiss'])
+        self.assertEqual(self.api.calls, [('read', 4), ('read', 0)])
+        self.assertIn('aktiv', self.item('Active').property('text'))
+        self.click('Rate500')
+        self.assertEqual(len(self.api.calls), 2)
+        self.click('Cancel')
+        self.click('Editsticks')
+        self.assertFalse(self.item('Confirm').isEnabled())
 
     def test_no_close_or_new_access_during_busy(self):
         self.api.push(busy=True)

@@ -20,6 +20,7 @@ def run(app, base):
     from desktop_ui import create_desktop
     from desktop_inputs import LiveReader, unrecognized_usb
     from desktop_vibration import pulse
+    import g7_client
     from compact import CompactModel
     from eight_model import EightModel, inventory
 
@@ -38,6 +39,7 @@ def run(app, base):
 
     def dashboard(model):
         return CompactModel(model, LiveReader(), calibration, vibrate=pulse,
+                            profile_client=g7_client.execute if payload else None,
                             update=updater.check if updater else None)
 
     controller = DesktopController(payload, status_reader=read_manager_status, usb_reader=unrecognized_usb,

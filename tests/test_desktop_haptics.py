@@ -18,16 +18,18 @@ class EnrollmentTests(unittest.TestCase):
     def setUp(self):
         self.user = SimpleNamespace(pw_name='tester', pw_uid=1001, pw_gid=1001, pw_shell='/bin/bash')
         self.group = SimpleNamespace(gr_name=h.GROUP, gr_gid=952, gr_mem=['player'])
+        self.profile = SimpleNamespace(gr_name=h.PROFILES, gr_gid=953, gr_mem=['developer'])
         self.groups = [1001, 980]
         self.accounts = {'/etc/passwd': 'root:x:0:0::/root:/bin/bash\ntester:x:1001:1001::/home/tester:/bin/bash',
-                         '/etc/group': 'wheel:x:980:tester\ngamesir-native-haptics:x:952:player'}
+                         '/etc/group': 'wheel:x:980:tester\ngamesir-native-haptics:x:952:player\ngamesir-native-profiles:x:953:developer'}
         self.stub(h, 'os', Mock())
         h.os.getuid.return_value = h.os.geteuid.return_value = 0
         h.os.getgrouplist.return_value = self.groups
         self.stub(h, 'pwd', Mock())
         h.pwd.getpwuid.return_value = h.pwd.getpwnam.return_value = self.user
         self.stub(h, 'grp', Mock())
-        h.grp.getgrnam.return_value = h.grp.getgrgid.return_value = self.group
+        h.grp.getgrnam.side_effect = {h.GROUP: self.group, h.PROFILES: self.profile}.__getitem__
+        h.grp.getgrgid.side_effect = {952: self.group, 953: self.profile}.__getitem__
         self.stub(h, 'protected', Mock(side_effect=lambda path: path))
         self.stub(h, 'read', Mock(side_effect=self.accounts.__getitem__))
         self.stub(h, 'checked_executable', Mock(return_value=Path(h.USERMOD)))
@@ -40,31 +42,48 @@ class EnrollmentTests(unittest.TestCase):
         self.addCleanup(change.stop)
 
     def enroll(self, *args, **kwargs):
-        self.accounts['/etc/group'] += ',tester'
-        self.group.gr_mem.append('tester')
-        self.groups.append(952)
+        group_names = args[0][3].split(',') if args else [h.GROUP, h.PROFILES]
+        for group in (self.group, self.profile):
+            if group.gr_name in group_names:
+                old = f'{group.gr_name}:x:{group.gr_gid}:' + ','.join(group.gr_mem)
+                self.accounts['/etc/group'] = self.accounts['/etc/group'].replace(old, old + ',tester')
+                group.gr_mem.append('tester')
+                self.groups.append(group.gr_gid)
 
     def rejected(self, uid=1001):
         with self.assertRaises(BackendError) as caught:
-            h.ensure_haptics(uid)
+            h.ensure_access(uid)
         self.assertEqual(caught.exception.code, 'haptics_setup_failed')
 
     def test_only_caller_enrolled_once_and_rechecked(self):
-        h.ensure_haptics(1001)
-        h.ensure_haptics(1001)
+        h.ensure_access(1001)
+        h.ensure_access(1001)
         self.run_command.assert_called_once_with(
-            ['/usr/bin/usermod', '--append', '--groups', 'gamesir-native-haptics', 'tester'],
+            ['/usr/bin/usermod', '--append', '--groups', 'gamesir-native-haptics,gamesir-native-profiles', 'tester'],
             executable=Path('/usr/bin/usermod'), env=h.ENV, check=True, timeout=30,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         h.checked_executable.assert_called_once_with('/usr/bin/usermod')
-        self.assertEqual(h.pwd.getpwuid.call_count, 3)
+        self.assertEqual(h.pwd.getpwuid.call_count, 6)
         h.pwd.getpwuid.assert_called_with(1001)
-        h.grp.getgrnam.assert_called_with('gamesir-native-haptics')
+        h.grp.getgrnam.assert_called_with('gamesir-native-profiles')
         h.os.getgrouplist.assert_called_with('tester', 1001)
+
+    def test_upgrade_preserves_existing_haptics_and_adds_only_profiles(self):
+        self.enroll([h.USERMOD, '--append', '--groups', h.GROUP])
+        h.ensure_access(1001)
+        self.assertEqual(self.run_command.call_args.args[0], [h.USERMOD, '--append', '--groups', h.PROFILES, 'tester'])
+        self.assertEqual(self.groups, [1001, 980, 952, 953])
+
+    def test_untrusted_or_missing_profile_group_aborts_before_any_enrollment(self):
+        for row in ('', 'gamesir-native-profiles:x:952:player', 'gamesir-native-profiles:x:953:other'):
+            groups = self.accounts['/etc/group'].rsplit('\n', 1)[0] + '\n' + row
+            with patch.dict(self.accounts, {'/etc/group':groups}):
+                self.rejected()
+        self.run_command.assert_not_called()
 
     def test_no_write_when_enrolled(self):
         self.enroll()
-        h.ensure_haptics(1001)
+        h.ensure_access(1001)
         self.run_command.assert_not_called()
         h.checked_executable.assert_not_called()
 
@@ -93,7 +112,7 @@ class EnrollmentTests(unittest.TestCase):
 
     def test_identity_conflicts_and_untrusted_files(self):
         for lookup in (h.pwd.getpwnam, h.grp.getgrgid):
-            with patch.object(lookup, 'return_value', None):
+            with patch.object(lookup, 'side_effect', None), patch.object(lookup, 'return_value', None):
                 self.rejected()
         for lookup in (h.pwd.getpwuid, h.grp.getgrnam):
             with patch.object(lookup, 'side_effect', KeyError):

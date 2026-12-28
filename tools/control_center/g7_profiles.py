@@ -1,18 +1,24 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Isolated controller settings. No USB transfer until a confirmed read or edit."""
+"""Native profiles share live input. USB maintenance is explicit and cable-only."""
 import time
 
-from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
+from PySide6.QtCore import QObject, Property, QTimer, QThreadPool, Signal, Slot
 
 import g7_access
+import g7_client
+from desktop_plan import TARGET
 import g7_device as device
 from g7_protocol import ProfileError
 
 TEXT = {
-    'pause': ('Zum Bearbeiten zuerst pausieren. Danach die Controller-Einstellungen erneut öffnen.',
-              'Pause first, then reopen Controller Settings.'),
-    'cable': ('Für diese Edition den Empfänger entfernen und den Controller per USB-Datenkabel verbinden.',
-              'For this edition, unplug the receiver and connect the controller with a USB data cable.'),
+    'paused': ('Zum Bearbeiten den GameSir-Treiber über „Fortsetzen“ aktivieren.',
+               'Choose Resume to activate the GameSir driver for editing.'),
+    'busy': ('Der Treiber ist beschäftigt. Bitte das Profil später erneut lesen.',
+             'The driver is busy. Read the profile again later.'),
+    'service': ('Der Profildienst ist nicht erreichbar. Bitte den Treiberstatus prüfen.',
+                'The profile service is unavailable. Check the driver status.'),
+    'access': ('Der Profilzugriff fehlt. Repariere den Treiber, um den Zugriff einzurichten.',
+               'Profile access is missing. Repair the driver to set up access.'),
     'unsupported': ('Für diese USB-Kennung sind keine geprüften Profileinstellungen verfügbar.',
                     'No verified profile settings are available for this USB ID.'),
     'multiple': ('Nur einen GameSir per Kabel oder Empfänger anschließen.',
@@ -32,8 +38,10 @@ TEXT = {
                  'Unrecognized response. Settings are locked.'),
     'timeout': ('Keine Antwort. Bitte das Profil erneut lesen.', 'No response. Please read the profile again.'),
     'invalid': ('Werte prüfen. Die Abfragerate einzeln ändern.', 'Check the values. Change polling rate separately.'),
-    'changed': ('Verbindung oder Profil geändert. Bitte schließen und neu einlesen.',
-                'Connection or profile changed. Close and read the profile again.'),
+    'replaced': ('Verbindung geändert. Schließe die Einstellungen und öffne sie erneut.',
+                 'Connection changed. Close and reopen settings.'),
+    'changed': ('Verbindung oder Profil geändert. Bitte das Profil erneut lesen.',
+                'Connection or profile changed. Read the profile again.'),
     'backup': ('Sicherung fehlgeschlagen. Keine Änderungen.', 'Backup failed. Nothing changed.'),
     'uncertain': ('Speichern nicht bestätigt. Einige Werte können geändert sein. Vor weiteren Änderungen neu lesen.',
                   'Save unconfirmed. Some values may have changed. Read the profile again before editing.'),
@@ -53,9 +61,9 @@ def wired_hint(rows):
 class Profiles(QObject):
     changed = Signal()
 
-    def __init__(self, panel):
+    def __init__(self, panel, native):
         super().__init__(panel)
-        self.panel = panel
+        self.panel, self.native = panel, native
         self.visible = self.busy = False
         self.info = self.settings = self.snapshot = {}
         self.note = ''
@@ -63,37 +71,88 @@ class Profiles(QObject):
         self.timer = QTimer(self)
         self.timer.setInterval(750)
         self.timer.timeout.connect(self.poll)
+        # Background reads never reserve the desktop, stop the live reader or
+        # queue behind the installation, update and calibration workers.
+        self.pool = QThreadPool(self)
+        self.pool.setMaxThreadCount(1)
+        self.work = None
+        self.epoch = 0
+
+    def shutdown(self):
+        self.timer.stop()
+        self.pool.waitForDone()
+
+    def target(self):
+        panel = self.panel
+        data, sample = panel.setup.snapshot, panel.sample
+        pid = sample.get('pid')
+        instance = sample.get('instance')
+        if (self.native is not None and panel.panel() and data.get('installed') == TARGET
+                and data['state'] in ('active', 'ready', 'waiting')
+                and panel.manager_phase() == 'active' and panel.session_matches()
+                and pid in g7_client.PIDS and sample.get('connected') and not sample.get('error')
+                and type(instance) is str and g7_client.TOKEN.fullmatch(instance)
+                and not data.get('unknown_usb') and not panel.live.blocked):
+            return dict(pid=pid, instance=instance, kind='native')
+        return {}
+
+    def observe(self):
+        """One automatic attempt per verified live connection. No polling of profiles."""
+        if self.visible and self.info.get('kind') != 'native':
+            return
+        target = self.target()
+        if self.info != target:
+            self.epoch += 1
+            self.snapshot, self.settings = {}, {}
+            self.info = {} if self.visible else target
+            self.note = ('uncertain' if self.note == 'saving' else 'replaced') if self.visible else ''
+            self.changed.emit()
+            if self.visible:
+                return  # Never follow a replacement inside the open editor.
+        if (target and not self.work and not self.note and not self.panel.setup.job
+                and not self.panel.task and self.panel.dialog in ('', 'settings')):
+            self.start(0, None, automatic=True)
 
     def begin(self):
         main = self.panel.view
+        self.observe()
         self.visible = True
-        self.info, self.settings, self.snapshot = {}, {}, {}
+        if self.info.get('kind') == 'native':
+            self.changed.emit()
+            return
         self.settle = 0.
-        pid = main['pid']
+        pid = main['pid'] or (self.panel.setup.snapshot.get('manager') or {}).get('pid', '')
         self.info = dict(pid=pid, kind='receiver' if pid else '')
-        if pid in device.CABLE_ONLY:
-            self.note = 'cable'
-        elif pid and pid not in device.RECEIVER:
-            self.note = 'unsupported'
-        elif self.panel.manager_phase() == 'active':
-            self.note = 'pause' if main['canPause'] and pid in device.RECEIVER else 'owner'
-        else:
-            self.note = ''
+        if main['wiredConfig'] or (main['paused'] and not pid):
             try:
                 info = device.candidate()
-                device.require(device.matches_status(info, self.panel.setup.snapshot.get('manager') or {}))
+                device.require(info['kind'] == 'wired' and
+                               device.matches_status(info, self.panel.setup.snapshot.get('manager') or {}))
                 self.info = info
+                self.note = ''
                 self.timer.start()
             except ProfileError as exc:
                 self.note = str(exc)
             except (OSError, ValueError):
                 self.note = 'changed'
+        elif main['paused']:
+            self.note = 'paused'
+        elif main.get('error') == 'multiple' or main['unknownUSB']:
+            self.note = 'multiple'
+        elif pid and pid not in g7_client.PIDS:
+            self.note = 'unsupported'
+        elif not main['connected']:
+            self.note = 'offline'
+        else:
+            self.note = 'service'
         self.changed.emit()
 
     def close(self):
         self.timer.stop()
         self.visible = False
-        self.info, self.settings, self.snapshot = {}, {}, {}
+        if self.info.get('kind') != 'native':
+            self.info, self.settings, self.snapshot = {}, {}, {}
+            self.note = ''
         self.changed.emit()
 
     def poll(self):
@@ -107,17 +166,10 @@ class Profiles(QObject):
                     self.note = 'changed'
                 self.changed.emit()
 
-    @Slot()
-    def pause(self):
-        if self.view['canPause']:
-            # Reuse the regular authenticated pause. It has no read or
-            # configuration side effects, even if a different device appears.
-            self.panel.dismiss()
-            self.panel.setup.auxiliary('pause')
-
     @Slot(int)
     def load(self, bank):
-        if self.view['canRead'] and 1 <= bank <= 4:
+        native = self.info.get('kind') == 'native'
+        if self.view['canRead'] and (1 <= bank <= 4 or (native and bank == 0)):
             self.start(bank, None)
 
     @Slot('QVariantMap')
@@ -125,40 +177,52 @@ class Profiles(QObject):
         if self.view['canSave'] and changes:
             self.start(self.snapshot['bank'], dict(changes))
 
-    def start(self, bank, changes):
+    def start(self, bank, changes, automatic=False):
         from compact import Task
         info, previous = self.info.copy(), self.snapshot.copy()
+        operation = self.native if info.get('kind') == 'native' else g7_access.execute
+        epoch = self.epoch
 
         def run():
             try:
-                result, settings = g7_access.execute(info, bank, previous, changes)
-                return result, settings, 'saved' if changes else 'loaded'
+                result, settings = operation(info, bank, previous, changes)
+                return epoch, result, settings, 'saved' if changes else 'loaded'
             except ProfileError as exc:
-                return {}, {}, str(exc)
+                return epoch, {}, {}, str(exc)
             except Exception:
-                return {}, {}, 'uncertain' if changes else 'changed'
+                return epoch, {}, {}, 'uncertain' if changes else 'changed'
 
         self.busy = True
         self.note = 'saving' if changes else 'reading'
-        self.panel.task = Task(run, self.done)
-        self.panel.changed.emit()
+        self.work = Task(run, self.done)
+        if not automatic:
+            self.panel.task = self.work
+            self.panel.changed.emit()
         self.changed.emit()
-        self.panel.jobs.start(self.panel.task)
+        self.pool.start(self.work)
 
     @Slot(object)
     def done(self, value):
-        if not self.panel.task or self.sender() is not self.panel.task.signals:
+        if not self.work or self.sender() is not self.work.signals:
             return
-        self.panel.task = None
+        if self.panel.task is self.work:
+            self.panel.task = None
+        self.work = None
         self.busy = False
-        if not self.visible or self.panel.setup.closed:
+        if self.panel.setup.closed:
             return
-        self.snapshot, self.settings, self.note = value or ({}, {}, 'uncertain')
-        # After reattachment the manager needs a stable xpad observation.
-        # All new operations re-attest the owner independently of this timer.
-        self.settle = time.monotonic() + 2.5
-        if self.note in ('changed', 'handoff', 'owner'):
-            self.timer.stop()
+        epoch, snapshot, settings, note = value or (self.epoch, {}, {}, 'uncertain')
+        if self.epoch == epoch:
+            if note == 'busy' and self.info.get('kind') == 'native':
+                snapshot, settings = self.snapshot, self.settings
+            self.snapshot, self.settings, self.note = snapshot, settings, note
+            if self.info.get('kind') == 'native':
+                if self.note == 'permission':
+                    self.note = 'access'
+            else:
+                self.settle = time.monotonic() + 2.5
+                if self.note in ('changed', 'handoff', 'owner'):
+                    self.timer.stop()
         self.panel.changed.emit()
         self.changed.emit()
 
@@ -167,21 +231,27 @@ class Profiles(QObject):
         de = self.panel.setup.code == 'de'
         def tr(ger, eng):
             return ger if de else eng
+        native = self.info.get('kind') == 'native'
         available = (self.visible and self.panel.dialog == 'settings' and not self.panel.task
-                     and not self.panel.setup.job and not self.panel.setup.closed and not self.panel.live.blocked)
-        can = available and self.timer.isActive()
+                     and not self.busy and not self.panel.setup.job and not self.panel.setup.closed
+                     and not self.panel.live.blocked)
+        can = available and (self.target() == self.info if native else self.timer.isActive())
         status = {
             'reading': tr('Profil wird gelesen …', 'Reading profile …'),
             'saving': tr('Änderungen werden geprüft …', 'Verifying changes …'),
             'saved': tr('Gespeichert und geprüft', 'Saved and verified'),
             'loaded': tr('Profil gelesen', 'Profile loaded'),
-            'pause': tr('Treiber aktiv', 'Driver active'),
             '': tr('Bereit zum Lesen', 'Ready to read'),
         }.get(self.note, tr('Hinweis', 'Notice'))
-        hint = (tr(*TEXT[self.note]) if self.note in TEXT else
-                tr('Testphase · Spiele und andere Controller-Apps schließen. Nach dem Bearbeiten ggf. Fortsetzen wählen.',
-                   'Experimental · Close games and other controller apps. Select Resume after editing if paused.'))
-        return dict(de=de, visible=self.visible, busy=self.busy, canPause=available and self.note == 'pause',
-                    canRead=can, canSave=can and bool(self.snapshot), status=status, hint=hint,
-                    pid=self.info.get('pid', ''), kind=self.info.get('kind', ''), instance=self.info.get('instance', ''),
-                    bank=self.snapshot.get('bank', 0), current=self.snapshot.get('current', 0), settings=self.settings)
+        if self.note in TEXT:
+            hint = tr(*TEXT[self.note])
+        elif native:
+            hint = tr('Die Eingaben bleiben live. Bestätige Änderungen vor dem Speichern.',
+                      'Input stays live. Confirm changes before saving.')
+        else:
+            hint = tr('Kabelbetrieb · Spiele und andere Controller-Apps schließen.',
+                      'Wired access · Close games and other controller apps.')
+        return dict(de=de, visible=self.visible, busy=self.busy, canRead=can, canSave=can and bool(self.snapshot),
+                    status=status, hint=hint, pid=self.info.get('pid', ''), kind=self.info.get('kind', ''),
+                    instance=self.info.get('instance', ''), bank=self.snapshot.get('bank', 0),
+                    current=self.snapshot.get('current', 0), settings=self.settings)

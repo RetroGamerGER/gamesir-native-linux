@@ -49,7 +49,7 @@ class CompactModel(QObject):
     showDialog = Signal(str)
     languageChanged = Signal()
 
-    def __init__(self, setup, reader, calibration, *, update=None, vibrate=None):
+    def __init__(self, setup, reader, calibration, *, update=None, vibrate=None, profile_client=None):
         super().__init__(setup)
         self.setup, self.reader = setup, reader
         self.update, self.vibrate = update, vibrate
@@ -74,7 +74,7 @@ class CompactModel(QObject):
         self.checks.setMaxThreadCount(1)
         setup.changed.connect(self.sync)
         setup.changed.connect(self.languageChanged)
-        self._profiles = Profiles(self)
+        self._profiles = Profiles(self, profile_client)
         self.sync()
 
     @Property(QObject, constant=True)
@@ -133,6 +133,7 @@ class CompactModel(QObject):
                 self.sample_once()
         elif self.timer.isActive():
             self.stop_reader()
+        self._profiles.observe()
         self.changed.emit()
         if not self.reserved() and not self.setup.timer.isActive():
             self.setup.schedule()
@@ -164,6 +165,7 @@ class CompactModel(QObject):
         if value != self.sample:
             self.sample = value
             self.changed.emit()
+        self._profiles.observe()
 
     @Property('QVariantList', notify=gyroChanged)
     def gyroAxes(self):
@@ -192,7 +194,7 @@ class CompactModel(QObject):
     def shutdown(self):
         self.cancelled.set()
         self.stop_reader()
-        self._profiles.timer.stop()
+        self._profiles.shutdown()
         self.live.shutdown()
         self.jobs.waitForDone()
         self.checks.waitForDone()
@@ -430,7 +432,7 @@ class CompactModel(QObject):
                     checkOnly=check_only, canTest=phase in ('', 'active') and not paused and not unknown_only,
                     canSettings=bool(data.get('installed') == TARGET and state in ('active', 'ready', 'waiting', 'paused', 'missing')
                                      and phase in ('active', 'paused', 'idle', '') and not self.live.blocked
-                                     and not unknown_only and (pid or cable or connected or paused)),
+                                     and not unknown_only and (pid or cable or connected or paused or sample.get('error') == 'multiple')),
                     canCalibrate=self.allow_calibration(),
                     canVibrate=bool(connected and sample.get('pid') in NATIVE_PIDS
                                     and self.vibrate and state not in ('repair', 'newer', 'paused')),

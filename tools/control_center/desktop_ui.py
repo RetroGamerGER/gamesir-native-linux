@@ -108,8 +108,8 @@ ERRORS = {
                                'Select Refresh to check the status.'),
     'activation_failed': ('Der Treiber konnte nicht gestartet werden. Aktualisiere den Status und prüfe die Reparatur.',
                           'The driver could not start. Refresh the status and check the repair options.'),
-    'haptics_setup_failed': ('Die Vibration konnte nicht freigeschaltet werden. Wähle „Aktualisieren“ und dann „Reparieren“.',
-                             'Could not enable vibration. Select Refresh, then Repair.'),
+    'haptics_setup_failed': ('Zugriff auf Vibration oder Profile fehlt. Wähle „Aktualisieren“ und dann „Reparieren“.',
+                             'Vibration or profile access is missing. Select Refresh, then Repair.'),
     'removal_failed': ('Die Entfernung ist unvollständig. Schließe Spiele und Controller-Programme. Aktualisiere dann den Status.',
                        'Removal is incomplete. Close games and controller apps, then refresh.'),
     'authorization_failed': ('Die Systemfreigabe fehlt. Prüfe die Berechtigungen deines Benutzerkontos.',
@@ -596,8 +596,8 @@ class DesktopModel(QObject):
             note = (note + ' ' + tr('Die App aktualisiert auch die vorhandene Steam-Integration.',
                                     'The app also updates your existing Steam integration.')).strip()
         if action in ('install', 'repair') or 'install' in allowed:
-            motors = tr('Mit deiner Bestätigung dürfen Apps deines Kontos dauerhaft die Vibrationsmotoren steuern.',
-                        'This approval lets apps on your account control the vibration motors from now on.')
+            motors = tr('Apps deines Kontos dürfen künftig Vibrationsmotoren steuern und Controller-Profile lesen und ändern.',
+                        'Apps on your account will be able to control vibration motors and read and change controller profiles.')
             note = (note + ' ' + motors).strip()
 
         unknown = RECEIVER['unknown'][language]

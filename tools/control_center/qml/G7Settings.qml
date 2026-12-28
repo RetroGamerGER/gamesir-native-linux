@@ -4,7 +4,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
-// The regular G7 Pro uses a separate USB transaction for each read or write.
+// Receiver profiles travel through the active GameSir driver. Only cable access takes USB ownership.
 // Choosing a bank never changes the profile active on the controller.
 Popup {
     id: screen
@@ -13,6 +13,10 @@ Popup {
     readonly property var info: api.view
     readonly property var config: info.settings || ({})
     readonly property bool de: info.de
+    readonly property bool nativeMode: info.kind === "native"
+    readonly property bool sideBySide: nativeMode && Overlay.overlay.width >= 820 && Overlay.overlay.height >= 485
+    readonly property real sideWidth: sideBySide ? Math.min(282, Math.round(width * 0.32)) : 0
+    readonly property real formWidth: availableWidth - (sideBySide ? sideWidth + 18 : 0)
     readonly property bool narrow: width < 500
     readonly property bool light: Qt.styleHints.colorScheme === Qt.ColorScheme.Light
     readonly property color ink: light ? "#19232b" : "#f0f3f5"
@@ -37,9 +41,10 @@ Popup {
     modal: true
     focus: true
     anchors.centerIn: Overlay.overlay
-    width: Math.min(646, Overlay.overlay.width - 22)
+    width: Math.min(sideBySide ? 978 : 646, Overlay.overlay.width - 22)
     padding: narrow ? 14 : 20
-    height: Math.min(Overlay.overlay.height - 22, body.implicitHeight + 2 * padding + buttons.height + 16)
+    height: Math.min(Overlay.overlay.height - 22, 2 * padding +
+                     Math.max(body.implicitHeight + buttons.height + 16, sideBySide ? livePanel.implicitHeight : 0))
     closePolicy: info.busy ? Popup.NoAutoClose : Popup.CloseOnEscape
     background: Rectangle { radius: 16; color: screen.flat; border.color: screen.edge }
 
@@ -118,6 +123,8 @@ Popup {
             return scope + " " + (group === "rate"
                 ? t("Die USB-Verbindung kann kurz aussetzen. Lass den Controller angeschlossen und lies das Profil danach erneut.",
                     "USB may disconnect briefly. Keep the controller connected and read the profile again afterwards.")
+                : nativeMode ? t("Die Änderungen werden im Controller gespeichert und anschließend geprüft.",
+                             "Settings will be saved on your controller and verified.")
                 : t("Die App übernimmt die USB-Verbindung kurz, um die Änderungen im Controller zu speichern.",
                     "The app takes temporary control of the USB connection to save these changes on your controller."))
         }
@@ -158,7 +165,7 @@ Popup {
     function submit() {
         if (!available) return
         if (overview) {
-            if (info.canPause) api.pause()
+            if (nativeMode && info.canRead) api.load(0)
             else begin("read", initialBank)
             return
         }
@@ -221,10 +228,50 @@ Popup {
         }
     }
 
+    component Monitor: Column {
+        id: meter
+        spacing: 10
+        readonly property var info: compact.view
+        readonly property bool light: screen.light
+        readonly property color ink: screen.ink
+        readonly property color muted: screen.muted
+        readonly property color flat: screen.control
+        readonly property color control: screen.flat
+        readonly property color edge: screen.edge
+        readonly property color accent: screen.accent
+        readonly property color onAccent: screen.onAccent
+        readonly property color faint: screen.faint
+        Label7 {
+            text: screen.t("Live-Eingaben", "Live input")
+            font.pixelSize: 15
+            font.weight: Font.DemiBold
+        }
+        LiveInstruments {
+            theme: meter; width: meter.width; height: meter.width < 230 ? 158 : 184
+            de: screen.de; prefix: "g7Live"
+        }
+        LiveButtons {
+            theme: meter; width: meter.width; prefix: "g7Live"
+        }
+        Label7 {
+            width: parent.width
+            text: screen.t("Das aktive Profil wechselst du mit der Profiltaste am Controller.",
+                           "Use the controller’s profile button to change the active profile.")
+            color: screen.muted
+        }
+    }
+
     contentItem: Item {
+        Loader {
+            id: livePanel
+            active: screen.sideBySide
+            anchors.right: parent.right
+            width: screen.sideWidth
+            sourceComponent: Monitor {}
+        }
         ScrollView {
             id: scroll
-            width: parent.width
+            width: screen.formWidth
             height: parent.height - buttons.height - 16
             clip: true
             contentWidth: availableWidth
@@ -247,7 +294,7 @@ Popup {
                              ? screen.t("Profil %1","Profile %1").arg(screen.info.bank) : screen.info.status,
                            screen.info.pid ? "3537:" + screen.info.pid : "",
                            screen.info.kind === "wired" ? screen.t("Kabel","Cable") :
-                           screen.info.kind === "receiver" ? screen.t("Funk","Wireless") : ""].filter(Boolean).join("  ·  ")
+                           screen.nativeMode || screen.info.kind === "receiver" ? screen.t("Funk","Wireless") : ""].filter(Boolean).join("  ·  ")
                     color: screen.accent; font.weight: Font.DemiBold
                 }
                 Label7 {
@@ -289,11 +336,15 @@ Popup {
                                 selected: screen.info.bank === index + 1
                                 text: String(index + 1)
                                 Accessible.name: screen.t("Profil %1 lesen", "Read profile %1").arg(index + 1)
-                                onClicked: screen.begin("read", index + 1)
+                                onClicked: {
+                                    if (screen.nativeMode) screen.api.load(index + 1)
+                                    else screen.begin("read", index + 1)
+                                }
                             }
                         }
                     }
                     Label7 {
+                        visible: !screen.nativeMode
                         text: screen.t("Aktiviere das gewünschte Profil mit der Profiltaste am Controller.",
                                        "Use the controller’s profile button to activate a profile.")
                         width: parent.width
@@ -335,6 +386,12 @@ Popup {
                         }
                     }
                 }
+                Loader {
+                    active: screen.nativeMode && !screen.sideBySide
+                    visible: active
+                    width: parent.width
+                    sourceComponent: Monitor {}
+                }
                 ProfileFields {
                     id: form
                     width: parent.width
@@ -359,7 +416,7 @@ Popup {
 
         RowLayout {
             id: buttons
-            width: parent.width
+            width: screen.formWidth
             anchors.bottom: parent.bottom
             spacing: 10
             Button7 {
@@ -373,11 +430,11 @@ Popup {
             Button7 {
                 objectName: "g7Confirm"
                 Layout.fillWidth: true; Layout.preferredWidth: 1
-                visible: !screen.overview || screen.info.canRead || screen.info.canPause
+                visible: !screen.overview || screen.info.canRead || screen.nativeMode
                 primary: true
                 enabled: screen.available && (screen.overview || screen.identity === screen.original &&
                     (screen.group === "read" ? screen.info.canRead : screen.editable && form.valid && form.dirty))
-                text: screen.overview ? (screen.info.canPause ? screen.t("Pausieren","Pause")
+                text: screen.overview ? (screen.nativeMode ? screen.t("Aktives Profil lesen","Read active profile")
                        : screen.t("Profil %1 lesen","Read profile %1").arg(screen.initialBank))
                     : screen.group === "read" ? screen.t("Lesen","Read")
                     : screen.review ? screen.t("Speichern","Save") : screen.t("Prüfen","Review")

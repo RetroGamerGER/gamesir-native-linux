@@ -28,10 +28,10 @@ class Access(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.home = Path(d.name)
         self.enterContext(patch.object(Path, 'home', return_value=self.home))
-        self.info = dict(kind='receiver', pid='109c', instance='7'*64, daemon=123, node='/test/usb')
+        self.info = dict(kind='wired', pid='109b', instance='7'*64, daemon=123, node='/test/usb')
         self.candidate = self.enterContext(patch.object(a.device, 'candidate', return_value=self.info.copy()))
         self.status = self.enterContext(patch.object(a, 'read_manager_status', return_value=dict(
-            phase='paused', paused=True, remaining=0, pid='109c', driver='xpad', return_state='xpad')))
+            phase='paused', paused=True, remaining=0, pid='', driver='', return_state='absent')))
         self.run = self.enterContext(patch.object(a.device, 'run', return_value=snap()))
         self.access = self.enterContext(patch.object(os, 'access', return_value=True))
         self.pins = {name: hashlib.sha256(Path(a.__file__).with_name(name+'.py').read_bytes()).hexdigest()
@@ -118,7 +118,7 @@ class Access(unittest.TestCase):
         self.run.assert_not_called()
 
     def test_private_bounded_backup_before_save_verify_returned_values(self):
-        dst = self.home/'.local/state/gamesir-native/g7-pro/last-109c-p2.json'
+        dst = self.home/'.local/state/gamesir-native/g7-pro/last-109b-p2.json'
         def write(request):
             self.assertEqual(request['original'],snap()['original'])
             self.assertEqual(json.loads(dst.read_bytes())['original'], snap()['original'])

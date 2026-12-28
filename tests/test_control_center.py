@@ -250,6 +250,8 @@ class PreviewFlow(unittest.TestCase):
                         # A single reviewed profile transaction on a pinned
                         # xpad instance. No persistent permission or networking.
                         'g7_access.py': {'subprocess'},
+                        # Local permissions and a verified root-owned profile service.
+                        'g7_client.py': {'socket'},
                         # Verified AppImage launch is unprivileged and separate
                         # from the pinned package transaction.
                         'compact_updater.py': {'subprocess'},
