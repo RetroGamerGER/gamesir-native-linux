@@ -33,6 +33,15 @@ payload, another signature or a key change requires fresh explicit approval.
 Keep existing tags, assets and signed revisions immutable. Live installation
 and hardware actions still need their own approval.
 
+## ALPHA.2 · Control Center alpha37 and driver -38
+
+Keep tested app snapshot `bd4ce40`, driver sources `6d3ea3b`, technical tag
+`v0.1.0-pre-alpha.17`, both identical AppImage filenames and compact
+revision 16 together. Preserve previous receipts. The regular G7 Pro and
+G7 Pro 8K share a dashboard but use different protocols. ALPHA.2 has no
+physical 8K test coverage. Preserve that warning in release documentation.
+See [ALPHA.2](docs/RELEASE_ALPHA_2.md) and [8K limits](docs/G7_PRO_8K.md).
+
 ## ALPHA.1 · Control Center alpha33 and driver -37
 
 Keep app snapshot `42e25b8`, driver inputs `1c5b2d9` and compact revision 15

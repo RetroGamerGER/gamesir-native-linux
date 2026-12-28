@@ -1,3 +1,14 @@
+# ALPHA.2 · 28 December 2026
+
+1. Test the G7 Pro 8K with real hardware for the first time. Identify
+   the cable and 2.4 GHz receiver separately. Check reconnection and
+   live input before attempting profile or motor changes. Track the
+   [USB report](https://github.com/RetroGamerGER/gamesir-native-linux/issues/3).
+2. Compare standard G7 Pro profiles on the remaining eligible receiver
+   IDs. Verify readback after reconnection and a power cycle.
+3. Repeat setup, update and recovery on Garuda with a physical receiver.
+   Keep the earlier suspend and compatibility checks in scope.
+
 # ALPHA.1 · 25 December 2026
 
 1. Collect physical [receiver reports](G7_PRO_VARIANTS.md) for the 16

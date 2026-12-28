@@ -1,9 +1,17 @@
-# GameSir G7 Pro 8K PC · lokale AppImage alpha34
+# GameSir G7 Pro 8K PC · ALPHA.2
 
-**Experimentell, bisher nur simuliert.** Der 8K-Zugriff läuft in der App über
-die HID-Schnittstelle des Controllers. Der normale Spieletreiber bleibt
-gebunden. Der bisherige G7 Pro verwendet weiterhin den mitgelieferten
-Treiber `-37`. Seine [20 Funkprofile](G7_PRO_VARIANTS.md) bleiben unverändert.
+> [!WARNING]
+> **Noch an keinem echten G7 Pro 8K getestet.** Alle 8K-Tests dieser App
+> liefen ausschließlich in der Simulation. Das gilt für alle Editionen,
+> sowohl per Kabel als auch per Funk. Der rote G7 Pro aus dem Praxistest
+> ist ein anderes Modell.
+
+[AppImage alpha37 herunterladen und prüfen](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_2.md#deutsch)
+· [Funktionen beider Modelle](COMPACT_ALPHA37.md)
+
+Die App nutzt für den 8K einen eigenen HID-Zugang. Sie lässt den normalen
+Spieletreiber gebunden. Der mitgelieferte Treiber `-38` ist für die
+[20 Funkkennungen des bisherigen G7 Pro](G7_PRO_VARIANTS.md) vorgesehen.
 
 ## Erster Start auf CachyOS oder Garuda
 
@@ -19,8 +27,9 @@ Treiber `-37`. Seine [20 Funkprofile](G7_PRO_VARIANTS.md) bleiben unverändert.
    Programmen Zugriff auf HID-Schnittstelle 1 der zwölf Profilkennungen
    und des Kandidaten `0928`. **Zugriff entfernen** entfernt die eigene
    unveränderte Regel. Stecke das USB-Gerät nach beiden Vorgängen neu ein.
-4. Prüfe Sticks, Trigger, Tasten, Akku und Ladeanzeige. Ein Klick auf
-   einen Griff löst einen kurzen Vibrationsimpuls aus. **Diagnose kopieren**
+4. Prüfe Sticks, Trigger, Tasten, Akku und Ladeanzeige. Bei freigegebenen
+   Modellen löst **Vibration** → **Links testen** oder **Rechts testen**
+   einen kurzen Impuls im jeweiligen Griff aus. **Diagnose kopieren**
    kopiert die App-Version und verfügbare USB-Daten ohne Seriennummer
    in die Zwischenablage. Bei einem Wechsel enthält die Kopie auch die
    letzten acht beobachteten Zustandswechsel in der 8K-Ansicht. Kurze
@@ -73,7 +82,8 @@ und Profil bleibt ein Stand. Die App liest Änderungen zur Kontrolle zurück.
 Bei Fehlern versucht sie, die alten Werte auf derselben Instanz wiederherzustellen.
 Bleibt der Zustand unklar, lies die Einstellungen erneut.
 
-Die **Abfragerate** wird einzeln geändert. Der Empfänger kann sich dabei
+Die App bietet für die **Abfragerate** 250, 500, 1000, 2000, 4000 und
+8000 Hz an. Bestätige eine Änderung separat. Der Empfänger kann sich dabei
 neu anmelden. Lass ihn eingesteckt, verbinde den 8K erneut und prüfe die
 zurückgelesene Rate. Sie beschreibt die Einstellung. Die tatsächlich
 erreichte Übertragungsrate erfordert eine getrennte Messung.

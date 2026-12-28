@@ -2,7 +2,15 @@
 
 # Ein gemeinsamer Treiber: Varianten und experimenteller ZZZ-Start
 
-## ALPHA.1 mit Treiber -37 und Control Center alpha33
+## ALPHA.2 mit Treiber -38 und Control Center alpha37
+
+> [!WARNING]
+> Die folgende Tabelle gilt für den normalen G7 Pro. Die separate
+> [8K-Vorschau](G7_PRO_8K.md) wurde ausschließlich simuliert und noch
+> mit keinem echten G7 Pro 8K getestet.
+
+Für sechs dieser Kennungen ist der direkte [Profilzugriff](G7_PRO_SETTINGS.md)
+vorgesehen. Die übrigen behalten die verfügbaren Live-Funktionen.
 
 Die gemeinsame Erkennung gilt für 20 genaue Kennungen der 2,4-GHz-Empfänger
 mit Herstellerkennung `3537`. Sie belegt keine identischen Platinen oder

@@ -1,3 +1,45 @@
+# ALPHA.2 · Compact Control Center and G7 Pro profiles · 28 December 2026
+
+> [!WARNING]
+> **G7 Pro 8K has only been simulated.** No physical 8K controller or
+> receiver was tested with this version, including cable connections.
+> **G7 Pro 8K bisher ausschließlich simuliert.** Es gab keinen Test mit
+> echter 8K-Hardware, weder mit Kabel noch per Funk.
+
+[Alpha37](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_2.md)
+pairs the compact interface with driver `0.1.0.alpha3-38`. Standard G7 Pro
+receivers and 8K devices use separate access paths. Six standard receiver IDs
+allow native profile editing. The other standard variants retain the
+available input tools without gaining a write path.
+
+## Hardware evidence for the standard G7 Pro
+
+- CachyOS 7.4.0-6, red G7 Pro, receiver `3537:109c`, device revision 1.55.
+  The earlier alpha36 build used the same driver package to update from
+  `-37` with the receiver attached. Its profile client changed the left
+  grip intensity from 100 to 99 percent, verified it, restored 100 and
+  checked again. This did not test motor output.
+- Switching to alpha37 kept the existing service and driver active. The
+  packaged interface read 42 settings from profile 1 at 500 Hz. Both sticks,
+  full trigger travel, A/B/X/Y, LB/RB, Start, Select, all four D-pad
+  directions, L3/R3, L4/R4/L5/R5 and three motion axes responded.
+  The gyro cube moved. We read the rate from the profile. We did not
+  measure report frequency, write profiles or run calibration in this
+  alpha37 check.
+- No new physical results for other controllers, a fresh Garuda install,
+  suspend or reboot are claimed here. The earlier tests below retain
+  their original hardware and version scope.
+
+## Offline evidence
+
+The tested app snapshot passed 2,967 automated tests and 527 SDL cases.
+Two independent builds reproduced the AppImage, package and source archive.
+64 simulated standard cases and 50 simulated 8K cases covered the packaged
+interface. The latter include detection and refusal paths. A simulated
+USB device exercised the profile client and service on all six eligible
+identities. Module builds passed against three sets of kernel headers.
+The Arch kernel reported a compiler build-date difference.
+
 # ALPHA.1 · G7 Pro receiver profiles · 25 December 2026
 
 [Control Center alpha33](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_1.md) bundles driver

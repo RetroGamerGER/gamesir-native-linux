@@ -2,79 +2,80 @@
 
 [Deutsch](README.de.md) | [Downloads](#downloads) | [Setup](#setup) | [Compatibility](#compatibility) | [Report an issue](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new/choose)
 
-An independent Linux kernel driver and graphical Control Center for the GameSir G7 Pro over its 2.4 GHz USB receiver.
+**ALPHA.2** · Control Center alpha37 · driver `0.1.0.alpha3-38` · CachyOS and Garuda Linux (x86-64)
 
-**ALPHA.1** · Control Center alpha33 · driver `0.1.0.alpha3-37`  
-The app installs the driver on CachyOS and Garuda Linux (x86-64).
+> [!WARNING]
+> **G7 Pro 8K features in this app have never been tested on physical 8K hardware.**
+> We have only run simulations for the 8K. This applies to every edition, both wired over USB and wireless over 2.4 GHz. The red G7 Pro used for hardware testing was the standard model.
 
-![GameSir Control Center showing a connected G7 Pro, battery and driver status on CachyOS](docs/images/gamesir-alpha1-dashboard.png)
+This independent Linux driver connects the GameSir G7 Pro through its 2.4 GHz receiver. The Control Center shows live inputs and lets you edit controller profiles.
 
-*Captured on CachyOS with a standard G7 Pro connected and driver `-37` running.*
+![GameSir Control Center with a connected G7 Pro, profile 1, polling rate and battery level](docs/images/gamesir-alpha2-dashboard.png)
 
-[More screenshots](docs/SHOWCASE.md)
+*Captured on CachyOS with a red G7 Pro. The app is set to German.* [More screenshots](docs/SHOWCASE.md)
 
 > **Experimental kernel software.** Use a recoverable test system and keep a keyboard available. Crashes, boot failures and data loss are possible. Not for production-critical systems.
 
 ## What you can test
 
-- Four individually accessible extra buttons (L4, R4, L5, R5), assignable in Steam Input
-- Gyroscope data in supported applications, including Steam Input and Eden
-- Battery level and charging status through UPower/KDE
-- Live stick, trigger and button tests with guided stick calibration
-- Independent testing of both grip motors and both trigger motors
-- Graphical installation, signed updates, repair, Pause/Resume and removal
-
-In **Test gyro**, a cube turns as you rotate the controller. **Recenter** resets the view only. The visualization is experimental and may drift. Trigger effects depend on the game. See [controller tests and limitations](docs/DESKTOP_SETUP.md) and [Steam Input and Eden](docs/SDL_EDEN_GYRO.md).
+- **G7 Pro** · Click the button strip to test inputs. Open **Sticks** to calibrate or **Vibration** to test each of the four motors. Use **Extra buttons** to map L4, R4, L5 and R5 through Steam Input. UPower/KDE reports battery and charging status.
+- **Profiles** · With [six receiver IDs](docs/G7_PRO_SETTINGS.md), the app reads the active profile without pausing. Select a profile (1–4) to edit it. Use the controller’s profile button to change the active profile.
+- **Gyro** · A cube turns as you rotate the G7 Pro. **Recenter** resets the view only. The visualization may drift. [Steam Input and Eden](docs/SDL_EDEN_GYRO.md)
+- **G7 Pro 8K** · The experimental [8K view](docs/G7_PRO_8K.md) uses a separate HID connection. Depending on the detected model, you can select profiles and polling rates up to 8,000 Hz. Actual rates are unverified. Live gyro and stick calibration remain unavailable on the 8K.
 
 ## Downloads
 
 | Release | Control Center | Driver |
 | --- | --- | --- |
-| [ALPHA.1](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.16) | alpha33 | `0.1.0.alpha3-37` |
+| [ALPHA.2](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.17) | alpha37 | `0.1.0.alpha3-38` |
 
-**[Download the ALPHA AppImage](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.16/GameSir-Control-Center-ALPHA-0.1.0.alpha33-x86_64.AppImage)** · [SHA256SUMS](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.16/SHA256SUMS) · [Release history](https://github.com/RetroGamerGER/gamesir-native-linux/releases)
+**[Download the ALPHA AppImage](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.17/GameSir-Control-Center-ALPHA-0.1.0.alpha37-x86_64.AppImage)** · [SHA256SUMS](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.17/SHA256SUMS) · [Release history](https://github.com/RetroGamerGER/gamesir-native-linux/releases)
+
+AppImage SHA-256 · `088ebd562db17ce431d533901ef37281c422ac450c4daebc7a563cb89dd535f0`
 
 One AppImage includes the driver and calibration helper. The identical PRE-ALPHA asset and technical release tag exist for compatibility with earlier updaters. Download just one file.
 
-[Verify the download and read the release notes](docs/RELEASE_ALPHA_1.md#english) before installation.
+[Verify the download and read the release notes](docs/RELEASE_ALPHA_2.md#english) before installation.
 
 <a id="installation-verification-and-complete-removal"></a>
 <a id="optional-control-center--pre-alpha"></a>
 
 ## Setup
 
+**G7 Pro 8K** · Connect only the 8K, take it off the charging dock, then launch the app. Follow the [8K setup instructions](docs/DESKTOP_SETUP.md). The driver installation steps below apply to the standard G7 Pro.
+
 1. Close games and other controller tools. Exit Gaming Mode and use your local Wayland or X11 desktop.
 2. Verify the AppImage checksum, enable execution in its file properties and launch it as a normal user.
-3. Review the system authorization prompt. It installs the driver and calibration helper and enables programs on your account to control the four motors. Restart if prompted.
+3. Approve the driver and calibration helper installation in the system dialog. Programs running under your account can then control all four motors and read and change supported controller profiles. Restart if prompted.
 4. Connect one 2.4 GHz receiver, turn on the controller and check both sticks and the battery display.
 
 The driver continues running after the Control Center closes. See [installation and recovery](docs/DESKTOP_SETUP.md), including [system requirements](docs/DESKTOP_SETUP.md#build-and-policy).
 
-Starting with alpha25, the app checks the signed update catalog at startup by default. Under **Check for updates**, you can turn **Update automatically at startup** on or off. For older versions, [replace the AppImage manually](docs/COMPACT_UPDATES.md#which-update-do-i-need) once. [What happens to my menu shortcut?](docs/COMPACT_UPDATES.md#what-happens-to-my-menu-shortcut)
+Starting with alpha25, the app checks the signed update catalog (ALPHA.2 · revision 16) at startup by default. Under **Check for updates**, you can turn **Update automatically at startup** on or off. For older versions, [replace the AppImage manually](docs/COMPACT_UPDATES.md#which-update-do-i-need) once. [What happens to my menu shortcut?](docs/COMPACT_UPDATES.md#what-happens-to-my-menu-shortcut)
 
 ### Receiver status
 
-If GameSir is paused on `109c/xpad` or `106b/xpad`, choose **Resume** before updating or repairing the driver.
+Open **Manage driver** for **Pause**, **Repair** and **Uninstall**. If GameSir is paused on `109c/xpad` or `106b/xpad`, choose **Resume** before updating or repairing the driver.
 
 **Pause** hands the receiver to `xpad`. The USB ID can stay the same. A pause persists across reboots. Choose **Resume** to return to GameSir. If the receiver status is unclear, choose **Check status** and leave the saved state intact. [Receiver status and recovery](docs/DESKTOP_SETUP.md#receiver-status)
 
-Use **Uninstall** in the Control Center. Deleting the AppImage does not remove the driver. On `109c` and `106b`, removal requires a confirmed return to `100a/xpad` or physical removal of the receiver. [Complete removal](docs/INSTALLATION.md#7-complete-removal).
+To remove the driver, choose **Uninstall** before deleting the AppImage. On `109c` and `106b`, removal requires a confirmed return to `100a/xpad` or physical removal of the receiver. [Complete removal](docs/INSTALLATION.md#7-complete-removal).
 
 <a id="confirmed-hardware-results"></a>
 <a id="project-status-and-supported-scope"></a>
 
 ## Compatibility
 
-The current release recognizes 20 G7 Pro wireless receiver profiles. Four were supported previously, and the 16 newly added profiles have only been tested in simulation. The app marks them as **Preview**. [Full list and USB IDs](docs/G7_PRO_VARIANTS.md).
+The driver recognizes 20 G7 Pro wireless receiver profiles. The table below lists the four editions tested on hardware. The other 16 profiles have only been tested in simulation and appear as **Preview**. [Full list and USB IDs](docs/G7_PRO_VARIANTS.md)
 
 | Edition | Receiver ID | Hardware evidence |
 | --- | --- | --- |
-| Standard | `3537:109c` | Live input, gyro, battery and Pause/Resume verified. Upgraded from `-36` to `-37` with the receiver plugged in and no reboot. |
+| Standard | `3537:109c` | Red G7 Pro on alpha37 and `-38`. Read 42 settings from profile 1 and verified sticks, triggers, extra buttons, gyro and battery. |
 | Dragon’s Dogma 2 | `3537:106b` | [Independent user tests](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8064232639) on `-36` confirmed handoff to `106b/xpad` and resume without unplugging. Earlier tests covered all four motors. |
 | Sunset BLVD | `3537:0924` | Verified upgrade, stick, trigger, gyro and battery readings. Full travel, motor and calibration tests are still pending. |
 | Zenless Zone Zero | `3537:105e` | Limited hardware testing so far. |
 
-White and T4 Kaleid share USB ID `3537:1004`. The driver also checks the product name and interfaces. If inputs disappear after pausing White, choose Resume. No claims are made for wired, Bluetooth, 8K or Championship variants.
+White and T4 Kaleid share USB ID `3537:1004`. The driver also checks the product name and interfaces. If inputs disappear after pausing White, choose Resume. The separate wired USB profile connection has only been simulated. Bluetooth is unsupported.
 
 CachyOS is the primary hardware test platform. Garuda has isolated installation checks. A clean physical installation remains to be verified. Other distributions, including Bazzite and SteamOS, are not currently supported by the installer. Long idle/reconnect and full suspend/wake remain open test cases. Firmware updates are not supported.
 
@@ -82,7 +83,7 @@ CachyOS is the primary hardware test platform. Garuda has isolated installation 
 
 ## Help and development
 
-**Does your edition work?** [Report your test](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new?template=controller.yml) with the edition, receiver USB ID and features you tried. For preview profiles, **Open GitHub** leads to the same form. For unknown devices, **Copy USB diagnostics** puts the details on your clipboard for review.
+**Does your edition work?** [Report your test](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new?template=controller.yml) with the edition, receiver USB ID and features you tried. For preview profiles, **Open GitHub** leads to the same form. For unknown devices, **Copy diagnostics** puts the details on your clipboard for review.
 
 [Report a problem](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new/choose) in English or German. Include the distribution, kernel, app and driver versions, and what happened. Remove private details and serial numbers.
 

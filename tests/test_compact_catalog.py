@@ -50,7 +50,7 @@ class CompactMetadata(unittest.TestCase):
         return feed.check(ASSETS, lambda: False, downloader=ReleaseDownloader(self.client), now=NOW, **kwargs)
 
     def test_published_compact_catalog_matches_download_guide(self):
-        self.assert_published_catalog((ROOT / 'updates/compact.json').read_bytes(), 15)
+        self.assert_published_catalog((ROOT / 'updates/compact.json').read_bytes(), 16)
 
     def test_archived_signed_catalogs_still_match_their_guides(self):
         for revision in range(8, 16):
@@ -198,7 +198,7 @@ class CompactMetadata(unittest.TestCase):
                   patch.object(feed, 'REVIEW', public36)):
                 self.assertEqual(feed.validate(payload, now=issued_at), item)
             guide = ROOT / 'docs/RELEASE_PRE_ALPHA_15.md'
-        else:
+        elif item['revision'] == 15:
             self.assertEqual((item['revision'], item['tag'], item['driver']['version'], item['app']['version']),
                              (15, 'v0.1.0-pre-alpha.16', '0.1.0.alpha3-37', '0.1.0.alpha33'))
             self.assertEqual(item['source_commit'], '42e25b8d8d236ab2e249e522a544c816093798e1')
@@ -216,11 +216,25 @@ class CompactMetadata(unittest.TestCase):
                   patch.object(feed, 'REVIEW', public37)):
                 self.assertEqual(feed.validate(payload, now=issued_at), item)
             guide = ROOT / 'docs/RELEASE_ALPHA_1.md'
-        if item['revision'] in (12, 13, 14, 15):
+        else:
+            self.assertEqual((item['revision'], item['tag'], item['driver']['version'], item['app']['version']),
+                             (16, 'v0.1.0-pre-alpha.17', '0.1.0.alpha3-38', '0.1.0.alpha37'))
+            self.assertEqual(item['source_commit'], 'bd4ce40cc1e08b8f8ed93bab28bc591cabdf7285')
+            self.assertEqual((issued_at, item['expires_at']), (1798492156, 1801084156))
+            self.assertEqual(item['app']['filename'], 'GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha37-x86_64.AppImage')
+            self.assertEqual((item['app']['size'], item['app']['sha256']),
+                             (73177592, '088ebd562db17ce431d533901ef37281c422ac450c4daebc7a563cb89dd535f0'))
+            self.assertEqual((item['sources']['size'], item['sources']['sha256']),
+                             (1151488340, 'f1f5e0f2db9de7e4f1b46925821864f2cc3cb06ef0a3f177399c44354615842e'))
+            self.assertEqual((item['driver']['size'], item['driver']['sha256']), (REVIEW.size, REVIEW.digest))
+            self.assertEqual(feed.validate(payload, now=issued_at), item)
+            guide = ROOT / 'docs/RELEASE_ALPHA_2.md'
+        if item['revision'] in (12, 13, 14, 15, 16):
             # Each updater can skip releases with or without its original catalog cached.
             starters = {9: ('0.1.0.alpha25', public31), 10: ('0.1.0.alpha26', public32),
                         11: ('0.1.0.alpha27', public32), 12: ('0.1.0.alpha28', public32),
-                        13: ('0.1.0.alpha31', public35), 14: ('0.1.0.alpha32', public36)}
+                        13: ('0.1.0.alpha31', public35), 14: ('0.1.0.alpha32', public36),
+                        15: ('0.1.0.alpha33', public37)}
             for revision in range(9, item['revision']):
                 version, public = starters[revision]
                 with self.subTest(starter=version):
@@ -230,7 +244,7 @@ class CompactMetadata(unittest.TestCase):
                     driver = old['driver']
                     self.assertEqual((driver['version'], driver['sha256'], driver['size']),
                                      (public.version, public.digest, public.size))
-                    if item['revision'] in (13, 14, 15):
+                    if item['revision'] in (13, 14, 15, 16):
                         self.assertNotEqual(driver['sha256'], item['driver']['sha256'])
                     with (patch.object(feed, 'APP_VERSION', version), patch.object(feed, 'TAG', old['tag']),
                           patch.object(feed, 'REVIEW', public)):

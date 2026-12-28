@@ -1,4 +1,11 @@
-# GameSir Control Center alpha37 · lokale Testversion
+# GameSir Control Center alpha37 · ALPHA.2
+
+> [!WARNING]
+> **Der G7 Pro 8K wurde nur in der Simulation getestet.** Die App
+> wurde noch an keinem echten G7 Pro 8K erprobt, weder per Kabel noch per Funk.
+
+[Download und Prüfsummen](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_2.md#deutsch)
+· [G7 Pro](G7_PRO_SETTINGS.md) · [G7 Pro 8K](G7_PRO_8K.md)
 
 G7 Pro und G7 Pro 8K nutzen dieselbe Startseite. Die Live-Anzeige zeigt
 Sticks, Trigger und Tasten. Beim G7 Pro öffnet ein Klick auf die Tastenleiste
@@ -36,5 +43,6 @@ einer fehlgeschlagenen Rückgabe richtet sich die angebotene Wiederherstellung
 nach dem bestätigten Zustand des Empfängers. Der Status allein löst keine
 Wiederverbindung aus.
 
-Diese lokale AppImage enthält dasselbe Treiberpaket wie alpha36. Der
-veröffentlichte Update-Katalog bleibt unverändert.
+ALPHA.2 enthält den Treiber `0.1.0.alpha3-38` für den G7 Pro. Der
+[Update-Katalog](COMPACT_UPDATES.md#deutsch) führt diese Version als
+Revision 16. Der technische Tag lautet `v0.1.0-pre-alpha.17`.

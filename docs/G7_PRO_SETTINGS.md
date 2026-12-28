@@ -1,9 +1,10 @@
-# G7 Pro · Controller-Einstellungen in der lokalen alpha36
+# G7 Pro · Controller-Einstellungen in ALPHA.2
 
-**Testversion mit Treiber `-38`.** Der Profileditor nutzt bei sechs
-Funkempfängern die laufende GameSir-Verbindung. Diese Kombination ist
-bisher nur mit simulierten Geräten geprüft. Die [8K-Version](G7_PRO_8K.md)
-hat einen eigenen Zugang.
+[AppImage alpha37 mit Treiber `-38`](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_2.md#deutsch)
+nutzt bei sechs Funkempfängern die laufende GameSir-Verbindung. Beim roten
+G7 Pro (`3537:109c`) las die App Profil 1 mit 42 Werten und der Einstellung
+500 Hz ohne Pause aus. Die [8K-Version](G7_PRO_8K.md) hat einen eigenen
+Zugang. Dafür gibt es bisher ausschließlich simulierte Tests.
 
 ## Funkbetrieb
 
@@ -14,13 +15,14 @@ hat einen eigenen Zugang.
    Die Gruppe gewährt weder allgemeine USB-Rechte noch Administratorrechte.
 2. Einen einzelnen eingeschalteten G7 Pro mit seinem Empfänger verwenden.
    Sobald er im nativen Betrieb Eingaben liefert, lädt die App im Hintergrund
-   das aktive Profil. Zum Bearbeiten **Controller-Einstellungen** öffnen.
-   Die App fordert dafür kein Passwort an und lässt die Verbindung aktiv.
+   das aktive Profil. Die App fordert dafür kein Passwort an und lässt
+   die Verbindung aktiv.
    Eine bewusst gesetzte Pause bleibt bestehen, bis du **Fortsetzen** wählst.
-3. Das gewünschte Profil 1 bis 4 auswählen. Die Auswahl im Editor wechselt
-   das Spielprofil am Controller nicht. Dafür die Profiltaste am Controller
-   verwenden und danach neu einlesen.
-4. Eine Gruppe bearbeiten, die Änderungen prüfen und bestätigen. Währenddessen
+3. Auf der Startseite das gewünschte Profil 1 bis 4 zum Bearbeiten
+   auswählen. Das Spielprofil wechselst du mit der Profiltaste am
+   Controller. Wähle danach **Neu lesen**.
+4. Eine [Kachel](COMPACT_ALPHA37.md) öffnen, Werte bearbeiten und
+   mit **Prüfen** und **Speichern** bestätigen. Währenddessen
    die Verbindung und das aktive Profil unverändert lassen. Die Abfragerate
    (250, 500 oder 1000 Hz) einzeln ändern. Die Ladestation und der Ruhemodus
    gelten gemeinsam für alle Profile. Eine geänderte Einstellung kann sich
@@ -28,7 +30,7 @@ hat einen eigenen Zugang.
 5. Bei einem Abbruch oder einer unbestätigten Änderung zuerst neu lesen.
    Ein Teil der Werte kann schon gespeichert sein. Es gibt keine automatische
    Wiederholung des Schreibvorgangs. Bei einem fehlenden Profilzugang nach
-   manueller Treiberinstallation die Einrichtung über **Reparieren** prüfen.
+   manueller Treiberinstallation **Treiber verwalten** → **Reparieren** wählen.
 
 Je nach gelesenen Werten sind Stick- und Triggerbereiche, Kurven,
 Achsenumkehr, Auflösung, Empfindlichkeit, Kurzhub, die vier Motorstärken,
@@ -43,7 +45,12 @@ Die Live-Anzeige bleibt für die [20 Funkkennungen](G7_PRO_VARIANTS.md)
 des normalen G7 Pro verfügbar. Für die Profilbefehle müssen USB-Kennung,
 Geräteprüfung und Profilformat passen. Alle Einträge haben die
 Herstellerkennung `3537`. Die Tabelle benennt unterstützte Zuordnungen im
-Code. Die praktische Abnahme der neuen Treiberfunktion steht noch aus.
+Code. Der Test mit alpha37 an echter Hardware deckt den Profilzugriff
+über `109c` ab. Beim vorigen Test mit alpha36 und demselben Treiber `-38`
+änderten wir die Stärke des linken Griffmotors von 100 auf 99 Prozent
+und stellten sie anschließend wieder auf 100 Prozent. Beide Werte wurden
+durch Zurücklesen bestätigt. Die übrigen Zuordnungen der Tabelle wurden
+für den Profilzugriff simuliert.
 
 | Edition | Nativer Funkbetrieb | USB-Datenkabel |
 | --- | --- | --- |
@@ -61,8 +68,9 @@ Layouts löst der Editor keinen Moduswechsel aus.
 **USB-Datenkabel** verwenden weiterhin den getrennten direkten USB-Zugang.
 Dazu Spiele, Steam und andere Controller-Programme schließen und den
 Empfänger entfernen. Der Manager muss im Leerlauf oder ohne Empfänger
-pausiert sein. Der Zugriff kann eine Systemfreigabe erfordern und die
-Eingabe kurz unterbrechen. Die App prüft die Rückgabe an xpad.
+pausiert sein. Wähle bei erkanntem Kabel **Controller-Einstellungen**.
+Der Zugriff kann eine Systemfreigabe erfordern und die Eingabe kurz
+unterbrechen. Die App prüft die Rückgabe an `xpad`.
 
 ## Schutz beim Speichern
 

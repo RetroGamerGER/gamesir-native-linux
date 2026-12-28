@@ -1,3 +1,30 @@
+# ALPHA.2 · Release checklist
+
+[Release files and checksums](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_2.md)
+· [Hardware results](RELEASE_AUDIT.md) · [Update policy](COMPACT_UPDATES.md)
+· [Download record](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/evidence/ALPHA2_PUBLICATION_20261228.json)
+
+**G7 Pro 8K has only been simulated.** No physical 8K hardware was
+used. The red G7 Pro results apply to the standard model.
+
+- Verify [tag v0.1.0-pre-alpha.17](https://github.com/RetroGamerGER/gamesir-native-linux/tree/v0.1.0-pre-alpha.17)
+  against [tested app snapshot](https://github.com/RetroGamerGER/gamesir-native-linux/actions/runs/52386164414)
+  `bd4ce40cc1e08b8f8ed93bab28bc591cabdf7285`. The 218 driver source files
+  come from `6d3ea3b757ba3d6fc77ef50c81a7b8c53e8746c7`.
+- Check all eight anonymous downloads and the six packaged self-tests.
+  Both AppImage filenames must contain the same bytes. Compare the
+  embedded driver with the standalone package and verify all 77 components
+  against the source archive. Preserve the 132 assets of the earlier
+  16 releases.
+- Verify compact revision 16 with the pinned public key, and compare the
+  signed sizes and hashes with the downloads. It expires on 27 January 2027
+  at 21:09:16 UTC. The signature covers alpha37, driver `0.1.0.alpha3-38`
+  and the source archive. Preserve the existing download paths.
+- Verify all eleven earlier catalog readers before updating the feed.
+  Alpha25, 26, 27, 28, 31, 32 and 33 must start the verified download
+  and confirm the handoff. Alpha18, 19, 21 and 23 require manual download.
+  Check menu changes, offline reopening and interrupted updates separately.
+
 # ALPHA.1 · Release checklist
 
 [Download and verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_1.md) · [Hardware results](RELEASE_AUDIT.md)

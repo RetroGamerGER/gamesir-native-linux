@@ -1,3 +1,13 @@
+# ALPHA.2 · Compact Control Center · Driver -38
+
+[Control Center alpha37](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_2.md)
+groups settings and tests on a shared dashboard. Six G7 Pro receivers can
+access [controller profiles](G7_PRO_SETTINGS.md) while the driver is active.
+The red standard G7 Pro was tested on CachyOS. **All [G7 Pro 8K](G7_PRO_8K.md)
+tests used simulation. No physical 8K hardware has been tested.**
+Compact revision 16 binds app snapshot `bd4ce40` and the package built
+from `6d3ea3b`. [Validation details](RELEASE_AUDIT.md)
+
 # ALPHA.1 · 20 G7 Pro receiver profiles · Driver -37
 
 [Control Center alpha33](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_1.md) is the first ALPHA. It includes

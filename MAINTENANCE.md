@@ -6,15 +6,16 @@ I wanted to use my G7 Pro on Linux with the controls I relied on under Windows. 
 
 ## Project health
 
-| Area | Status on 25 December 2026 |
+| Area | Status on 28 December 2026 |
 | --- | --- |
 | Maintainer | [RetroGamerGER](https://github.com/RetroGamerGER) · Active development and maintenance |
-| Release | [ALPHA.1](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.16) · Control Center alpha33 · driver `0.1.0.alpha3-37` |
-| Real hardware | [25 December 2026](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_AUDIT.md) · Red G7 Pro `3537:109c`, CachyOS 7.4.0-4. With the receiver plugged in, the upgrade from `-36` to `-37` completed without rebooting. All 100 input samples were valid. The final ALPHA build contains the identical driver package. |
+| Release | [ALPHA.2](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.17) · Control Center alpha37 · driver `0.1.0.alpha3-38` |
+| Real hardware | [28 December 2026](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_AUDIT.md) · Red G7 Pro `3537:109c`, CachyOS 7.4.0-6. Alpha37 read 42 settings from profile 1 at 500 Hz. Stick travel, triggers, D-pad, stick clicks, extra buttons and the gyro cube responded. |
+| G7 Pro 8K | **Simulation only.** No physical 8K model has been tested with these features, over USB cable or a wireless receiver. See the [8K preview](docs/G7_PRO_8K.md). |
 | Community tests | On the [Dragon’s Dogma 2 Edition](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8064232639), tit4nnub confirmed pause, input under `106b/xpad` and resume without unplugging the receiver on `-36`. Earlier tests confirmed all four motors. |
 | Still to verify | [16 new receiver profiles](docs/G7_PRO_VARIANTS.md) on hardware, especially White and T4 Kaleid on `1004`, full suspend and shutdown, full control travel on Sunset BLVD, direct xpad input on `105e` and `0924`, and fresh Garuda installation. |
-| Update channel | [Catalog revision 15](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/COMPACT_UPDATES.md) expires on 24 January 2027 at 15:12:47 UTC. New updates require a valid catalog. The last activated AppImage can still run offline after verification. |
-| Security review | The [publication checks](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/PUBLIC_RELEASE_CHECK.md) cover release integrity. No separate security review date is recorded here for ALPHA.1. |
+| Update channel | [Catalog revision 16](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/COMPACT_UPDATES.md) expires on 27 January 2027 at 21:09:16 UTC. New updates require a valid catalog. The last activated AppImage can still run offline after verification. |
+| Security review | The [publication checks](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/PUBLIC_RELEASE_CHECK.md) cover release integrity. No separate security review date is recorded here for ALPHA.2. |
 
 For each result, I record the date, receiver, kernel, app, driver, method and limits. Before moving beyond alpha, I want repeatable hardware results for installation, recovery and everyday input on the configurations I recommend.
 

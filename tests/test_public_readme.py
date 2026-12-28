@@ -12,15 +12,25 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "https://github.com/RetroGamerGER/gamesir-native-linux"
-TAG = "v0.1.0-pre-alpha.16"
-APP = "GameSir-Control-Center-ALPHA-0.1.0.alpha33"
-COMPAT_APP = "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha33"
-APP_SHA256 = "0fa6f6cf23d02415e40eec254d9ef86fd8af155c745d9410c3b1c5803949869e"
+TAG = "v0.1.0-pre-alpha.17"
+APP = "GameSir-Control-Center-ALPHA-0.1.0.alpha37"
+COMPAT_APP = "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha37"
+APP_SHA256 = "088ebd562db17ce431d533901ef37281c422ac450c4daebc7a563cb89dd535f0"
 ARTIFACTS = {
     APP + "-x86_64.AppImage": APP_SHA256,
     COMPAT_APP + "-x86_64.AppImage": APP_SHA256,
+    "gamesir-native-dkms-0.1.0.alpha3-38-x86_64.pkg.tar.gz": "cd9435c173dc110d30c51187a508c6f30ec900a033c17d94ec8084e43646fece",
+    COMPAT_APP + "-Corresponding-Sources.tar.zst": "f1f5e0f2db9de7e4f1b46925821864f2cc3cb06ef0a3f177399c44354615842e",
+}
+TAG_16 = "v0.1.0-pre-alpha.16"
+APP_16 = "GameSir-Control-Center-ALPHA-0.1.0.alpha33"
+COMPAT_APP_16 = "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha33"
+APP_SHA256_16 = "0fa6f6cf23d02415e40eec254d9ef86fd8af155c745d9410c3b1c5803949869e"
+ARTIFACTS_16 = {
+    APP_16 + "-x86_64.AppImage": APP_SHA256_16,
+    COMPAT_APP_16 + "-x86_64.AppImage": APP_SHA256_16,
     "gamesir-native-dkms-0.1.0.alpha3-37-x86_64.pkg.tar.gz": "85dcfa812356b0da5e5c5612a70e26a045c367c2115c403249c49035a271c4f6",
-    COMPAT_APP + "-Corresponding-Sources.tar.zst": "276e87f4d36f9ddcc6b4b4f87cc873e57c15c38871b7e2ff75da46b96f7fbdaa",
+    COMPAT_APP_16 + "-Corresponding-Sources.tar.zst": "276e87f4d36f9ddcc6b4b4f87cc873e57c15c38871b7e2ff75da46b96f7fbdaa",
 }
 TAG_15 = "v0.1.0-pre-alpha.15"
 APP_15 = "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha32"
@@ -122,13 +132,26 @@ class PublicReadmeTests(unittest.TestCase):
                                   'datenverlust', 'nicht für produktionskritische systeme'))):
             with self.subTest(page=page):
                 intro = read_document(page).split('\n## ', 1)[0]
-                self.assertIn('ALPHA.1', intro)
+                self.assertIn('ALPHA.2', intro)
                 warning = ' '.join(line for line in intro.splitlines() if line.startswith('> '))
                 self.assertIn('**', warning)
                 for risk in risks:
                     self.assertIn(risk, warning.lower())
                 self.assertNotIn('<details', intro.lower())
                 self.assertNotIn('.AppImage)', intro)
+
+    def test_8k_warning_is_visible_before_the_first_screenshot(self):
+        for page, markers in (
+                ('README.md', ('physical 8K hardware', 'simulations', 'wired', 'wireless', 'standard model')),
+                ('README.de.md', ('keiner echten 8K-Hardware', 'ausschließlich simuliert',
+                                  'USB-Kabel', 'Funk', 'Standardmodell'))):
+            with self.subTest(page=page):
+                intro = read_document(page).split('![', 1)[0]
+                self.assertIn('> [!WARNING]\n> **G7 Pro 8K', intro)
+                warning = intro.split('> [!WARNING]', 1)[1].split('\n\n', 1)[0]
+                for marker in markers:
+                    self.assertIn(marker, warning)
+                self.assertIn('docs/G7_PRO_8K.md', link_targets(read_document(page)))
 
     def test_maintainer_responsibility_and_long_term_goal(self):
         for page, markers in (
@@ -140,18 +163,21 @@ class PublicReadmeTests(unittest.TestCase):
                 for marker in ('ChatGPT', 'Codex', 'Steam Input', 'Eden', *markers):
                     self.assertIn(marker, text)
 
-    def test_dashboard_and_gallery_use_the_four_alpha_1_captures(self):
-        images = {f'images/gamesir-alpha1-{name}.png'
-                  for name in ('dashboard', 'gyro', 'calibration', 'inputs')}
+    def test_dashboard_and_gallery_use_current_captures_and_keep_the_archive(self):
+        images = {f'images/gamesir-alpha2-{name}.png'
+                  for name in ('dashboard', 'gyro', 'sticks', 'inputs')}
+        archive = {f'images/gamesir-alpha1-{name}.png'
+                   for name in ('dashboard', 'gyro', 'calibration', 'inputs')}
         for page in PAGES:
             links = link_targets(read_document(page))
             self.assertIn(GALLERY, links)
-            self.assertIn('docs/images/gamesir-alpha1-dashboard.png', links)
+            self.assertIn('docs/images/gamesir-alpha2-dashboard.png', links)
         gallery = link_targets(read_document(GALLERY))
-        self.assertEqual({link for link in gallery if link.endswith('.png')}, images)
+        self.assertEqual({link for link in gallery if link.endswith('.png')}, images | archive)
+        self.assertEqual(set(re.findall(r'!\[[^\]]*\]\(([^)]+)\)', read_document(GALLERY))), images)
         for page in PAGES:
             self.assertIn('../' + page, gallery)
-        for path in images:
+        for path in images | archive:
             with (ROOT / 'docs' / path).open('rb') as image:
                 self.assertEqual(image.read(8), b'\x89PNG\r\n\x1a\n', path)
         for page in (*PAGES, GALLERY):
@@ -175,12 +201,13 @@ class PublicReadmeTests(unittest.TestCase):
 
     def test_local_links_and_anchors_in_both_languages(self):
         for relative in (*PAGES, GALLERY, 'docs/COMPACT_UPDATES.md',
+                         'docs/G7_PRO_8K.md', 'docs/G7_PRO_SETTINGS.md', 'docs/COMPACT_ALPHA37.md',
                          'docs/RELEASE_PRE_ALPHA_6.md', 'docs/RELEASE_PRE_ALPHA_7.md',
                          'docs/RELEASE_PRE_ALPHA_8.md', 'docs/RELEASE_PRE_ALPHA_9.md',
                          'docs/RELEASE_PRE_ALPHA_10.md', 'docs/RELEASE_PRE_ALPHA_11.md',
                          'docs/RELEASE_PRE_ALPHA_12.md', 'docs/RELEASE_PRE_ALPHA_13.md',
                          'docs/RELEASE_PRE_ALPHA_14.md', 'docs/RELEASE_PRE_ALPHA_15.md',
-                         'docs/RELEASE_ALPHA_1.md', 'docs/DESKTOP_SETUP.md', 'MAINTENANCE.md'):
+                         'docs/RELEASE_ALPHA_1.md', 'docs/RELEASE_ALPHA_2.md', 'docs/DESKTOP_SETUP.md', 'MAINTENANCE.md'):
             source = ROOT / relative
             for target in link_targets(read_document(relative)):
                 parsed = urlsplit(target)
@@ -210,16 +237,17 @@ class PublicReadmeTests(unittest.TestCase):
                 targets = link_targets(table)
                 self.assertIn(releases, targets)
                 self.assertIn(download + 'SHA256SUMS', targets)
-                self.assertIn('docs/RELEASE_ALPHA_1.md#' + language, targets)
+                self.assertIn('docs/RELEASE_ALPHA_2.md#' + language, targets)
+                self.assertIn(APP_SHA256, table)
                 self.assertIn('PRE-ALPHA', table)
                 app = download + APP + '-x86_64.AppImage'
                 self.assertIn(app, targets)
                 self.assertEqual([url for url in links if url.endswith('.AppImage')], [app])
-                rows = [line for line in table.splitlines() if line.startswith('|') and 'ALPHA.1]' in line]
+                rows = [line for line in table.splitlines() if line.startswith('|') and 'ALPHA.2]' in line]
                 self.assertEqual(len(rows), 1)
                 self.assertIn(releases + '/tag/' + TAG, link_targets(rows[0]))
-                self.assertRegex(rows[0], r'\balpha33\b')
-                self.assertIn('`0.1.0.alpha3-37`', rows[0])
+                self.assertRegex(rows[0], r'\balpha37\b')
+                self.assertIn('`0.1.0.alpha3-38`', rows[0])
 
     def test_profile_guide_covers_every_receiver_and_classifies_preview_ids(self):
         # The guide is the full reference. Both READMEs show the four previous profiles.
@@ -259,13 +287,14 @@ class PublicReadmeTests(unittest.TestCase):
 
     def test_public_features_and_feedback(self):
         for page, title, cube, center, feedback, diagnostic in (
-                ('README.md', 'What you can test', 'cube', 'Recenter', 'Open GitHub', 'Copy USB diagnostics'),
-                ('README.de.md', 'Controller testen', 'Würfel', 'Zentrieren', 'GitHub öffnen', 'USB-Diagnose kopieren')):
+                ('README.md', 'What you can test', 'cube', 'Recenter', 'Open GitHub', 'Copy diagnostics'),
+                ('README.de.md', 'Controller testen', 'Würfel', 'Zentrieren', 'GitHub öffnen', 'Diagnose kopieren')):
             with self.subTest(page=page):
                 text = read_document(page)
                 features = section(text, title)
                 for marker in ('L4', 'R4', 'L5', 'R5', 'Steam Input', 'UPower', cube, center):
                     self.assertIn(marker, features)
+                self.assertIn('docs/G7_PRO_SETTINGS.md', link_targets(features))
                 self.assertIn(REPOSITORY + '/issues/new?template=controller.yml', link_targets(text))
                 self.assertIn(feedback, text)
                 self.assertIn(diagnostic, text)
@@ -303,6 +332,8 @@ class PublicReadmeTests(unittest.TestCase):
                 self.assertIn('docs/DESKTOP_SETUP.md#' + recovery, links)
                 for marker in ('alpha25', toggle, *controls[:2], '109c/xpad', '106b/xpad', '100a/xpad'):
                     self.assertIn(marker, instructions)
+                self.assertIn('revision 16', instructions.lower())
+                self.assertIn('Manage driver' if page == 'README.md' else 'Treiber verwalten', instructions)
                 self.assertIn(toggle, ' '.join(updates.split()))
                 for control in controls:
                     self.assertIn('**' + control + '**', ' '.join(status.split()))
@@ -320,7 +351,8 @@ class PublicReadmeTests(unittest.TestCase):
                     self.assertIn(name, credits)
         health = section(read_document('MAINTENANCE.md'), 'Project health')
         self.assertIn(REPOSITORY + '/releases/tag/' + TAG, link_targets(health))
-        for value in ('ALPHA.1', 'alpha33', '0.1.0.alpha3-37', 'Catalog revision 15', '24 January 2027 at 15:12:47 UTC'):
+        for value in ('ALPHA.2', 'alpha37', '0.1.0.alpha3-38', 'Catalog revision 16',
+                      '27 January 2027 at 21:09:16 UTC'):
             self.assertIn(value, health)
 
     def assert_release_table(self, guide, artifacts):
@@ -390,7 +422,7 @@ class PublicReadmeTests(unittest.TestCase):
         self.assertIn('23 January 2027 at 17:37:30 UTC', guide)
 
     def test_alpha_1_guide_matches_both_download_names_and_revision(self):
-        self.assert_release_guide('ALPHA_1', TAG, ARTIFACTS, '42e25b8d8d236ab2e249e522a544c816093798e1', 15)
+        self.assert_release_guide('ALPHA_1', TAG_16, ARTIFACTS_16, '42e25b8d8d236ab2e249e522a544c816093798e1', 15)
         guide = read_document('docs/RELEASE_ALPHA_1.md')
         self.assertIn('## English', guide)
         self.assertIn('1c5b2d9ae08cdeeed1d0a1c6c353274d661c04b2', guide)
@@ -398,14 +430,27 @@ class PublicReadmeTests(unittest.TestCase):
         self.assertIn(REPOSITORY + '/blob/0e6f798310643444776948ce2c251f258244b687/updates/compact.json',
                       link_targets(guide))
 
+    def test_alpha_2_guide_matches_both_download_names_and_revision(self):
+        self.assert_release_guide('ALPHA_2', TAG, ARTIFACTS, 'bd4ce40cc1e08b8f8ed93bab28bc591cabdf7285', 16)
+        guide = read_document('docs/RELEASE_ALPHA_2.md')
+        self.assertIn('## English', guide)
+        self.assertIn('6d3ea3b757ba3d6fc77ef50c81a7b8c53e8746c7', guide)
+        self.assertIn('27 January 2027 at 21:09:16 UTC', guide)
+        intro = guide.split('.AppImage)', 1)[0].split('\n## ', 1)[0]
+        self.assertIn('> [!WARNING]', intro)
+        warning = ' '.join(line for line in intro.splitlines() if line.startswith('> '))
+        for marker in ('G7 Pro 8K', 'NO REAL HARDWARE TESTS YET', 'NOCH AN KEINER ECHTEN 8K-HARDWARE GETESTET'):
+            self.assertIn(marker, warning)
+
     def test_public_entry_guides_do_not_include_private_machine_details(self):
         for relative in (*PAGES, GALLERY, "docs/COMPACT_UPDATES.md",
+                         "docs/G7_PRO_8K.md", "docs/G7_PRO_SETTINGS.md", "docs/COMPACT_ALPHA37.md",
                          "docs/INSTALLATION.md", "docs/RELEASE_AUDIT.md",
                          "docs/RELEASE_PRE_ALPHA_8.md", "docs/RELEASE_PRE_ALPHA_9.md",
                          "docs/RELEASE_PRE_ALPHA_10.md", "docs/RELEASE_PRE_ALPHA_11.md",
                          "docs/RELEASE_PRE_ALPHA_12.md", "docs/RELEASE_PRE_ALPHA_13.md",
                          "docs/RELEASE_PRE_ALPHA_14.md", "docs/RELEASE_PRE_ALPHA_15.md",
-                         "docs/RELEASE_ALPHA_1.md", "docs/DESKTOP_SETUP.md", "MAINTENANCE.md"):
+                         "docs/RELEASE_ALPHA_1.md", "docs/RELEASE_ALPHA_2.md", "docs/DESKTOP_SETUP.md", "MAINTENANCE.md"):
             with self.subTest(document=relative):
                 text = read_document(relative)
                 self.assertIsNone(PRIVATE_DETAILS.search(text),

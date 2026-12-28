@@ -1,21 +1,30 @@
-# GameSir Native Linux — ALPHA.1 screenshots
+# GameSir Native Linux · ALPHA.2
 
-Screenshots recorded on 25 December 2026 on a standard GameSir G7 Pro, connected over its 2.4 GHz receiver, with driver `0.1.0.alpha3-37` on CachyOS. These are actual app captures.
+These screenshots show Control Center alpha37 in German with live data from a red **G7 Pro** (standard receiver `3537:109c`) on CachyOS, 28 December 2026. A separate test window used the packaged app and driver `0.1.0.alpha3-38`. The app read profile 1 without changing any settings.
+
+> [!WARNING]
+> **G7 Pro 8K features have only been tested in simulation.** All captures below are from the standard G7 Pro.
 
 ## Control Center
 
-![Live dashboard with connected GameSir G7 Pro and battery reading](images/gamesir-alpha1-dashboard.png)
+![Dashboard with profile 1, a 500 Hz setting, 89% battery and six grouped controls](images/gamesir-alpha2-dashboard.png)
 
-## Gyroscope
+## Stick settings
 
-![Gyroscope test with live X, Y and Z readings](images/gamesir-alpha1-gyro.png)
-
-## Guided stick calibration
-
-![Both sticks ready before finishing calibration](images/gamesir-alpha1-calibration.png)
+![Stick curves, resolution and the calibration button alongside live inputs](images/gamesir-alpha2-sticks.png)
 
 ## Input test
 
-![Live input test with L5 and R5 registering separately](images/gamesir-alpha1-inputs.png)
+![L4 and R4 highlighted on the button strip and in the input test](images/gamesir-alpha2-inputs.png)
 
-For supported models, limitations and installation guidance, see the [English README](../README.md) or [deutsche README](../README.de.md).
+## Gyroscope
+
+![Gyroscope test with a rotating cube and live readings for all three axes](images/gamesir-alpha2-gyro.png)
+
+[English README](../README.md) · [Deutsche README](../README.de.md)
+
+## ALPHA.1 archive
+
+The previous interface on CachyOS, 25 December 2026, with a standard G7 Pro and driver `0.1.0.alpha3-37`.
+
+[Dashboard](images/gamesir-alpha1-dashboard.png) · [Stick calibration](images/gamesir-alpha1-calibration.png) · [Input test](images/gamesir-alpha1-inputs.png) · [Gyroscope](images/gamesir-alpha1-gyro.png)
