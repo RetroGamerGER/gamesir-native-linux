@@ -180,7 +180,8 @@ class PackageTests(unittest.TestCase):
             self.assertEqual((base / 'scripts/kernel_toolchain.py').read_bytes(),
                              (ROOT / 'scripts/kernel_toolchain.py').read_bytes())
             for module in ('haptics_broker.py','gamesir_haptics.py','gamesir_mapping.py',
-                           'g7_family.py', 'tmr_maintenance.py', 'tmr_native.py'):
+                           'g7_family.py', 'tmr_maintenance.py', 'tmr_native.py', 'profile_native.py',
+                           'profile_service.py', 'g7_protocol.py', 'g7_fields.py', 'g7_device.py'):
                 self.assertTrue((staged / 'usr/lib/gamesir-native' / module).is_file())
             rule = staged / 'usr/lib/udev/rules.d/70-gamesir-native-sensors.rules'
             self.assertEqual(rule.read_bytes(), (ROOT / 'packaging/udev/70-gamesir-native-sensors.rules').read_bytes())
@@ -196,7 +197,9 @@ class PackageTests(unittest.TestCase):
             self.assertNotIn('blacklist xpad', parsed.stdout)
             groups = (staged / 'usr/lib/sysusers.d/gamesir-native.conf').read_text()
             self.assertEqual([line for line in groups.splitlines() if line and not line.startswith('#')],
-                             ['g gamesir-native-haptics -'])
+                             ['g gamesir-native-haptics -', 'g gamesir-native-profiles -'])
+            self.assertEqual((staged / 'usr/share/licenses/gamesir-native-dkms/Deadband-MIT.txt').read_bytes(),
+                             (ROOT / 'tools/control_center/Deadband-MIT.txt').read_bytes())
             dkms = (base / 'dkms.conf').read_text()
             self.assertNotIn('@VERSION@', dkms)
             self.assertIn('BUILT_MODULE_LOCATION[0]="kernel"', dkms)

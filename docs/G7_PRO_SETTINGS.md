@@ -1,82 +1,83 @@
-# G7 Pro · Controller-Einstellungen in der lokalen alpha35
+# G7 Pro · Controller-Einstellungen in der lokalen alpha36
 
-**Testversion mit Treiber `-37`.** Die neue Oberfläche und die Profilzugriffe
-wurden mit simulierten Geräten geprüft. Die Abnahme der neuen Funktionen an
-echten Controllern steht aus. Die [8K-Version](G7_PRO_8K.md) verwendet einen
-eigenen USB-Zugang.
+**Testversion mit Treiber `-38`.** Der Profileditor nutzt bei sechs
+Funkempfängern die laufende GameSir-Verbindung. Diese Kombination ist
+bisher nur mit simulierten Geräten geprüft. Die [8K-Version](G7_PRO_8K.md)
+hat einen eigenen Zugang.
 
-## Spielen und Profile bearbeiten
+## Funkbetrieb
 
-Die Übersicht zeigt Sticks, Trigger und Tasten für die
-[20 Funkkennungen](G7_PRO_VARIANTS.md) des normalen G7 Pro, sobald der
-Treiber Live-Daten liefert. Die bisherigen Tests, die Stick-Kalibrierung,
-Steam Input und Gamescope bleiben erreichbar.
-
-1. Zum Bearbeiten der im Controller gespeicherten Profile Spiele, Steam und
-   andere Controller-Programme schließen. Einen einzelnen eingeschalteten
-   G7 Pro außerhalb des Docks verwenden.
-2. **Controller-Einstellungen** öffnen. Bei Standard und Dragon’s Dogma 2
-   über Funk zuerst **Pausieren** wählen. Nach der bestätigten Übergabe an
-   xpad die Einstellungen erneut öffnen. Bei Kabelbetrieb den Empfänger
-   entfernen und ein USB-Datenkabel verwenden.
-3. Das gewünschte Profil 1 bis 4 auswählen und das Lesen bestätigen. Die
-   Eingabe kann kurz aussetzen. Falls das System um Erlaubnis bittet, das
-   Passwort nur im Systemdialog eingeben. Die App zeigt nach dem Lesen
-   separat das zu diesem Zeitpunkt aktive Profil an. Das aktive Profil
-   wechselt mit der Profiltaste am Controller.
+1. Die AppImage starten und den Treiber installieren oder aktualisieren.
+   Die Systemfreigabe richtet für das lokale Konto den Zugang über die
+   Gruppe `gamesir-native-profiles` ein. Auch andere Programme dieses
+   Kontos können damit die freigegebenen Einstellungen lesen und ändern.
+   Die Gruppe gewährt weder allgemeine USB-Rechte noch Administratorrechte.
+2. Einen einzelnen eingeschalteten G7 Pro mit seinem Empfänger verwenden.
+   Sobald er im nativen Betrieb Eingaben liefert, lädt die App im Hintergrund
+   das aktive Profil. Zum Bearbeiten **Controller-Einstellungen** öffnen.
+   Die App fordert dafür kein Passwort an und lässt die Verbindung aktiv.
+   Eine bewusst gesetzte Pause bleibt bestehen, bis du **Fortsetzen** wählst.
+3. Das gewünschte Profil 1 bis 4 auswählen. Die Auswahl im Editor wechselt
+   das Spielprofil am Controller nicht. Dafür die Profiltaste am Controller
+   verwenden und danach neu einlesen.
 4. Eine Gruppe bearbeiten, die Änderungen prüfen und bestätigen. Währenddessen
    die Verbindung und das aktive Profil unverändert lassen. Die Abfragerate
    (250, 500 oder 1000 Hz) einzeln ändern. Die Ladestation und der Ruhemodus
-   gelten gemeinsam für alle Profile.
-5. Bei einer unbestätigten Änderung das Profil vor weiteren Änderungen
-   neu lesen. Ein Teil der Werte kann schon gespeichert sein. Bei einer
-   unbestätigten USB-Rückgabe und ausbleibender Eingabe die Verbindung
-   prüfen und gegebenenfalls das USB-Gerät neu verbinden. Für das native
-   Spielen den Empfänger verwenden und eine vorher gewählte Pause mit
-   **Fortsetzen** beenden. Die Pause bleibt auch über Neustarts erhalten.
+   gelten gemeinsam für alle Profile. Eine geänderte Einstellung kann sich
+   unmittelbar auf das Spiel auswirken.
+5. Bei einem Abbruch oder einer unbestätigten Änderung zuerst neu lesen.
+   Ein Teil der Werte kann schon gespeichert sein. Es gibt keine automatische
+   Wiederholung des Schreibvorgangs. Bei einem fehlenden Profilzugang nach
+   manueller Treiberinstallation die Einrichtung über **Reparieren** prüfen.
 
 Je nach gelesenen Werten sind Stick- und Triggerbereiche, Kurven,
 Achsenumkehr, Auflösung, Empfindlichkeit, Kurzhub, die vier Motorstärken,
 Gamepad-Belegungen für L4/R4/L5/R5 sowie Dockhelligkeit und Ruhezeit
 bearbeitbar. Das Gyro-Ziel setzt ein bekanntes einfaches Aim-Profil voraus.
-Unbekannte, komplexe oder nicht initialisierte Einträge bleiben unangetastet.
+Unbekannte oder nicht initialisierte Einträge bleiben unangetastet.
 Der Live-Gyrotest und die Kalibrierung arbeiten unabhängig vom Profileditor.
 
 ## Umfang und Grenzen
 
-Alle Kennungen haben die Herstellerkennung `3537`. Die Tabelle benennt
-Kandidaten für den Profileditor. Sie ist kein Hardware-Testprotokoll.
+Die Live-Anzeige bleibt für die [20 Funkkennungen](G7_PRO_VARIANTS.md)
+des normalen G7 Pro verfügbar. Für die Profilbefehle müssen USB-Kennung,
+Geräteprüfung und Profilformat passen. Alle Einträge haben die
+Herstellerkennung `3537`. Die Tabelle benennt unterstützte Zuordnungen im
+Code. Die praktische Abnahme der neuen Treiberfunktion steht noch aus.
 
-| Edition | Empfänger | USB-Datenkabel |
+| Edition | Nativer Funkbetrieb | USB-Datenkabel |
 | --- | --- | --- |
-| Standard | `109c` nach bestätigter Pause | `109b` |
-| Dragon’s Dogma 2 | `106b` nach bestätigter Pause | `106a` |
-| Zenless Zone Zero | `105e` nur Live-Betrieb | `105d` |
-| White | `1004` nur Live-Betrieb | `1003` |
-| Amazon | `10bb` nur Live-Betrieb | `10ba` |
-| Wuchang Fallen Feathers | `10a8` nur Live-Betrieb | `10a7` |
+| Standard | `109c` | `109b` |
+| Dragon’s Dogma 2 | `106b` | `106a` |
+| Zenless Zone Zero | `105e` | `105d` |
+| White | `1004` | `1003` |
+| Amazon | `10bb` | `10ba` |
+| Wuchang Fallen Feathers | `10a8` | `10a7` |
 
-Für alle anderen Funkkennungen, darunter Sunset BLVD, fehlt ein belegter
-Zugang zu den Profilen. Der bestehende native Funktionsumfang bleibt erhalten.
-Für `100a`, generische HID-Geräte und unbekannte Layouts erfolgt kein
-Moduswechsel. Nur für `109c` und `106b` schützt der Manager die überprüfte
-xpad-Übergabe auch vor gleichzeitigem Fortsetzen während des USB-Zugriffs.
-Für Kabel muss der Manager im Leerlauf oder ohne Empfänger pausiert sein.
+Für andere Funkkennungen, darunter Sunset BLVD, fehlt ein belegter
+Zugang zu den Profilen. Für `100a`, generische HID-Geräte und unbekannte
+Layouts löst der Editor keinen Moduswechsel aus.
 
-Die App überprüft Gerät, USB-Schnittstelle, Endpunkte, xpad-Bindung und
-Dienststatus vor jedem Zugriff. Bei fehlenden Zugriffsrechten öffnet ein
-einmalig autorisierter Helfer den geprüften Geräteknoten. Er legt die
-erhöhten Rechte vor der Übernahme der Schnittstelle ab. Die App richtet
-keine dauerhaften USB-Rechte für den normalen G7 Pro ein. Nach dem Zugriff
-prüft sie die Rückgabe an xpad am ursprünglichen Gerät.
+**USB-Datenkabel** verwenden weiterhin den getrennten direkten USB-Zugang.
+Dazu Spiele, Steam und andere Controller-Programme schließen und den
+Empfänger entfernen. Der Manager muss im Leerlauf oder ohne Empfänger
+pausiert sein. Der Zugriff kann eine Systemfreigabe erfordern und die
+Eingabe kurz unterbrechen. Die App prüft die Rückgabe an xpad.
+
+## Schutz beim Speichern
+
+Bei Funkbetrieb prüft der Dienst am lokalen Socket die Identität des
+Aufrufers, die Kontofreigabe und die eindeutige aktive Verbindung.
+Der Treiber prüft die laufende Sitzung und begrenzt die Profilbefehle.
+Eine neue Verbindung, ein weiterer Lesevorgang oder ein veränderter
+Ausgangszustand kann die Freigabe für den alten Stand ungültig machen.
 
 Vor einem Speicherversuch ersetzt die App die letzte lokale Sicherung
 für diese USB-Produktkennung und Profilnummer in
 `~/.local/state/gamesir-native/g7-pro/last-<PID>-p<Nummer>.json`.
 Zwei identische Geräte teilen sich diesen Platz. Dies ist eine Diagnosekopie.
-Es erfolgt keine automatische Wiederherstellung. Die App vergleicht den
-Ausgangszustand erneut und prüft Änderungen durch Zurücklesen. Bei Fehlern
-wiederholt sie keine Schreibvorgänge.
+Es erfolgt keine automatische Wiederherstellung. Der Ausgangszustand
+wird erneut verglichen. Änderungen werden durch Zurücklesen geprüft.
 
 ## Quellen
 
@@ -84,4 +85,4 @@ Grundlage sind die [Gerätezuordnung](https://github.com/broroeror/deadband/blob
 die [USB-Kommandos](https://github.com/broroeror/deadband/blob/v0.9.1/vendors/gamesir/control.py)
 und die [Profilbedienung](https://github.com/broroeror/deadband/blob/v0.9.1/MANUAL.md)
 von Deadband v0.9.1. Der [MIT-Hinweis](../tools/control_center/Deadband-MIT.txt)
-liegt auch in der AppImage.
+liegt der AppImage und dem Treiberpaket bei.

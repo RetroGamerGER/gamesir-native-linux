@@ -25,7 +25,11 @@ DKMS_SOURCE_FILES = (
     'src/gs_runtime.c', 'src/gs_runtime.h', 'src/gs_startup.c', 'src/gs_startup.h',
     'src/gs_tmr.h', 'include/uapi/gs_native.h',
 )
+PROFILE_FILES = ('g7_protocol.py', 'g7_fields.py', 'g7_device.py')
+PROFILE_MODULES = ('profile_native.py', 'profile_service.py')
+NOTICE = 'tools/control_center/Deadband-MIT.txt'
 DOCUMENT_FILES = (
+    'docs/G7_PRO_SETTINGS.md', 'docs/G7_PRO_8K.md',
     'README.md', 'README.de.md', 'AGENTS.md', 'docs/COMPACT_UPDATES.md', 'docs/COMPACT_REBUILD.md',
     'MAINTENANCE.md', 'docs/RELEASE_ALPHA_1.md', 'docs/SHOWCASE.md',
     'docs/images/gamesir-alpha1-dashboard.png', 'docs/images/gamesir-alpha1-gyro.png',
@@ -148,7 +152,9 @@ def version(root=ROOT):
 
 def source_files(root=ROOT):
     """Explicit allowlist; never sweep captures, build outputs or local settings."""
-    paths = [*DOCUMENT_FILES, *LICENSE_FILES, *DKMS_SOURCE_FILES,
+    paths = [NOTICE, *(f'tools/control_center/{name}' for name in PROFILE_FILES),
+             *(f'tools/service/{name}' for name in PROFILE_MODULES),
+             *DOCUMENT_FILES, *LICENSE_FILES, *DKMS_SOURCE_FILES,
              'scripts/package_alpha.py', 'scripts/kernel_toolchain.py',
              'tools/native/gsnative-ctl.c',
              'tools/service/gamesir_native.py', 'tools/service/haptics_broker.py',
@@ -246,8 +252,12 @@ def stage(dest, client, root=ROOT):
     dkms.write_text((root / 'packaging/dkms.conf.in').read_text().replace('@VERSION@', ver))
     copy(client, 'usr/lib/gamesir-native/gsnative-ctl', 0o755)
     copy(root / 'tools/service/gamesir_native.py', 'usr/lib/gamesir-native/gamesir_native.py')
-    for name in ('g7_family.py', 'tmr_maintenance.py', 'tmr_native.py'):
+    for name in ('g7_family.py', 'tmr_maintenance.py', 'tmr_native.py', *PROFILE_MODULES):
         copy(root / 'tools/service' / name, 'usr/lib/gamesir-native/' + name)
+    for name in PROFILE_FILES:
+        copy(root / 'tools/control_center' / name, 'usr/lib/gamesir-native/' + name)
+    copy(root / NOTICE, 'usr/share/licenses/gamesir-native-dkms/Deadband-MIT.txt')
+    copy(root / NOTICE, 'usr/share/doc/gamesir-native/' + NOTICE)
     copy(root / 'tools/service/haptics_broker.py', 'usr/lib/gamesir-native/haptics_broker.py')
     copy(root / 'tools/service/input_readiness.py', 'usr/lib/gamesir-native/input_readiness.py')
     copy(root / 'tools/sdl/input_pair_readiness.py', 'usr/lib/gamesir-native/input_pair_readiness.py')

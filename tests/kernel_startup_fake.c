@@ -321,6 +321,19 @@ static int gsn_input_control(struct gsn_device *g,unsigned int cmd,void *user) {
 struct power_supply { unsigned int changes; };
 /* Battery registration/reports have their own extracted-code harness. */
 static void power_supply_changed(struct power_supply *p) { p->changes++; }
+#define min(a, b) ((a) < (b) ? (a) : (b))
+static const void *memchr_inv(const void *p, int c, size_t n)
+{
+	const u8 *v = p;
+	for (size_t i = 0; i < n; ++i)
+		if (v[i] != (u8)c)
+			return v + i;
+	return NULL;
+}
+struct completion { unsigned done; };
+static void init_completion(struct completion *c) { c->done = 0; }
+static void complete(struct completion *c) { c->done++; }
+static unsigned long wait_for_completion_timeout(struct completion *c, unsigned long delay);
 #include "kernel-startup-functions.h"
 
 static struct usb_device root, hub, replacement_hub, old_usb, new_usb, other_usb;
@@ -446,6 +459,11 @@ static int usb_control_msg(struct usb_device *d, unsigned pipe, u8 request, u8 t
 	}
 	return query_result;
 }
+enum profile_test { OFF, OK, EARLY, SILENT, NACK, SUSPEND, UNPLUG, BAD_CURRENT, GAP, FF, SHORT_OUT };
+static enum profile_test profile_test;
+static u8 profile_tx[64];
+static unsigned profile_sends;
+static void profile_reply(void);
 static int usb_interrupt_msg(struct usb_device *d, unsigned ep, void *buf, int len, int *actual,
 			     int timeout)
 {
@@ -464,6 +482,14 @@ static int usb_interrupt_msg(struct usb_device *d, unsigned ep, void *buf, int l
 	tx_count++;
 	clock_us += 1000;
 	*actual = len;
+	const u8 *p = buf;
+	if (profile_test && len == 64 && p[0] == 0x0f && (p[4] == 3 || p[4] == 4 || p[4] == 11)) {
+		assert(old_g->profile_wait && old_g->profile_wait->armed);
+		memcpy(profile_tx, p, 64);
+		profile_sends++;
+		if (profile_test == EARLY || (profile_test == NACK && p[4] == 3))
+			profile_reply();
+	}
 	if ((int)tx_count == rx_fault_tx) {
 		old_g->rx_urb->status = rx_inject_submit ? 0 : rx_fault_status;
 		if (rx_inject_submit)
@@ -1902,6 +1928,220 @@ static void unknown_output_denied(void)
 	assert(tx_count == 8); /* One final zero packet. */
 }
 
+static void profile_frame(u8 *d)
+{
+	memcpy(old_g->rx_buf, d, 64);
+	old_g->rx_urb->actual_length = 64;
+	old_g->rx_urb->status = 0;
+	gsn_rx(old_g->rx_urb);
+}
+
+static void profile_e0(void)
+{
+	u8 frame[64] = {0x10, 0, 0x7b, 0x3c, 0xe0, [33] = 90};
+	profile_frame(frame);
+}
+
+static void profile_reply(void)
+{
+	u8 d[64] = {0x10, 0, 0xb2, 0x3c}; /* Separate device-side sequence counter. */
+	if (profile_tx[4] == 11) {
+		assert(profile_tx[3] == 1);
+		d[4] = 12;
+		d[5] = profile_test == BAD_CURRENT ? 5 : 2;
+	} else if (profile_tx[4] == 4) {
+		assert(profile_tx[3] == 5 && profile_tx[8] <= 55);
+		d[4] = 5;
+		memcpy(d + 5, profile_tx + 5, 4);
+		memset(d + 9, 0x55, d[8]);
+		d[7] ^= 1;
+		profile_frame(d);
+		assert(!old_g->profile_wait->done.done); /* Wrong address ignored. */
+		d[7] ^= 1;
+	} else {
+		assert(profile_tx[4] == 3 && profile_tx[3] == 0x3c);
+		d[4] = 6;
+		d[5] = profile_test == NACK;
+	}
+	profile_frame(d);
+}
+
+static unsigned long wait_for_completion_timeout(struct completion *c, unsigned long delay)
+{
+	struct gsn_profile other = {};
+	assert(!old_g->io_lock.held && !old_g->lock.held && delay == 250);
+	assert(gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&other) == -EBUSY);
+	assert(gsn_ioctl(&old_fd, GSN_END_SESSION, 0) == -EBUSY);
+	if (profile_test == EARLY)
+		assert(c->done == 1);
+	else if (profile_test == SILENT)
+		clock_us += delay * 1000;
+	else if (profile_test == SUSPEND)
+		gsn_quiesce(old_g, GS_QUIESCED, -ESHUTDOWN, true);
+	else if (profile_test == UNPLUG)
+		disconnect_fake(old_g);
+	else {
+		assert(!c->done);
+		if (profile_test == GAP)
+			clock_us += 450000;
+		unsigned long long imu = old_g->imu_packets;
+		profile_e0();
+		assert(!c->done && old_g->imu_packets == imu + 1);
+		if (profile_test == FF) {
+			struct ff_effect effect = {.type = FF_RUMBLE,
+				.u.rumble = {.strong_magnitude = 65535}};
+			assert(!gsn_play_effect(old_g->input, NULL, &effect));
+			old_g->next_heartbeat = jiffies;
+			unsigned before = tx_count;
+			gsn_service(&old_g->service.work);
+			assert(tx_count == before + 2 && !c->done);
+		}
+		profile_reply();
+	}
+	return c->done ? 1 : 0;
+}
+
+static void profile_fields(void)
+{
+	struct gsn_profile prev = {.operation = GSN_PROFILE_READ, .bank = 2,
+		.address = 0xee, .length = 20};
+	struct gsn_profile q = {.operation = GSN_PROFILE_WRITE, .bank = 2,
+		.address = 0xed, .length = 19, .data = {8}};
+	struct gsn_profile next = {}, unused = {};
+	memset(prev.data, 37, prev.length);
+	assert(!gsn_profile_write(&prev, &q, &next)); /* Changed adjacent bytes. */
+	memcpy(q.data + 1, prev.data, q.length - 1);
+	assert(gsn_profile_write(&prev, &q, &next) && next.length == 2);
+	q.address = 0x100;
+	q.length = 2;
+	assert(!gsn_profile_write(&next, &q, &unused));
+	memset(q.data, 37, 2);
+	assert(gsn_profile_write(&next, &q, &unused));
+	q.bank = 1;
+	assert(!gsn_profile_write(&next, &q, &unused));
+	prev.address = 0xf8;
+	prev.length = 10;
+	q = (struct gsn_profile){.operation = GSN_PROFILE_WRITE, .bank = 2,
+		.address = 0xf8, .length = 8, .data = {1, 100, 0, 0, 94, 23, 176, 79}};
+	assert(gsn_profile_write(&prev, &q, &next) && next.length == 2 &&
+	       next.data[0] == 232 && next.data[1] == 161);
+	q.data[5]++;
+	assert(!gsn_profile_write(&prev, &q, &next));
+	assert(!gsn_profile_byte(1, 0x20, 101));
+	assert(!gsn_profile_byte(32, 0x20, 50));
+	assert(!gsn_profile_byte(32, 0x1f6, 2));
+	assert(gsn_profile_byte(32, 0x1f6, 1));
+}
+
+static unsigned profile_adapter_cases(void)
+{
+	const unsigned pids[] = {TEST_NATIVE_PIDS};
+	unsigned cases = 0;
+	assert(sizeof(struct gsn_profile) == 104 && GSN_PROFILE == 0xc068477dU);
+	profile_fields();
+	for (unsigned i = 0; i < ARRAY_SIZE(pids); ++i) {
+		unsigned pid = pids[i];
+		bool supported = pid == 0x109c || pid == 0x106b || pid == 0x105e ||
+			pid == 0x10bb || pid == 0x10a8 || pid == 0x1004;
+		setup_native(pid, true);
+		assert(!run(0));
+		unsigned before = tx_count;
+		struct gsn_profile q = {.abi_version = 1, .port_token = old_g->identity.port,
+			.instance_token = old_g->identity.instance};
+		profile_e0();
+		admin = false;
+		assert(gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&q) == -EPERM);
+		admin = true;
+		if (supported) {
+			q.instance_token++;
+			assert(gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&q) == -ESTALE);
+			q.instance_token--;
+			clock_us += 450001;
+			assert(gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&q) == -ESTALE);
+			profile_e0();
+			assert(!gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&q) && q.stream_epoch);
+			assert(gsn_ioctl(&old_fd, GSN_TMR_GET, 0) == -EBUSY);
+			assert(gsn_ioctl(&old_fd, GSN_END_SESSION, 0) == -EBUSY);
+			assert(tx_count == before);
+			profile_test = OK;
+			q.operation = GSN_PROFILE_CURRENT;
+			q.length = 1;
+			assert(!gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&q) && q.data[0] == 2);
+			q.operation = GSN_PROFILE_READ;
+			q.data[0] = 0;
+			q.bank = 32;
+			q.length = 55;
+			q.address = 456;
+			assert(!gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&q) && q.data[54] == 0x55);
+			memset(q.data, 0, sizeof(q.data));
+			q.length = 56;
+			assert(gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&q) == -EINVAL);
+			profile_test = OFF;
+		} else {
+			assert(gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&q) == -EOPNOTSUPP);
+			assert(tx_count == before);
+		}
+		before = tx_count;
+		gsn_release(NULL, &old_fd);
+		assert(!old_g->profile_owner && !old_g->profile_handle && !old_g->profile_error &&
+		       old_g->rt.session_active && tx_count == before);
+		old_fd.private_data = &old_g->misc;
+		assert(!gsn_open(NULL, &old_fd));
+		cleanup();
+		cases++;
+	}
+	for (unsigned scenario = OK; scenario <= SHORT_OUT; ++scenario) {
+		setup_native(0x109c, true);
+		assert(!run(0));
+		struct gsn_profile q = {.abi_version = 1, .port_token = old_g->identity.port,
+			.instance_token = old_g->identity.instance};
+		profile_e0();
+		assert(!gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&q) && q.stream_epoch);
+		profile_test = scenario;
+		profile_sends = 0;
+		q.operation = GSN_PROFILE_READ;
+		q.bank = 2;
+		q.address = 0x20;
+		q.length = 1;
+		if (scenario == BAD_CURRENT) {
+			q.operation = GSN_PROFILE_CURRENT;
+			q.bank = q.address = 0;
+		}
+		if (scenario == SHORT_OUT) {
+			fault_tx = tx_count + 1;
+			short_tx = true;
+		}
+		int ret = gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&q);
+		assert(profile_sends == 1 && !old_g->profile_wait);
+		if (scenario == OK || scenario == EARLY || scenario == NACK || scenario == FF) {
+			assert(!ret && q.data[0] == 0x55);
+			q.operation = GSN_PROFILE_WRITE;
+			q.data[0] = 70;
+			ret = gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&q);
+			assert(ret == (scenario == NACK ? -EPROTO : 0));
+			assert(profile_sends == 2 && profile_tx[4] == 3 &&
+			       !memcmp(profile_tx + 5, (u8[]){2, 0, 0x20, 1, 70}, 5));
+		} else {
+			assert(ret < 0);
+			if (scenario == SILENT) {
+				assert(ret == -ETIMEDOUT && old_g->rt.session_active);
+				u8 d[64] = {0x10, 0, 3, 0x3c, 5, 2, 0, 0x20, 1, 88};
+				profile_frame(d); /* Late reply cannot reach the withdrawn stack waiter. */
+			}
+			if (scenario == GAP)
+				assert(ret == -ESTALE);
+		}
+		unsigned sent = profile_sends;
+		memset(q.data, 0, sizeof(q.data));
+		assert(gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&q) < 0);
+		assert(profile_sends == sent); /* No replay, even after a successful write. */
+		profile_test = OFF;
+		cleanup();
+		cases++;
+	}
+	return cases;
+}
+
 static unsigned tmr_adapter_cases(void)
 {
 	struct gsn_tmr_status s;
@@ -2027,6 +2267,7 @@ int main(int argc, char **argv)
 	unknown_output_denied();
 	cases++;
 	cases += tmr_adapter_cases();
+	cases += profile_adapter_cases();
 	cases += receiver_wait_adapter_cases();
 	cases += removal_order_cases(0);
 	cases += removal_safety_cases();
@@ -2132,7 +2373,7 @@ int main(int argc, char **argv)
 	    "root/hub ports, handover permission/race, signal/disconnect/deadline/transfer "
 	    "failures, parallel reservation isolation, balanced refs, finite/persistent runtime, "
 	    "atomic bounded FF, explicit END, failed suspend STOP, one-shot checked PM resume, "
-	    "one-shot captured 100a control-IN query and post-transfer gates, actual-ioctl failed-bootstrap attestation and local END, direct 20-PID/PM/same-instance rejection, TMR on all 20 PIDs and unknown PID denial, "
+	    "one-shot captured 100a control-IN query and post-transfer gates, actual-ioctl failed-bootstrap attestation and local END, direct 20-PID/PM/same-instance rejection, TMR on all 20 PIDs and unknown PID denial, live profile traffic, FF, late/early RX, PM and unplug, "
 	    "delayed USB removal/RX completion/resubmit ordering with strict final OUT/deadline/ownership gates, "
 	    "immutable first RX cause, narrow post-OUT9 EPIPE/EPROTO wait, logical RX retirement, READY and supervisor-signal fault races\n",
 	    cases);

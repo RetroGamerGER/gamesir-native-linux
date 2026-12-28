@@ -19,6 +19,9 @@ names = ['gsn_boot_delete', 'gsn_now_us', 'gsn_now_ms', 'gsn_delete', 'gsn_seque
          'gsn_sample_snapshot', 'gsn_play_effect', 'gsn_suspend', 'gsn_resume',
          'gsn_pre_reset', 'gsn_shutdown', 'gsn_pad', 'gsn_neutral', 'gsn_neutral_locked',
          'gsn_rx', 'gsn_extras', 'gsn_imu', 'gsn_battery_live', 'gsn_battery', 'gsn_boot_rx_teardown', 'gsn_boot_old_rx', 'gsn_boot_retire_rx']
+names += ['gsn_profile_live', 'gsn_profile_arm', 'gsn_profile_rx', 'gsn_profile_pid', 'gsn_profile_byte',
+          'gsn_profile_write', 'gsn_profile_validate', 'gsn_profile_delay', 'gsn_profile_heartbeat',
+          'gsn_profile_transfer', 'gsn_profile_control']
 # Whole source blocks, never a translated/reimplemented copy of the adapter.
 def function(name):
     match = re.search(r'^static [^;{}]*\b' + name + r'\([^;{}]*\)\n\{', source, re.M)
@@ -27,7 +30,7 @@ def function(name):
     return source[match.start():end]
 
 structs = []
-for name in ('gsn_boot', 'gsn_device', 'gsn_boot_search', 'gsn_claim'):
+for name in ('gsn_profile_wait', 'gsn_boot', 'gsn_device', 'gsn_boot_search', 'gsn_claim'):
     start = source.index(f'struct {name} {{')
     structs.append(source[start:source.index('\n};', start) + 3])
 blocks = [function(name) for name in names]
@@ -51,7 +54,7 @@ if result.returncode:
 report = {'passed': True, 'hardware_access': False, 'method': 'Actual extracted kernel C functions; synthetic USB tree, enumeration, ownership, workqueue, time and syscalls',
           'functions': names, 'sanitizers': ['address', 'undefined'], 'coverage': result.stdout.strip(),
           'source_sha256': {name: hashlib.sha256((PROJECT/name).read_bytes()).hexdigest() for name in
-                            ['kernel/gs_native_usb.c', 'src/gs_startup.c', 'src/gs_sensor.c',
+                            ['kernel/gs_native_usb.c', 'include/uapi/gs_native.h', 'src/gs_startup.c', 'src/gs_sensor.c',
                              'tests/kernel_startup_fake.c', 'tests/check_kernel_startup.py']},
           'limits': ['Does not execute Linux USB/input/IIO cores or real kernel locks/URBs.',
                      'Probe allocation/registration is simulated; the actual full module is built and analyzed separately.',

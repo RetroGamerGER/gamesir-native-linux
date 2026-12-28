@@ -160,4 +160,30 @@ struct gsn_tmr_status {
 
 #define GSN_TMR_GET _IOR('G', 0x7b, struct gsn_tmr_status)
 #define GSN_TMR_COMMAND _IOW('G', 0x7c, struct gsn_tmr_request)
+
+/* ABI 1, active G7 Pro session only. CAP_SYS_ADMIN and one exclusive FD.
+ * EPOCH acquires the current live stream using both boot tokens. Include
+ * those tokens and the returned epoch on every subsequent request. CURRENT
+ * returns one byte, READ returns 1..55 bytes. WRITE accepts only specific
+ * previously read fields. A submitted write still requires full readback.
+ * All unused bytes must be zero. No raw packets or profile-switch command.
+ */
+#define GSN_PROFILE_EPOCH 0
+#define GSN_PROFILE_CURRENT 1
+#define GSN_PROFILE_READ 2
+#define GSN_PROFILE_WRITE 3
+struct gsn_profile {
+	__u32 abi_version;
+	__u32 operation;
+	__aligned_u64 port_token;
+	__aligned_u64 instance_token;
+	__aligned_u64 stream_epoch;
+	__u32 bank;
+	__u32 address;
+	__u32 length;
+	__u32 reserved;
+	__u8 data[56];
+};
+
+#define GSN_PROFILE _IOWR('G', 0x7d, struct gsn_profile)
 #endif

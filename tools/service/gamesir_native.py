@@ -3,7 +3,8 @@
 """Opt-in root supervisor. Importing this module never touches hardware.
 
 All device activity is behind Host; Manager also runs with a synthetic backend.
-No USB passthrough, profile writes, module loading or speculative mode resets.
+Profile changes require a separate authenticated, snapshot-bound transaction.
+No USB passthrough, module loading or speculative mode resets.
 """
 import argparse
 from collections import deque
@@ -26,10 +27,12 @@ import sys
 import tempfile
 import time
 
-# Same installed directory; the source checkout retains the shared SDL policy.
+# Installed siblings, shared SDL policy and profile codecs in a source checkout.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 if (Path(__file__).resolve().parent.parent / 'sdl/input_pair_readiness.py').is_file():
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'sdl'))
+if Path(__file__).resolve().parent.parts[-2:] == ('tools', 'service'):
+    sys.path.insert(1, str(Path(__file__).resolve().parent.parent / 'control_center'))
 from g7_family import (EXPERIMENTAL_PIDS, NATIVE_PIDS, RECEIVER_PIDS, SAME_INSTANCE_PIDS,
                        START_PIDS, matches_experimental_receiver)
 from input_pair_readiness import Action, Binding, PublicationGate
@@ -309,6 +312,7 @@ class Manager:
     """
     def __init__(self, host, clock=time.monotonic):
         self.host, self.clock = host, clock
+        self.profile_job = None  # Pinned by the profile worker until its FD closes.
         self.tmr = Maintenance(self, PortUnavailable)  # Inert until an explicit root request.
         saved = host.load()
         self.paused = bool(saved.get("paused", False))
@@ -777,6 +781,8 @@ class Manager:
         self.scan_error = 'Pause verification pending'
 
     def command(self, command):
+        if self.profile_job and command != 'status':
+            raise Unsafe('Finish controller settings before changing the session')
         if self.recovery is not None and command != 'status':
             raise Unsafe('Receiver recovery in progress')
         if (self.shutdown_target or self.service_job or self.hid_at_stop) and command != 'status':
@@ -854,7 +860,8 @@ class Manager:
                                 "claim_driver": e.claim_driver,
                                 "end_confirmed": e.end_attempted is True and e.end_succeeded is True,
                                 "xpad_confirmed": self.confirmed_xpad(p),
-                                "error": e.error, "busy": bool(e.job),
+                                "error": e.error,
+                                "busy": bool(e.job or self.profile_job and self.profile_job.device.port == p),
                                 "present": None if self.scan_error or p in self.port_errors else p in self.observed,
                                 "observed_pid": self.observed[p].pid if p in self.observed else None,
                                 "observed_driver": self.observed[p].driver if p in self.observed else None,
@@ -870,6 +877,8 @@ class Manager:
 
     def begin_stop(self, signum):
         self.stopping = True
+        if self.profile_job:
+            self.profile_job.cancel.set()  # No wait in the supervisor or signal handler.
         if (signum != signal.SIGTERM or self.tmr.runs or self.upgrade_targets is not None
                 or self.scan_error):
             return
@@ -2095,6 +2104,8 @@ class Manager:
             self.normal_since = None
         for port, entry in list(self.entries.items()):
             try:
+                if self.profile_job and self.profile_job.device.port == port:
+                    continue  # Let the bounded transfer release its FD before getters or END.
                 if self.tmr.busy(port):
                     continue  # This owner pins the existing exclusive FD; no status job/END.
                 current = devices.get(port)
@@ -2558,6 +2569,9 @@ class Host:
     def guard(self, expected):
         self.check_access(expected, observation=False)
 
+    def profile_guard(self, expected, cancelled):
+        self.check_access(expected, observation=False, cancelled=cancelled)
+
     def observe_guard(self, expected):
         self.check_access(expected, observation=True)
 
@@ -2583,7 +2597,7 @@ class Host:
             return change.current
         return expected
 
-    def check_access(self, expected, *, observation, acquisition=False):
+    def check_access(self, expected, *, observation, acquisition=False, cancelled=None):
         def observe():
             try:
                 result = self.scan()
@@ -2613,10 +2627,14 @@ class Host:
         target = f"/dev/bus/usb/{expected.bus:03d}/{expected.address:03d}"
         control_busy = False
         for process in self.proc.iterdir():
+            if cancelled and cancelled():
+                raise Unsafe("Profile operation interrupted during ownership check")
             if not process.name.isdigit() or int(process.name) == os.getpid():
                 continue
             try:
-                for fd in (process / "fd").iterdir():
+                for index, fd in enumerate((process / "fd").iterdir()):
+                    if cancelled and index % 64 == 0 and cancelled():
+                        raise Unsafe("Profile operation interrupted during ownership check")
                     try:
                         name = os.readlink(fd).removesuffix(" (deleted)")
                     except FileNotFoundError:
@@ -3032,9 +3050,14 @@ class HapticBackend:
                 entry.device.driver == "gs_native" and port not in self.manager.port_errors and
                 self.manager.observed.get(port) == entry.device}
 
+    def busy(self, entry):
+        active = getattr(self.manager, 'profile_job', None)
+        return bool(active and active.device.port == entry.device.port or
+                    entry.job is not None or self.manager.tmr.busy(entry.device.port))
+
     def devices(self):
         return {identity: {"name": "GameSir G7 Pro", "port": entry.device.port,
-                           "busy": entry.job is not None or self.manager.tmr.busy(entry.device.port)}
+                           "busy": self.busy(entry)}
                 for identity, entry in self.selections().items()}
 
     def apply(self, identity, commands):
@@ -3042,7 +3065,7 @@ class HapticBackend:
         entry = self.selections().get(identity)
         if entry is None:
             raise Unsafe("Haptic instance is no longer owned and active")
-        if entry.job is not None or self.manager.tmr.busy(entry.device.port):
+        if self.busy(entry):
             raise Busy("Native control FD is in use by manager operation")
         self.manager.host.haptics(entry.device, commands)
 
@@ -3253,10 +3276,17 @@ def daemon(args):
     selector = selectors.DefaultSelector()
     control_server = ControlServer(manager, selector, server)
     haptic_server = None
+    haptics = Broker(HapticBackend(manager))
     try:
-        haptic_server = SocketServer(Broker(HapticBackend(manager)), selector)
+        haptic_server = SocketServer(haptics, selector)
     except (OSError, KeyError) as error:
         manager.host.log("haptics_unavailable", message=str(error))
+    profile_server = None
+    try:
+        from profile_service import ProfileServer
+        profile_server = ProfileServer(manager, selector, haptics)
+    except (OSError, ImportError) as error:
+        manager.host.log("profiles_unavailable", message=str(error))
     stop = []
 
     def on_signal(_sig, _frame):
@@ -3275,6 +3305,8 @@ def daemon(args):
                 stop_deadline = time.monotonic() + RETURN_SECONDS + JOB_SECONDS["bootstrap"] + 5
                 manager.begin_stop(stop[0])
             manager.tick()
+            if profile_server:
+                profile_server.tick()
             if haptic_server:
                 haptic_server.tick()
             if stop_deadline is not None:
@@ -3288,6 +3320,8 @@ def daemon(args):
     finally:
         desktop.close()
         control_server.close()
+        if profile_server:
+            profile_server.close()
         manager.tmr.close()
         if host.inputs:
             host.inputs.close()

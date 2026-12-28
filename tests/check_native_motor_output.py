@@ -46,6 +46,13 @@ struct gsn_device {
     struct gsn_boot *boot;
 };
 
+static bool gsn_profile_arm(struct gsn_device *g)
+{
+    (void)g;
+    assert(0 && "unexpected profile command");
+    return false;
+}
+
 static void power_supply_changed(struct power_supply *p)
 {
     (void)p;

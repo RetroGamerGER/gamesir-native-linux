@@ -288,6 +288,7 @@ def exchange(protocol, request):
 def run(request, *, elevated=False):
     """The isolated helper only opens an exact node. All claims and I/O run as the caller."""
     info = candidate()
+    require(info['kind'] == 'wired' and info['pid'] in CABLE, 'unsupported')
     require(info['instance'] == request['instance'] and info['daemon'] == request['daemon'])
     if elevated:
         import pwd

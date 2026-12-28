@@ -2,6 +2,7 @@
 /* Explicit test binding or opt-in, per-device native startup. No autoload. */
 #include <linux/capability.h>
 #include <linux/compat.h>
+#include <linux/completion.h>
 #include <linux/delay.h>
 #include <linux/iio/buffer.h>
 #include <linux/iio/iio.h>
@@ -34,6 +35,10 @@
 #define GSN_RX_COMPLETION 1
 #define GSN_RX_SUBMIT 2
 
+static unsigned int profile_abi = 1;
+static const struct kernel_param_ops profile_abi_ops = { .get = param_get_uint };
+module_param_cb(profile_abi, &profile_abi_ops, &profile_abi, 0444);
+MODULE_PARM_DESC(profile_abi, "Controller profile API version (read only)");
 static bool bootstrap_mode;
 module_param(bootstrap_mode, bool, 0400);
 MODULE_PARM_DESC(bootstrap_mode, "Opt-in dynamic ports; explicit per-device BOOTSTRAP required, no autoload");
@@ -143,6 +148,15 @@ struct gsn_boot {
 	struct gsn_device *attached; /* Binding pins it; boot_list_lock guards removal. */
 };
 
+/* Stack owned by the single in-flight profile ioctl. RX and teardown only
+ * reference it under g->lock, never after the ioctl withdraws the pointer.
+ */
+struct gsn_profile_wait {
+	struct completion done;
+	struct gsn_profile *request;
+	bool armed;
+};
+
 struct gsn_device {
 	struct kref ref;
 	struct usb_device *udev;
@@ -169,6 +183,11 @@ struct gsn_device {
 	bool end_succeeded, upgrade_releasing; /* io_lock: explicit END and final open barrier */
 	struct gsn_sample sample;
 	struct gs_tmr tmr; /* lock: RX, continuity and exclusive maintenance state */
+	struct gsn_profile_wait *profile_wait; /* lock: one response on the live RX URB */
+	struct gsn_profile profile_prev; /* io_lock: exact preceding read or continuation */
+	u64 profile_epoch, profile_seen, profile_owner; /* lock: live E0 and FD epoch */
+	int profile_error;
+	bool profile_handle; /* io_lock: profile-only control FD */
 	struct power_supply *battery; /* Native PIDs only; set before RX starts. */
 	struct power_supply_desc *battery_desc;
 	char *battery_name;
@@ -234,6 +253,39 @@ static void gsn_delete(struct kref *ref)
 	kfree(g);
 }
 
+/* g->lock held. An E0 gap invalidates the session even if GIP keeps arriving.
+ * This is stream continuity, not a radio serial number.
+ */
+static int gsn_profile_live(struct gsn_device *g)
+{
+	u64 now = ktime_get_ns();
+
+	if (g->stopping || !g->boot_handoff || g->rt.state != GS_RUNNING ||
+	    !g->rt.owner || !g->rt.session_active || !g->rt.output_enabled ||
+	    g->rt.error || !g->input_registered || g->rt.pid != g->identity.pid ||
+	    READ_ONCE(g->intf->condition) != USB_INTERFACE_BOUND)
+		return -ENODEV;
+	if (g->profile_error)
+		return g->profile_error;
+	if (!g->profile_seen || now - g->profile_seen >= 450000000ULL ||
+	    (g->profile_owner && g->profile_owner != g->profile_epoch))
+		return -ESTALE;
+	return 0;
+}
+
+/* Called at the last serialized output gate, before an early reply can
+ * arrive during usb_interrupt_msg(). No packet is accepted during pacing.
+ */
+static bool gsn_profile_arm(struct gsn_device *g)
+{
+	struct gsn_profile_wait *w = g->profile_wait;
+
+	if (!w || w->armed || !g->profile_owner || gsn_profile_live(g))
+		return false;
+	w->armed = true;
+	return true;
+}
+
 static u8 gsn_sequence(struct gsn_device *g)
 {
 	/* Only io_lock holders allocate sequences. Skip zero like Deadband. */
@@ -286,6 +338,9 @@ static int gsn_send(struct gsn_device *g, const u8 *packet, int len, bool stop)
 	allowed = g->rt.output_enabled && gs_pid_native(g->rt.pid) &&
 		(stop || (!g->stopping && g->rt.state == GS_RUNNING && g->rt.session_active &&
 			  READ_ONCE(g->intf->condition) == USB_INTERFACE_BOUND));
+	if (packet && len == 64 && packet[0] == 0x0f &&
+	    (packet[4] == 3 || packet[4] == 4 || packet[4] == 0x0b))
+		allowed = allowed && gsn_profile_arm(g);
 	if (packet && len == 64 && packet[0] == 0x0f && packet[4] == 0xfe) {
 		gs_tmr_check(&g->tmr, ktime_get_ns());
 		allowed = allowed && experimental_tmr && g->tmr.held && !g->tmr.error;
@@ -731,12 +786,69 @@ static int gsn_battery_register(struct gsn_device *g)
 	return 0;
 }
 
+/* The controller numbers IN independently of OUT. Only one query can be
+ * armed. Check the complete echoed selector or bank/address/length, and
+ * never pass a configuration reply through as input or liveness evidence.
+ * Caller holds g->lock.
+ */
+static bool gsn_profile_rx(struct gsn_device *g, const u8 *d, int len)
+{
+	struct gsn_profile_wait *w = g->profile_wait;
+	struct gsn_profile *q;
+	u64 now;
+
+	if (len != 64 || d[0] != 0x10 || d[1] || d[3] != 0x3c)
+		return false;
+	if (d[4] == 0xe0) {
+		now = ktime_get_ns();
+		if (!memchr_inv(d + 5, 0, 59)) {
+			g->profile_seen = 0;
+			return false;
+		}
+		if (!g->profile_seen || now - g->profile_seen >= 450000000ULL)
+			g->profile_epoch = now;
+		g->profile_seen = now;
+		return false;
+	}
+	if (!g->profile_owner)
+		return false;
+	if (d[4] == 0x06) {
+		/* A negative acknowledgment can arrive during the following
+		 * delay or query. Never allow the next write on this FD.
+		 */
+		if (d[5]) {
+			g->profile_error = -EPROTO;
+			if (w)
+				complete(&w->done);
+		}
+		return true;
+	}
+	if (!w || !w->armed)
+		return false;
+	q = w->request;
+	if (q->operation == GSN_PROFILE_CURRENT && d[4] == 0x0c) {
+		if (d[5] < 1 || d[5] > 4)
+			g->profile_error = -EPROTO;
+		else
+			q->data[0] = d[5];
+	} else if (q->operation == GSN_PROFILE_READ && d[4] == 0x05 &&
+		   d[5] == q->bank && d[6] == q->address >> 8 &&
+		   d[7] == (q->address & 255) && d[8] == q->length) {
+		memcpy(q->data, d + 9, q->length);
+	} else {
+		return false;
+	}
+	w->armed = false;
+	complete(&w->done);
+	return true;
+}
+
 static void gsn_rx(struct urb *urb)
 {
 	struct gsn_device *g = urb->context;
 	struct gs_frame frame;
 	unsigned long flags, report_flags;
-	bool accepts;
+	bool accepts, profile;
 	int kind, ret;
 
 	if (READ_ONCE(g->stopping))
@@ -750,10 +862,11 @@ static void gsn_rx(struct urb *urb)
 	}
 	kind = gs_decode(g->rx_buf, urb->actual_length, &frame);
 	spin_lock_irqsave(&g->lock, flags);
+	profile = gsn_profile_rx(g, g->rx_buf, urb->actual_length);
 	accepts = gs_runtime_accepts(&g->rt, kind);
 	if (accepts && experimental_tmr && gs_pid_native(g->rt.pid))
 		gs_tmr_receive(&g->tmr, g->rx_buf, urb->actual_length, ktime_get_ns());
-	if (!accepts)
+	if (!accepts && !profile)
 		g->rejected_packets++;
 	else if (kind == GS_PAD_XINPUT || kind == GS_PAD_GIP)
 		g->input_packets++;
@@ -1019,11 +1132,16 @@ static int gsn_release(struct inode *inode, struct file *file)
 	unsigned long flags;
 
 	mutex_lock(&g->io_lock);
-	if (!g->tmr.handle && !g->stopping && (!persistent_mode || !g->boot_handoff) &&
+	if (!g->tmr.handle && !g->profile_handle && !g->stopping &&
+	    (!persistent_mode || !g->boot_handoff) &&
 	    (!g->boot_handoff || g->boot_claimed))
 		gsn_stop(g, true);
 	spin_lock_irqsave(&g->lock, flags);
 	g->rt.owner = 0;
+	g->profile_owner = 0;
+	g->profile_handle = false;
+	g->profile_error = 0;
+	memset(&g->profile_prev, 0, sizeof(g->profile_prev));
 	gs_tmr_close(&g->tmr); /* No synthetic Exit or runtime END on maintenance close. */
 	spin_unlock_irqrestore(&g->lock, flags);
 	mutex_unlock(&g->io_lock);
@@ -2196,7 +2314,7 @@ static int gsn_bootstrap(struct gsn_device *g, const struct gsn_boot_request *re
 	    (gs_pid_native(g->identity.pid) && request->flags))
 		return -EINVAL;
 	mutex_lock(&g->io_lock);
-	if (g->tmr.handle || g->stopping ||
+	if (g->tmr.handle || g->profile_handle || g->stopping ||
 	    (g->identity.pid != 0x100a && !gs_pid_same_instance(g->identity.pid) &&
 	     !(gs_pid_transition_target(g->identity.pid) && g->direct_native)) ||
 	    !g->rt.owner || g->boot) {
@@ -2614,6 +2732,276 @@ static int gsn_tmr_control(struct gsn_device *g, unsigned int cmd, void __user *
 	return ret;
 }
 
+/* Only the six receiver identities with a known configuration map.
+ * The manager also validates the concrete USB layout before opening.
+ */
+static bool gsn_profile_pid(unsigned int pid)
+{
+	return pid == 0x109c || pid == 0x106b || pid == 0x105e ||
+		pid == 0x10bb || pid == 0x10a8 || pid == 0x1004;
+}
+
+/* The service validates logical settings against a fresh, complete snapshot.
+ * Independently limit writes to exact field shapes and values. High-level
+ * selection, reset, calibration and raw commands are not part of this ABI.
+ */
+static bool gsn_profile_byte(unsigned int bank, unsigned int address, u8 v)
+{
+	if (bank == 32)
+		return (address == 0x1f6 && v <= 1) || (address == 0x1f7 && v) ||
+			(address == 0x1f9 && v <= 100);
+	switch (address) {
+	case 0x20 ... 0x23:
+	case 0x153:
+	case 0x173:
+		return v <= 100;
+	case 0x30:
+		return v <= 2;
+	case 0x32:
+	case 0x52:
+		return v <= 4;
+	case 0x151:
+	case 0x152:
+	case 0x171:
+	case 0x172:
+		return v <= 1;
+	case 0xd8:
+	case 0xf4:
+		return !v || v == 0x81 || v == 0x82;
+	case 0x19c:
+		return !v || v == 3;
+	case 0x1b7:
+		return v == 1 || v == 2;
+	default:
+		return false;
+	}
+}
+
+/* Adjacent bytes in long-form deadzone writes must come from the immediately
+ * preceding read. The page split at 0x100 is the only allowed continuation,
+ * and only its exact remaining byte(s) in this bank may follow.
+ */
+static bool gsn_profile_write(struct gsn_profile *prev, const struct gsn_profile *q,
+			      struct gsn_profile *next)
+{
+	static const u8 curves[][10] = {
+		{0, 100, 0, 0, 40, 41, 128, 128, 215, 214},
+		{1, 100, 0, 0, 94, 23, 176, 79, 232, 161},
+		{2, 100, 0, 0, 40, 9, 128, 128, 215, 246}
+	};
+	static const u8 sticks[] = {13, 12, 12, 11};
+	static const u8 triggers[] = {19, 20, 20, 19};
+	unsigned int a = q->address, n = q->length, tail = 0, suffix = 0;
+	const u8 *v = q->data, *continuation;
+
+	if (q->bank != prev->bank || (a & 255) + n > 256)
+		return false;
+	if (prev->operation == GSN_PROFILE_WRITE)
+		return a == 0x100 && n == prev->length && !memcmp(v, prev->data, n);
+	if (prev->operation != GSN_PROFILE_READ)
+		return false;
+	if (q->bank != 32) {
+		if (a >= 0x13f && a <= 0x142)
+			suffix = sticks[a - 0x13f];
+		if (a >= 0x15f && a <= 0x162)
+			suffix = sticks[a - 0x15f];
+		if (a >= 0xcf && a <= 0xd2)
+			suffix = triggers[a - 0xcf];
+		if (a >= 0xeb && a <= 0xee)
+			suffix = triggers[a - 0xeb];
+	}
+	if (suffix) {
+		if (prev->address != a + 1 || prev->length != suffix || v[0] > 100 ||
+		    n != min(suffix + 1, 256 - (a & 255)) || memcmp(v + 1, prev->data, n - 1))
+			return false;
+		tail = suffix + 1 - n;
+		continuation = prev->data + n - 1;
+	} else {
+		if (prev->address != a || prev->length != (a == 0xf8 ? 10 : n))
+			return false;
+		if (n == 1)
+			return gsn_profile_byte(q->bank, a, v[0]);
+		if (q->bank == 32)
+			return false;
+		if (a == 0xb2 || a == 0xb9 || a == 0xc0 || a == 0xc7)
+			return n == 2 && ((!v[0] && !v[1]) || (v[0] == 1 &&
+				((v[1] >= 1 && v[1] <= 20) || v[1] == 31 || v[1] == 32)));
+		if ((a != 0xdc && a != 0xf8 && a != 0x144 && a != 0x164) ||
+		    n != (a == 0xf8 ? 8 : 10) || v[0] >= ARRAY_SIZE(curves) ||
+		    memcmp(v, curves[v[0]], n))
+			return false;
+		tail = 10 - n;
+		continuation = curves[v[0]] + n;
+	}
+	if (tail) {
+		next->operation = GSN_PROFILE_WRITE;
+		next->bank = q->bank;
+		next->length = tail;
+		memcpy(next->data, continuation, tail);
+	}
+	return true;
+}
+
+static int gsn_profile_validate(struct gsn_device *g, struct gsn_profile *q,
+				struct gsn_profile *next)
+{
+	unsigned int len = q->operation == GSN_PROFILE_WRITE ? q->length : 0;
+	unsigned int limit = q->bank == 32 ? 511 : 480;
+
+	if (q->abi_version != GSN_ABI_VERSION || q->reserved || q->length > 55 ||
+	    memchr_inv(q->data + len, 0, sizeof(q->data) - len))
+		return -EINVAL;
+	if (!q->port_token || !q->instance_token || q->port_token != g->identity.port ||
+	    q->instance_token != g->identity.instance)
+		return -ESTALE;
+	if (q->operation == GSN_PROFILE_EPOCH)
+		return q->stream_epoch || g->profile_owner || q->address ||
+			q->bank || q->length ? -EINVAL : 0;
+	if (!q->stream_epoch || q->stream_epoch != g->profile_owner)
+		return -ESTALE;
+	if (g->profile_prev.operation == GSN_PROFILE_WRITE && q->operation != GSN_PROFILE_WRITE)
+		return -EPROTO;
+	if (q->operation == GSN_PROFILE_CURRENT)
+		return !q->bank && !q->address && q->length == 1 ? 0 : -EINVAL;
+	if (!q->length || q->address > limit - q->length ||
+	    (q->bank != 32 && (q->bank < 1 || q->bank > 4)))
+		return -EINVAL;
+	if (q->operation == GSN_PROFILE_READ)
+		return 0;
+	return q->operation == GSN_PROFILE_WRITE &&
+		gsn_profile_write(&g->profile_prev, q, next) ? 0 : -EINVAL;
+}
+
+/* All helpers below take and return io_lock held. Drop it for pacing and
+ * replies so the regular FF/guide/heartbeat worker and PM teardown proceed.
+ * The exclusive file reference pins g even if USB disconnects while asleep.
+ */
+static int gsn_profile_delay(struct gsn_device *g)
+{
+	unsigned long flags;
+	int ret;
+
+	mutex_unlock(&g->io_lock);
+	msleep(30);
+	mutex_lock(&g->io_lock);
+	spin_lock_irqsave(&g->lock, flags);
+	ret = gsn_profile_live(g);
+	spin_unlock_irqrestore(&g->lock, flags);
+	return ret;
+}
+
+static int gsn_profile_heartbeat(struct gsn_device *g)
+{
+	u8 packet[64];
+	int ret;
+
+	gs_heartbeat(packet, gsn_sequence(g));
+	ret = gsn_send(g, packet, 64, false);
+	if (ret)
+		return ret;
+	g->next_heartbeat = jiffies + msecs_to_jiffies(450);
+	return gsn_profile_delay(g);
+}
+
+static int gsn_profile_transfer(struct gsn_device *g, struct gsn_profile_wait *w)
+{
+	struct gsn_profile *q = w->request;
+	bool write = q->operation == GSN_PROFILE_WRITE;
+	u8 packet[64] = {0x0f};
+	unsigned long received;
+	int ret;
+
+	ret = gsn_profile_delay(g);
+	if (ret)
+		return ret;
+	if (write) {
+		ret = gsn_profile_heartbeat(g);
+		if (ret)
+			return ret;
+	}
+	packet[2] = gsn_sequence(g);
+	if (q->operation == GSN_PROFILE_CURRENT) {
+		packet[3] = 1;
+		packet[4] = 0x0b;
+	} else {
+		packet[3] = write ? 0x3c : 5;
+		packet[4] = write ? 3 : 4;
+		packet[5] = q->bank;
+		packet[6] = q->address >> 8;
+		packet[7] = q->address;
+		packet[8] = q->length;
+		if (write)
+			memcpy(packet + 9, q->data, q->length);
+	}
+	ret = gsn_send(g, packet, 64, false);
+	if (ret)
+		return ret;
+	if (write) {
+		/* Submission is not persistence. The service must verify by
+		 * reading back each field and the complete final images.
+		 */
+		ret = gsn_profile_delay(g);
+		return ret ? ret : gsn_profile_heartbeat(g);
+	}
+	mutex_unlock(&g->io_lock);
+	received = wait_for_completion_timeout(&w->done, msecs_to_jiffies(250));
+	mutex_lock(&g->io_lock);
+	return received ? 0 : -ETIMEDOUT;
+}
+
+static int gsn_profile_control(struct gsn_device *g, void __user *user)
+{
+	struct gsn_profile q, next = {};
+	struct gsn_profile_wait w = { .request = &q };
+	unsigned long flags;
+	int ret;
+
+	if (!capable(CAP_SYS_ADMIN))
+		return -EPERM;
+	if (copy_from_user(&q, user, sizeof(q)))
+		return -EFAULT;
+	init_completion(&w.done);
+	mutex_lock(&g->io_lock);
+	if (g->profile_wait || g->tmr.handle) {
+		ret = -EBUSY;
+		goto out;
+	}
+	if (!persistent_mode || !bootstrap_mode || !gsn_profile_pid(g->identity.pid)) {
+		ret = -EOPNOTSUPP;
+		goto out;
+	}
+	g->profile_handle = true;
+	ret = gsn_profile_validate(g, &q, &next);
+	spin_lock_irqsave(&g->lock, flags);
+	if (!ret)
+		ret = gsn_profile_live(g);
+	if (!ret) {
+		if (q.operation == GSN_PROFILE_EPOCH) {
+			g->profile_owner = g->profile_epoch;
+			q.stream_epoch = g->profile_owner;
+		} else {
+			g->profile_wait = &w;
+		}
+	}
+	spin_unlock_irqrestore(&g->lock, flags);
+	if (!ret && q.operation != GSN_PROFILE_EPOCH)
+		ret = gsn_profile_transfer(g, &w);
+	spin_lock_irqsave(&g->lock, flags);
+	g->profile_wait = NULL;
+	if (!ret)
+		ret = gsn_profile_live(g);
+	if (ret && g->profile_owner)
+		g->profile_error = ret;
+	spin_unlock_irqrestore(&g->lock, flags);
+	if (!ret)
+		g->profile_prev = q.operation == GSN_PROFILE_READ ? q : next;
+out:
+	mutex_unlock(&g->io_lock);
+	if (ret)
+		return ret;
+	return copy_to_user(user, &q, sizeof(q)) ? -EFAULT : 0;
+}
+
 static long gsn_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	struct gsn_device *g = file->private_data;
@@ -2626,6 +3014,8 @@ static long gsn_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	unsigned long flags;
 	int ret = 0;
 
+	if (cmd == GSN_PROFILE)
+		return gsn_profile_control(g, user);
 	/* BOOTSTRAP must not hold old io_lock across the USB disconnect. */
 	if (cmd == GSN_GET_INPUT_STATUS || cmd == GSN_PUBLISH_INPUT)
 		return gsn_input_control(g, cmd, user);
@@ -2635,6 +3025,11 @@ static long gsn_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		return gsn_bootstrap(g, &request);
 	}
 	mutex_lock(&g->io_lock);
+	if (g->profile_handle && cmd != GSN_GET_INFO && cmd != GSN_GET_SAMPLE &&
+	    cmd != GSN_GET_BOOT_STATUS) {
+		ret = -EBUSY;
+		goto out;
+	}
 	if (cmd == GSN_TMR_GET || cmd == GSN_TMR_COMMAND) {
 		ret = gsn_tmr_control(g, cmd, user);
 		goto out;
@@ -2985,6 +3380,7 @@ static void gsn_quiesce(struct gsn_device *g, int state, int error, bool suspend
 	g->stopping = true;
 	g->publication_cancelled = true;
 	gs_tmr_invalidate(&g->tmr, error);
+	g->profile_seen = 0;
 	gs_runtime_halt(&g->rt, state, error);
 	spin_unlock_irqrestore(&g->lock, flags);
 	mutex_unlock(&g->io_lock);
