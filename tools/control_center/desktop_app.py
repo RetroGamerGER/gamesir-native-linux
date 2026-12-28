@@ -21,6 +21,7 @@ def run(app, base):
     from desktop_inputs import LiveReader, unrecognized_usb
     from desktop_vibration import pulse
     from compact import CompactModel
+    from eight_model import EightModel, inventory
 
     try:
         payload = load_payload(base)
@@ -39,8 +40,10 @@ def run(app, base):
         return CompactModel(model, LiveReader(), calibration, vibrate=pulse,
                             update=updater.check if updater else None)
 
-    engine = create_desktop(DesktopController(payload, status_reader=read_manager_status, usb_reader=unrecognized_usb),
-                            compact_factory=dashboard, auto_install=True, updater=updater, forwarded=forwarded)
+    controller = DesktopController(payload, status_reader=read_manager_status, usb_reader=unrecognized_usb,
+                                   eight_reader=inventory if payload else None)
+    engine = create_desktop(controller, compact_factory=dashboard, auto_install=True, updater=updater,
+                            forwarded=forwarded, eight_factory=EightModel)
     try:
         if forwarded and (not updater or engine.qml_errors or not updater.accept()):
             return 2
@@ -63,6 +66,14 @@ def smoke(base):
     from desktop_ui import create_desktop
     from stick_calibration import Calibration
     from tmr_client import load_pins
+    from eight_model import Channel, EightModel
+    from eight_access import RULE
+    from desktop_pins import EIGHT_ACCESS
+    import hashlib
+    if hashlib.sha256(Path(__file__).with_name('eight_access.py').read_bytes()).hexdigest() != EIGHT_ACCESS:
+        raise RuntimeError('Invalid packaged 8K access pin')
+    if b'0928' not in RULE or not Path(__file__).with_name('Deadband-MIT.txt').is_file():
+        raise RuntimeError('Missing 8K profiles or notices')
     # Ensure all adapters are included without opening devices or a real session.
     import gamesir_haptics
     import desktop_inputs
@@ -146,6 +157,39 @@ def smoke(base):
         raise RuntimeError('Desktop self-test timed out at ' + phase)
 
     with tempfile.TemporaryDirectory() as temp:
+        # Exercise the real packaged 8K panel without accessing USB or system rules.
+        class Eight(Synthetic):
+            def inspect(self):
+                return dict(super().inspect(), eight=device)
+
+            def profile(self):
+                return 1
+
+            @staticmethod
+            def installed():
+                return False
+
+        for distro in PLATFORMS:
+            device = dict(pid='0928', kind='preview', port='2-1', instance='simulated')
+            fake = Eight(distro, None, '0928')
+            channel = Channel(lambda: device, lambda info: fake, fake)
+            engine = create_desktop(fake, Path(temp) / 'preview.ini', auto_install=True,
+                                    compact_factory=lambda setup: CompactModel(setup, fake, None),
+                                    eight_factory=lambda setup: EightModel(setup, channel))
+            model = engine.desktop_model
+            try:
+                wait(lambda: model.eight.visible, '8K identification')
+                model.eight.reload()
+                wait(lambda: model.eight.view['connected'], '8K live preview')
+                if (model.eight.view['canSave'] or fake.calls or engine.qml_errors
+                        or not engine.window.findChild(QObject, 'eightDashboard')
+                        or engine.window.grabWindow().isNull()):
+                    raise RuntimeError('Invalid packaged 8K preview')
+            finally:
+                model.shutdown()
+                engine.window.close()
+                engine.deleteLater()
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         # All native editions share the same explicit calibration and motor actions.
         cases = [(None, pid) for pid in EDITIONS]
         cases.extend((previous, '109c') for previous in PREDECESSORS)
@@ -267,7 +311,7 @@ def smoke(base):
                 engine.window.close()
                 engine.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    print(f'PASS: CachyOS and Garuda auto-install, upgrades from {PREDECESSORS} to {TARGET}, '
+    print(f'PASS: 8K preview without package actions, CachyOS and Garuda auto-install, upgrades from {PREDECESSORS} to {TARGET}, '
           'receiver status and pause, native/failed/absent/stock return, explicit recovery button, '
           f'live sticks, calibration and vibration on all {len(EDITIONS)} G7 Pro receivers, repair and removal '
           '(synthetic), isolated payload probe, 0 system changes')

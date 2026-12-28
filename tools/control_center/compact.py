@@ -89,8 +89,11 @@ class CompactModel(QObject):
     def reserved(self):
         return bool(self.dialog or self.task or self.live.inUse)
 
+    def eight_panel(self):
+        return bool(getattr(self.setup, 'eight', None) and self.setup.eight.visible)
+
     def panel(self):
-        return (not self.setup.closed and not self.setup.update_phase and not self.setup.review
+        return (not self.eight_panel() and not self.setup.closed and not self.setup.update_phase and not self.setup.review
                 and not (self.setup.job and self.setup.job.action)
                 and self.setup.snapshot['state'] in PANELS and bool(self.setup.snapshot.get('installed')))
 
@@ -422,7 +425,8 @@ class CompactModel(QObject):
 
     @Slot(str)
     def action(self, name):
-        if self.reserved() or not self.panel() or self.setup.job or self.live.blocked:
+        eight = name == 'updates' and self.eight_panel() and self.setup.eight.allowed()
+        if self.reserved() or not (eight or self.panel()) or self.setup.job or self.live.blocked:
             return
         info = self.view
         if name == 'recover':
@@ -462,7 +466,7 @@ class CompactModel(QObject):
 
             def compare():
                 from package_alpm import version_compare
-                available = version_compare(TARGET, installed) > 0
+                available = not eight and bool(installed) and version_compare(TARGET, installed) > 0
                 local = 'bundled' if available else ''
                 if self.update is None:
                     return 'offline', local, '', None

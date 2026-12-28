@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 
 from test_desktop_ui import Controller, fixture, ROOT
 from compact import CompactModel, EMPTY
+from compact_catalog import APP_VERSION
 from gyro_pose import GyroPose
 from g7_family import EXPERIMENTAL_PIDS
 from desktop_client import DesktopController
@@ -19,6 +20,9 @@ from stick_calibration import Calibration
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
+
+
+FUTURE = '0.1.0.alpha' + str(int(APP_VERSION.split('alpha')[-1]) + 1)
 
 
 class GyroRotation(unittest.TestCase):
@@ -86,7 +90,7 @@ class Compact(unittest.TestCase):
                                               error='', gyro=[1, 0, -.5], buttons=['L4'], lt=.5)
         self.vibrate = Mock(return_value='ok')
         self.calibrate = Mock()
-        self.update = Mock(return_value=({'app': {'version': '0.1.0.alpha33'},
+        self.update = Mock(return_value=({'app': {'version': APP_VERSION},
                                           'driver': {'version': TARGET}}, b'fixture'))
 
     def open(self, initial=None, auto=True, *, updater=None, forwarded=False):
@@ -188,7 +192,7 @@ class Compact(unittest.TestCase):
     def test_manual_check_hands_off_verified_bytes_and_closes_dialog_once(self):
         updater = Mock()
         updater.run.side_effect = ['local', 'cancelled']
-        self.update.return_value = ({'app': {'version': '0.1.0.alpha34'},
+        self.update.return_value = ({'app': {'version': FUTURE},
                                      'driver': {'version': '0.1.0.alpha3-38'}}, b'future')
         self.open(updater=updater)
         self.model.setAutomaticUpdates(False)
@@ -651,7 +655,7 @@ class Compact(unittest.TestCase):
         def slow(cancelled, *, previous):
             started.set()
             unblock.wait(3)
-            return {'app': {'version': '0.1.0.alpha34'}, 'driver': {'version': TARGET}}, b'late'
+            return {'app': {'version': FUTURE}, 'driver': {'version': TARGET}}, b'late'
         self.update.side_effect = slow
         self.open()
         self.addCleanup(unblock.set)
@@ -669,13 +673,13 @@ class Compact(unittest.TestCase):
 
     def test_signed_app_update_with_unchanged_driver_and_failed_recheck(self):
         self.open()
-        self.update.return_value = ({'app': {'version': '0.1.0.alpha34'},
+        self.update.return_value = ({'app': {'version': FUTURE},
                                      'driver': {'version': TARGET}}, b'fixture')
         self.panel.action('updates')
         self.wait(lambda: not self.panel.task)
         self.assertEqual(self.panel.view['updateStatus'], 'published')
-        self.assertEqual(self.panel.view['remoteApp'], '0.1.0.alpha34')
-        self.assertIn('0.1.0.alpha34', self.window.findChild(QObject, 'compactUpdateSource').property('text'))
+        self.assertEqual(self.panel.view['remoteApp'], FUTURE)
+        self.assertIn(FUTURE, self.window.findChild(QObject, 'compactUpdateSource').property('text'))
         self.window.findChild(QObject, 'compactDialog').close()
         self.wait(lambda: not self.panel.reserved())
         self.update.side_effect = ValueError('untrusted')

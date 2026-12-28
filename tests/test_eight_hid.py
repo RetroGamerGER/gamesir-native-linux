@@ -1,0 +1,463 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""Isolated fake sysfs, hidraw fd and monotonic clock. No host USB access."""
+from collections import deque
+import errno
+import os
+from pathlib import Path
+import stat
+import struct
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/control_center'))
+import eight_hid as h
+
+
+# Vendor-defined FF00 page, 63-byte reports (64 including ID).
+DESCRIPTOR = bytes.fromhex('06 00 ff 09 01 a1 01 75 08 95 3f '
+                           '85 0f 91 02 85 10 81 02 85 12 81 02 c0')
+
+
+def telemetry():
+    data = bytearray(64)
+    data[:6] = bytes([18, 128, 128, 128, 128, 8])
+    data[36] = 87
+    return data
+
+
+class Codec(unittest.TestCase):
+    def test_strict_report_lengths_types_and_directions(self):
+        self.assertTrue(h._vendor_descriptor(DESCRIPTOR))
+        for bad in (b'', DESCRIPTOR[:-4], DESCRIPTOR + b'\x85',
+                    DESCRIPTOR.replace(b'\x00\xff', b'\x01\x00'),
+                    DESCRIPTOR.replace(b'\x91', b'\x81'),
+                    DESCRIPTOR.replace(b'\x3f', b'\x40'),
+                    DESCRIPTOR.replace(b'\x10', b'\x11'),
+                    DESCRIPTOR + DESCRIPTOR):
+            with self.subTest(bad=bad):
+                self.assertFalse(h._vendor_descriptor(bad))
+
+    def test_all_controls(self):
+        data = telemetry()
+        zero = h.decode(data)
+        self.assertEqual((zero['lx'], zero['ly'], zero['buttons'], zero['gyro']), (0., 0., [], []))
+        data[1:7] = bytes((0, 0, 255, 255, 0xf1, 0xff))
+        data[8:10] = bytes((255, 127))
+        data[60], data[63] = 0x3b, 3
+        s = h.decode(data)
+        self.assertEqual((s['lx'], s['ly'], s['rx'], s['ry']), (-1., 1., 1., -1.))
+        self.assertEqual((s['lt'], s['rt']), (1., 127/255))
+        self.assertCountEqual(s['buttons'], 'A B X Y LB RB Select Start L3 R3 Home Share L4 R4 M L5 R5 Up Right'.split())
+        for bit, label in ((1, 'L5'), (2, 'R5')):
+            data = telemetry()
+            data[63] = bit
+            self.assertEqual(h.decode(data)['buttons'], [label])
+
+    def test_edition_specific_charging_and_bad_percentage(self):
+        data = telemetry()
+        for b30, b35, expected in ((10, 0, False), (27, 0, True), (26, 1, True), (0, 1, True)):
+            data[30], data[35] = b30, b35
+            self.assertEqual(h.decode(data)['charging'], expected)
+        for value in (0, 100, 101, 255):
+            data[36] = value
+            self.assertEqual(h.decode(data)['battery'], value if value <= 100 else -1)
+
+    def test_empty_short_other_and_oversized(self):
+        for data in (b'', bytes(64), b'\x12' + bytes(63), telemetry()[:-1], telemetry() + b'\x00'):
+            with self.assertRaises(h.EightError):
+                h.decode(data)
+
+
+class Nodes(dict):
+    __truediv__ = dict.__getitem__
+
+
+class Rig(unittest.TestCase):
+    """Use only fabricated device nodes, never /sys or /dev."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.usb = self.root / 'usb'
+        self.usb.mkdir()
+        boot = self.root / 'boot'
+        boot.write_text('a-unique-boot-id')
+        self.clock = 10.
+        self.node = SimpleNamespace(st_mode=stat.S_IFCHR, st_dev=11, st_ino=15, st_rdev=os.makedev(244, 2))
+        self.opens, self.closed, self.writes = [], [], []
+        self.queue = deque()
+        self.access = self.online = self.respond = self.switch = True
+        self.bank = 1
+        self.uid = 1000
+        self.short_command = None
+        self.runtime_pid = None
+        self.message = telemetry()
+        self.register = {(1, 0x2e): b'\x02'}
+        endpoint = SimpleNamespace(lstat=lambda: self.node)
+        fake = SimpleNamespace(**vars(os))
+        fake.geteuid = lambda: self.uid
+        fake.access = lambda node, mode: self.access
+        fake.open = self.open_fd
+        fake.fstat = lambda fd: self.node
+        fake.close = self.closed.append
+        fake.read, fake.write = self.read, self.write
+        self.stat = SimpleNamespace(ioctl=self.ioctl, flock=lambda fd, flags: None, LOCK_EX=2, LOCK_NB=4)
+        replacement = patch.multiple(h, USB=self.usb, BOOT=boot, DEV=Nodes(hidraw2=endpoint),
+                                     os=fake, fcntl=self.stat,
+                                     select=SimpleNamespace(select=self.wait),
+                                     time=SimpleNamespace(monotonic=lambda: self.clock, sleep=self.advance))
+        replacement.start()
+        self.addCleanup(replacement.stop)
+
+    def advance(self, seconds):
+        self.clock += seconds
+
+    def wait(self, read, write, error, timeout):
+        if not self.queue:
+            self.advance(timeout)
+        return ([55] if self.queue else [], [], [])
+
+    def create(self, pid='1035', port='3-2.1', name='Xbox 360 Controller for Windows', desc=DESCRIPTOR):
+        usb = self.usb / port
+        usb.mkdir()
+        for key, value in (('idVendor', '3537'), ('idProduct', pid), ('busnum', '3'),
+                           ('devnum', '21'), ('bConfigurationValue', '1'), ('product', name)):
+            (usb / key).write_text(value + '\n')
+        interface = usb / (port + ':1.1')
+        interface.mkdir()
+        (interface / 'driver').symlink_to(self.root / 'usbhid')
+        for field, value in [('bInterfaceClass', '03'), ('bInterfaceNumber', '01'), ('bAlternateSetting', ' 0')]:
+            (interface / field).write_text(value)
+        hid = interface / ('0003:3537:' + pid.upper() + '.0001')
+        raw = hid / 'hidraw' / 'hidraw2'
+        raw.mkdir(parents=True)
+        (hid / 'report_descriptor').write_bytes(desc)
+        (raw / 'dev').write_text('244:2')
+        self.runtime_pid = int(pid, 16)
+        return usb
+
+    def session(self):
+        s = h.Session(h.scan())
+        self.addCleanup(s.close)
+        return s
+
+    def open_fd(self, node, flags):
+        self.assertTrue(flags & os.O_NOFOLLOW)
+        self.assertTrue(flags & os.O_NONBLOCK)
+        self.opens.append(node)
+        if not self.access:
+            raise PermissionError
+        return 55
+
+    def ioctl(self, fd, code, buffer):
+        self.assertEqual((fd, code, len(buffer)), (55, 0x80084803, 8))
+        return struct.pack('=IHH', 3, 0x3537, self.runtime_pid)
+
+    def read(self, fd, n):
+        self.assertEqual((fd, n), (55, 65))
+        if not self.queue:
+            raise BlockingIOError
+        return bytes(self.queue.popleft())
+
+    def write(self, fd, packet):
+        self.assertEqual((fd, len(packet), packet[0]), (55, 64, 15))
+        self.writes.append(packet)
+        op = packet[1]
+        if self.short_command == op:
+            return 15
+        if self.online and op != 32:
+            self.queue.append(self.message)
+        if op == 11 and self.respond:
+            self.queue.append(bytes((16, 12, self.bank)) + bytes(61))
+        if op == 7 and self.switch:
+            self.bank = packet[2]
+        if op in (3, 4):
+            key = packet[2], int.from_bytes(packet[3:5], 'big')
+            width = packet[5]
+            if op == 3:
+                self.register[key] = packet[6:6+width]
+            elif self.respond:
+                part = self.register.get(key, bytes(width))
+                self.queue.append((b'\x10\x05' + packet[2:6] + part).ljust(64, b'\0'))
+        return 64
+
+
+class Inventory(Rig):
+    def test_profile_pairs(self):
+        pairs = (('10c7', '10c8'), ('10c5', '10c6'), ('1032', '1033'), ('10b7', '10b9'),
+                 ('1034', '1035'), ('0913', '0914'))
+        self.assertEqual(h.WIRED, {k for k, _ in pairs})
+        self.assertEqual(h.RECEIVERS, {k for _, k in pairs})
+        self.assertEqual(h.WIRED & h.RECEIVERS, set())
+
+    def test_inventory_ignores_standard_models_and_ambiguous_names(self):
+        self.assertIsNone(h.scan())
+        for number, pid in enumerate('100a 109c 0924 106b 105e 1004 0575 0927'.split(), 1):
+            self.create(pid, f'3-{number}', name='GameSir-Cyclone 2' if pid == '0575' else 'GameSir G7 Pro')
+        self.assertIsNone(h.scan())
+        u = self.create('10cc', '3-11')
+        (u / '3-11:1.1' / 'bInterfaceClass').write_text('ff')
+        self.assertIsNone(h.scan())
+        self.assertFalse(self.opens)
+
+    def test_unverified_never_opens_or_transmits(self):
+        for i, pid in enumerate('10c9 10ca 10cb 10cc 10cd 10ce 10fb 10fc 10fd 10fe 10b8 0575'.split(), 1):
+            with self.subTest(pid=pid):
+                u = self.create(pid, name='Gamepad')
+                s = self.session()
+                self.assertEqual(s.info['kind'], {'10b8': 'fallback', '0575': 'idle'}.get(pid, 'unverified'))
+                self.assertFalse(s.sample()['connected'])
+                for method, args in [(s.profile, ()), (s.write, (1, 46, [2])),
+                                     (s.select, (1,)), (s.pulse, ('left',)), (s.read, (1, 46, 1))]:
+                    with self.assertRaises(h.EightError):
+                        method(*args)
+                u.rename(self.root / f'gone-{i}')
+        self.assertFalse(self.opens or self.writes)
+
+    def test_only_explicit_phantom_identity_can_use_preview(self):
+        u = self.create('0928')
+        s = self.session()
+        self.assertEqual(s.info['kind'], 'preview')
+        self.assertTrue(s.sample()['connected'])
+        self.assertEqual(s.profile(), 1)
+        self.assertEqual(s.read(1, 46, 1), b'\x02')
+        for fn, args in ((s.select, (3,)), (s.write, (1, 46, b'\x05')), (s.pulse, ('right',))):
+            with self.assertRaisesRegex(h.EightError, 'unverified'):
+                fn(*args)
+        self.assertEqual(set(x[1] for x in self.writes), {242, 11, 4})
+        u.rename(self.root / 'gone')
+        for name in ('GameSir-G7 Pro 8K', 'GameSir Phantom Blade Zero', 'PHANTOM-BLADE 0'):
+            device = self.create('0927', name=name)
+            self.assertEqual(h.scan()['kind'], 'unverified')
+            device.rename(self.root / name)
+
+    def test_multiple_and_dock(self):
+        self.create('0575', '3-1', 'Gamepad')
+        self.create('10c7')
+        self.assertEqual(h.scan()['kind'], 'wired')
+        self.create('1035', '3-3')
+        self.assertEqual(h.scan()['kind'], 'multiple')
+        self.assertFalse(self.session().sample()['connected'])
+        self.assertFalse(self.opens)
+
+
+class Session(Rig):
+    def test_all_twelve_active_identities_and_zero_accidental_changes(self):
+        for pid in sorted(h.WIRED | h.RECEIVERS):
+            with self.subTest(pid=pid):
+                source = self.create(pid)
+                s = self.session()
+                self.assertEqual(s.info['kind'], 'wired' if pid in h.WIRED else 'receiver')
+                self.assertTrue(s.sample()['connected'])
+                self.assertEqual(s.profile(), 1)
+                s.close()
+                source.rename(self.root / pid)
+        self.assertEqual({x[1] for x in self.writes}, {242, 11})
+
+    def test_8000_reports_per_second_over_a_bounded_hidraw_queue(self):
+        # 8,000 reports arrive every second. As in Linux hidraw, discard
+        # overflow. The displayed value should come from the newest retained
+        # packet, never the first frame left over from a previous cycle.
+        self.create()
+        s = self.session()
+        self.assertTrue(s.sample()['connected'])
+        self.online = False  # stream model below supplies all the reports
+        generated = 0
+        for tick in range(1, 91):
+            self.advance(1/30)
+            deadline = 8000 * tick // 30
+            while generated < deadline:
+                if len(self.queue) < 63:
+                    frame = telemetry()
+                    frame[36] = generated % 101
+                    self.queue.append(frame)
+                generated += 1
+            last_charge = self.queue[-1][36]
+            self.assertEqual(s.sample()['battery'], last_charge)
+            self.assertFalse(self.queue)
+        self.assertEqual(generated, 24000)
+        self.assertTrue(all(packet[1] == 242 for packet in self.writes))
+        self.assertLessEqual(len(self.writes), 7)
+
+    def test_full_settings_load_and_rate_reconnect(self):
+        import eight_settings
+        d = self.create()
+        s = self.session()
+        for a in (0x357, 0x377, 0x397, 0x3bb):
+            self.register[1, a] = bytes.fromhex('0037')
+            self.register[1, a+2] = bytes.fromhex('03e8')
+        initial = eight_settings.load(s)
+        self.assertLess(self.clock, 11.2)
+        self.assertEqual(initial['rate'], 1000)
+        self.assertEqual(eight_settings.apply(s, s.info, initial, {'rate': 8000},
+                                             self.root / 'backups'), 'reconnect')
+        self.assertEqual(self.writes[-1][:7], bytes((15, 3, 1, 0, 46, 1, 5)))
+        (d / 'devnum').write_text('33')
+        with self.assertRaisesRegex(h.EightError, 'changed'):
+            s.read(1, 46, 1)
+        s.close()
+        self.queue.clear()
+        reopened = self.session()
+        self.assertNotEqual(s.info['instance'], reopened.info['instance'])
+        self.assertEqual(eight_settings.load(reopened)['rate'], 8000)
+        self.assertEqual([x[1] for x in self.writes].count(3), 1)
+
+    def test_second_receiver_blocks_changes_during_active_session(self):
+        self.create()
+        s = self.session()
+        self.assertTrue(s.sample()['connected'])
+        self.create('10c6', '3-3')
+        for method, args in ((s.pulse, ('left',)), (s.write, (1, 46, [2])), (s.select, (2,))):
+            with self.assertRaisesRegex(h.EightError, 'changed'):
+                method(*args)
+        self.assertFalse(any(packet[1] in (3, 7, 32) for packet in self.writes))
+
+    def test_wrong_interface_untrusted_descriptor_and_unexpected_fd(self):
+        usb = self.create(desc=DESCRIPTOR.replace(b'\x0f', b'\x0e'))
+        s = self.session()
+        self.assertEqual(s.sample()['error'], 'unverified')
+        interface = usb / '3-2.1:1.1'
+        (interface / '0003:3537:1035.0001/report_descriptor').write_bytes(DESCRIPTOR)
+        (interface / 'bInterfaceClass').write_text('ff')
+        self.assertEqual(s.sample()['error'], 'protocol')
+        self.assertFalse(self.opens)
+        (interface / 'bInterfaceClass').write_text('03')
+        self.runtime_pid = 0x109c
+        self.assertEqual(s.sample()['error'], 'protocol')
+        self.assertFalse(self.writes)
+        self.assertEqual(self.closed, [55])
+
+    def test_permissions_conflicts_and_recovery(self):
+        self.create()
+        s = self.session()
+        self.uid = 0
+        self.assertEqual(s.sample()['error'], 'permission')
+        self.uid, self.access = 1000, False
+        self.assertEqual(s.sample()['error'], 'permission')
+        self.access = True
+        with patch.object(self.stat, 'flock', side_effect=BlockingIOError(errno.EAGAIN, 'locked')):
+            self.assertEqual(s.sample()['error'], 'busy')
+        self.assertFalse(self.writes)
+        self.assertTrue(s.sample()['connected'])
+        self.access = False
+        self.assertEqual(s.sample()['error'], 'permission')
+        self.assertEqual(len(self.writes), 1)
+
+    def test_reenumeration_does_not_follow_reused_pid_and_path(self):
+        u = self.create()
+        s = self.session()
+        self.assertTrue(s.sample()['connected'])
+        (u / 'devnum').write_text('22')
+        self.assertEqual(s.sample()['error'], 'changed')
+        with self.assertRaisesRegex(h.EightError, 'changed'):
+            s.select(2)
+        self.assertNotEqual(h.scan()['instance'], s.info['instance'])
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.closed, [55])
+
+    def test_latest_report_wins_and_heartbeat_is_not_per_frame(self):
+        self.create()
+        s = self.session()
+        for n in range(60):
+            self.advance(1/30)
+            for x in range(63):
+                data = telemetry()
+                data[1] = x + n
+                self.queue.append(data)
+            self.message = data
+            self.assertEqual(s.sample()['lx'], (62 + n - 128)/128)
+        self.assertEqual(self.writes, [b'\x0f\xf2' + bytes(62)]*4)
+        self.online = False
+        self.advance(.35)
+        self.queue.append(telemetry())
+        self.assertEqual(s.sample()['error'], 'offline')
+        self.queue.append(telemetry())
+        self.assertTrue(s.sample()['connected'])
+        self.queue.append(b'\x12' + bytes(63))
+        self.assertEqual(s.sample()['error'], 'offline')
+        self.queue.append(b'\x12')
+        self.assertEqual(s.sample()['error'], 'protocol')
+
+    def test_configuration_round_trip_and_select_guard(self):
+        self.create()
+        s = self.session()
+        self.assertEqual(s.profile(), 1)
+        self.assertEqual(s.read(1, 46, 1), b'\x02')
+        self.assertTrue(s.write(1, 46, b'\x05'))
+        self.assertIn(b'\x0f\x03\x01\x00\x2e\x01\x05' + bytes(57), self.writes)
+        self.assertEqual(s.read(1, 46, 1), b'\x05')
+        self.assertTrue(s.select(4))
+        self.assertEqual(s.profile(), 4)
+        self.switch = False
+        with self.assertRaisesRegex(h.EightError, 'changed'):
+            s.select(1)
+        with self.assertRaisesRegex(h.EightError, 'changed'):
+            s.write(1, 46, [2])
+
+    def test_refuse_arbitrary_registers_and_profile_numbers(self):
+        self.create()
+        s = self.session()
+        for args in ((1, 47, [2]), (1, 46, [2, 0]), (0, 46, [2]), (1, 46, []),
+                     (1, 46, [True]), (1, 46, ['unknown']), (1, 65535, [2, 3])):
+            with self.assertRaises(h.EightError):
+                s.write(*args)
+        for n in (False, 0, 5, 255):
+            with self.assertRaises(h.EightError):
+                s.select(n)
+        with self.assertRaises(h.EightError):
+            s.read(32, 0, 57)
+        with self.assertRaises(h.EightError):
+            s.pulse('lt')
+        self.assertFalse(self.opens or self.writes)
+
+    def test_discard_stale_and_mismatched_register_replies(self):
+        self.create()
+        s = self.session()
+        self.respond = False
+        self.queue.append(b'\x10\x05\x01\x00\x2e\x01\x05' + bytes(57))
+        def unrelated(read, write, error, timeout):
+            self.advance(.05)
+            self.queue.append(b'\x10\x05\x02\x00\x2e\x01\x05' + bytes(57))
+            return [55], [], []
+        with patch.object(h.select, 'select', side_effect=unrelated):
+            with self.assertRaisesRegex(h.EightError, 'timeout'):
+                s.read(1, 46, 1)
+        self.assertEqual([x[1] for x in self.writes].count(4), 2)
+        self.assertLess(self.clock, 11)
+
+    def test_pulse_is_limited_and_stops_even_on_short_write(self):
+        self.create()
+        s = self.session()
+        self.assertTrue(s.pulse('right'))
+        self.assertEqual(self.writes[-2][:6], bytes((15, 32, 102, 85, 0, 102)))
+        self.assertEqual(self.writes[-1], bytes((15, 32, 102, 85)) + bytes(60))
+        self.assertLess(self.clock, 10.5)
+        self.advance(.1)
+        self.short_command = 32
+        with self.assertRaisesRegex(h.EightError, 'protocol'):
+            s.pulse('left')
+        self.assertEqual(self.writes[-2][:6], bytes((15, 32, 102, 85, 102, 0)))
+        self.assertEqual(self.writes[-1], bytes((15, 32, 102, 85)) + bytes(60))
+
+    def test_pulse_resumes_only_with_fresh_report(self):
+        self.create()
+        s = self.session()
+        self.assertTrue(s.pulse('left'))
+        self.queue.append(telemetry())
+        def fresh(read, write, error, timeout):
+            self.advance(.004)
+            after = telemetry()
+            after[36] = 64
+            self.queue.append(after)
+            return read, [], []
+        with patch.object(h.select, 'select', side_effect=fresh):
+            self.assertEqual(s.sample()['battery'], 64)
+        self.assertLess(self.clock, 10.5)
+
+
+if __name__ == '__main__':
+    unittest.main()

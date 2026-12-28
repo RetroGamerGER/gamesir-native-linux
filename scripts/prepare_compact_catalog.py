@@ -15,7 +15,7 @@ from desktop_plan import REVIEW
 from package_wire import encode
 
 
-RELEASE_REVISION = 15
+RELEASE_REVISION = 16
 
 
 def measure(path):

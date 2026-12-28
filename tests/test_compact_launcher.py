@@ -140,18 +140,18 @@ class Launcher(unittest.TestCase):
             self.app._legacy_cleanup(None, True)
 
     def test_alpha_comments_after_pre_alpha_parent_handles_promotion(self):
-        self.setup_menu(versioned=False, starter=32, previous=None, target=33)
+        self.setup_menu(versioned=False, starter=32, previous=None, target=34)
         old = 'Comment[de]=GameSir-Treiber einrichten, reparieren und entfernen (PRE-ALPHA)'
         self.text = self.text.replace('Comment[de]=Controller einrichten', old)
         self.entry.write_text(self.text)
         self.after_parent()  # Wrong starter bytes, do not edit.
         self.assertEqual(self.entry.read_text(), self.text)
         with patch.object(menu, 'refresh_comments'):
-            self.promote(33, None)  # Simulate the old parent's original comments.
+            self.promote(34, None)  # Simulate the old parent's original comments.
         self.assertEqual(self.entry.read_text(), self.text)
         self.after_parent()
         self.text = self.text.replace('(PRE-ALPHA)', '(ALPHA)')
-        self.verify_pair(33, 32)
+        self.verify_pair(34, 32)
 
     def test_alpha_comments_wait_for_complete_promotion_and_retry_safely(self):
         self.setup_menu(versioned=False, starter=32, previous=None, target=33)
@@ -348,18 +348,18 @@ class Launcher(unittest.TestCase):
 
     def test_broken_ack_never_switches_menu(self):
         self.setup_menu(starter=28, previous=None, target=31)
-        self.download(33)
+        self.download(34)
         def broken(path, record, commit, cancelled):
             commit()
             raise BrokenPipeError()
         self.app.start = broken
         with self.assertRaises(BrokenPipeError):
-            self.app._open(self.versions[33], self.raw[33], True, lambda: False, lambda *args: None)
+            self.app._open(self.versions[34], self.raw[34], True, lambda: False, lambda *args: None)
         self.assertEqual(self.store.installed(), self.raw[31])
         self.assertEqual(self.paths[31].read_bytes(), self.data[31])
         self.assertEqual(self.start.read_bytes(), self.data[28])
         self.assertFalse(self.stable.exists())
-        self.assertIsNone(self.store.pending_menu(self.versions[33]))
+        self.assertIsNone(self.store.pending_menu(self.versions[34]))
 
     def retry_stable(self):
         os.environ['APPIMAGE'] = str(self.stable)

@@ -8,6 +8,7 @@ Item {
     id: screen
     readonly property var panel: compact
     readonly property var v: panel.view
+    readonly property bool eight: typeof eightModel !== "undefined" && !!eightModel && eightModel.view.visible
     readonly property bool german: desktopModel.language === "de"
     function t(de, en) { return german ? de : en }
     readonly property bool updating: desktopModel.updateView.active
@@ -275,7 +276,8 @@ Item {
                     color: "#f0f3f5"
                     text: ({
                         ahead: screen.t("Die lokale App ist neuer als die Version auf GitHub.", "The local app is newer than the GitHub release."),
-                        current: screen.t("App und Treiber sind aktuell.", "The app and driver are up to date."),
+                        current: screen.eight ? screen.t("App ist aktuell.", "The app is up to date.")
+                            : screen.t("App und Treiber sind aktuell.", "The app and driver are up to date."),
                         published: screen.t("Eine neuere AppImage ist auf GitHub verfügbar.", "A newer AppImage is available on GitHub."),
                         bundled: screen.t("Eine neuere Version liegt im AppImage. Wähle Reparieren, um sie zu installieren.", "The AppImage contains a newer version. Choose Repair to install it.")
                     })[screen.v.updateStatus] || ""
@@ -283,8 +285,9 @@ Item {
                 LabelLine {
                     visible: tools.tool === "updates"
                     text: "AppImage    " + screen.v.appVersion + "\n"
-                        + screen.t("Installierter Treiber", "Installed driver") + "    " + screen.v.installed + "\n"
-                        + screen.t("Im AppImage", "In the AppImage") + "    " + screen.v.bundled
+                        + (screen.eight ? screen.t("Der 8K nutzt den HID-Zugriff der App.", "8K uses in-app HID access.")
+                            : screen.t("Installierter Treiber", "Installed driver") + "    " + screen.v.installed + "\n"
+                        + screen.t("Im AppImage", "In the AppImage") + "    " + screen.v.bundled)
                 }
                 LabelLine {
                     visible: tools.tool === "updates"
@@ -294,7 +297,7 @@ Item {
                         : screen.v.result === "offline" ? screen.t("Diese Vorschau vergleicht nur den mitgelieferten Treiber. Die Online-Prüfung ist noch nicht aktiv.", "This preview only compares the bundled driver. Online checks are not enabled yet.")
                         : screen.v.result === "error" ? screen.t("Kein gültiger Update-Katalog verfügbar. Nur die lokalen Versionen wurden verglichen.", "No verified update catalog available. Only local versions were compared.")
                         : screen.t("Auf GitHub", "On GitHub") + "    " + screen.v.remoteApp
-                            + screen.t("  ·  Treiber ", "  ·  Driver ") + screen.v.result
+                            + (screen.eight ? "" : screen.t("  ·  Treiber ", "  ·  Driver ") + screen.v.result)
                 }
             }
         }

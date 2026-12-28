@@ -16,7 +16,7 @@ import zipfile
 
 from artifacts import BackendError
 from desktop_inputs import NATIVE_PIDS
-from desktop_plan import (PUBLIC_35, PUBLIC_36, STEPS, TARGET, check_core, fault, inspect_plan, require_action, view)
+from desktop_plan import (PLATFORMS, PUBLIC_35, PUBLIC_36, STEPS, TARGET, check_core, fault, inspect_plan, require_action, view)
 from desktop_tmr import ARCHIVES, INTEGRATIONS, STEAM, check_archive
 from package_host import protected
 from package_wire import decode
@@ -234,12 +234,14 @@ def with_manager(result, manager):
 
 
 class DesktopController:
-    def __init__(self, payload, *, inspect=inspect_plan, uid=None, status_reader=None, usb_reader=None):
+    def __init__(self, payload, *, inspect=inspect_plan, uid=None, status_reader=None, usb_reader=None,
+                 eight_reader=None):
         self.payload = payload
         self.uid = os.getuid() if uid is None else uid
         self.inspect_plan = inspect
         self.status_reader = status_reader
         self.usb_reader = usb_reader
+        self.eight_reader = eight_reader
         self.lock = threading.Lock()
         self.pending = None
         self.pause_token = None
@@ -288,7 +290,13 @@ class DesktopController:
 
     def inspect(self):
         with self.lock:
+            # A receiver may re-enumerate during the package preflight. Never
+            # replace an observed 8K with an automatic DKMS install.
+            before = self.eight_reader() if self.eight_reader else None
             result = self._remember(self._inspect())
+            if self.eight_reader and result.get('distribution') in PLATFORMS:
+                from eight_access import installed
+                result = dict(result, eight=self.eight_reader() or before, eight_rule=installed())
             # Display-only data. Keep it outside the approved transaction
             # fingerprint, privileged planner and manager decision paths.
             if self.usb_reader and result['state'] in ('missing', 'active', 'ready', 'waiting'):

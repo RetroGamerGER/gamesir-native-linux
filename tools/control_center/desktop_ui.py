@@ -272,7 +272,7 @@ class DesktopModel(QObject):
         self.update_percent = -1
         self.automatic = settings.value('compact/automatic', True, type=bool)
         self.integration_changed = False
-        self.compact = None
+        self.compact = self.eight = None
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)
         self.timer = QTimer(self)
@@ -297,9 +297,12 @@ class DesktopModel(QObject):
 
     def start_update(self, manual=None):
         if (self.updater is None or self.closed or self.update_phase or self.job or self.review
+                or (self.eight and self.eight.action)
                 or (self.compact and self.compact.reserved() and self.compact.dialog != 'updates')):
             return
         self.timer.stop()
+        if self.eight and self.eight.visible:
+            self.eight.stop()
         if self.compact:
             self.compact.stop_reader()
         self.update_phase = 'checking'
@@ -364,6 +367,8 @@ class DesktopModel(QObject):
     def shutdown(self):
         self.stopPolling()
         # Never kill a running package manager or a privileged helper on exit.
+        if self.eight:
+            self.eight.stop()
         if self.compact:
             self.compact.shutdown()
         self.pool.waitForDone()
@@ -385,7 +390,8 @@ class DesktopModel(QObject):
             self.changed.emit()
 
     def reserved(self):
-        return bool(self.update_phase or self.compact and self.compact.reserved())
+        return bool(self.update_phase or self.eight and self.eight.visible
+                    or self.compact and self.compact.reserved())
 
     def auxiliary(self, action):
         if (self.closed or self.job or self.review or self.reserved()
@@ -398,7 +404,7 @@ class DesktopModel(QObject):
 
     def actions(self):
         data = self.snapshot
-        if (self.closed or data['state'] in LOCKED or not manager_allows(data)
+        if (self.closed or self.eight and self.eight.visible or data['state'] in LOCKED or not manager_allows(data)
                 or direct_pause(data.get('manager', {}))
                 or not re.fullmatch('[0-9a-f]{64}', token(data.get('fingerprint')))):
             return ()
@@ -465,7 +471,9 @@ class DesktopModel(QObject):
         # Neither status polling nor cancellation/removal may open another prompt.
         first, self.auto_install = self.auto_install, False
         self.snapshot = result
-        if (first and not action and not self.reserved() and not self.review
+        if self.eight and not action:
+            self.eight.offer(result)
+        if (first and not action and not result.get('eight') and not self.reserved() and not self.review
                 and not result.get('error') and result.get('distribution') in PLATFORMS
                 and result.get('version') == TARGET):
             if result['state'] == 'available' and 'install' in self.actions():
@@ -662,7 +670,7 @@ class DesktopModel(QObject):
 
 
 def create_desktop(controller, settings_file=None, *, open_center=None, compact_factory=None, auto_install=False,
-                   updater=None, forwarded=False):
+                   updater=None, forwarded=False, eight_factory=None):
     if settings_file is None:
         location = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)
         settings_file = Path(location) / 'preferences.ini'
@@ -677,6 +685,9 @@ def create_desktop(controller, settings_file=None, *, open_center=None, compact_
         model.compact = compact_factory(model)
         engine.rootContext().setContextProperty('compact', model.compact)
         model.auto_install = auto_install
+        if eight_factory:
+            model.eight = eight_factory(model)
+            engine.rootContext().setContextProperty('eightModel', model.eight)
     engine.rootContext().setContextProperty('desktopModel', model)
     engine.load(QUrl.fromLocalFile(str(Path(__file__).with_name('qml') / 'Desktop.qml')))
     if not engine.rootObjects():

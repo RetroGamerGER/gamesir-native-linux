@@ -262,7 +262,7 @@ def stage_desktop(driver, app):
     from compact_catalog import validate as validate_compact, verified_envelope
     receipts = app / 'launcher-receipts'
     receipts.mkdir()
-    for revision in (9, 10, 11, 12, 13, 14):
+    for revision in (9, 10, 11, 12, 13, 14, 15):
         name = f'compact-rev{revision}.json'
         data = bounded_file(ROOT / 'tests/fixtures' / name, 16384)
         record = validate_compact(verified_envelope(data, policy), now=0, historical=True)
@@ -288,9 +288,10 @@ def stage_desktop(driver, app):
                 archive.writestr(zipfile.ZipInfo(name), data)
     payload = sha(target.read_bytes())
     loader = sha((app / 'app/desktop_loader.py').read_bytes())
+    access = sha((app / 'app/eight_access.py').read_bytes())
     (app / 'app/desktop_pins.py').write_text(
         '# SPDX-License-Identifier: GPL-2.0-only\n'
-        f'PAYLOAD = {payload!r}\nLOADER = {loader!r}\n')
+        f'PAYLOAD = {payload!r}\nLOADER = {loader!r}\nEIGHT_ACCESS = {access!r}\n')
     return {'mode': 'desktop', 'targets': ['cachyos', 'garuda'], 'arch': 'x86_64',
             'driver': REVIEW.version, 'driver_sha256': REVIEW.digest, 'source': REVIEW.source_commit,
             'update_key_id': policy['keys'][0]['id'], 'catalog_check': 'signed-appimage-on-start-or-manual',

@@ -15,10 +15,13 @@ ApplicationWindow {
     readonly property var appUpdate: desktopModel.updateView
     readonly property bool updating: appUpdate.active
     readonly property var panel: typeof compact === "undefined" ? null : compact
+    readonly property var extra: typeof eightModel === "undefined" ? null : eightModel
+    readonly property bool isEight: !!extra && extra.view.visible && !updating
+    onIsEightChanged: if (scroll && scroll.contentItem) scroll.contentItem.contentY = 0
     readonly property bool reviewing: v.review !== ""
     readonly property bool scheduled: v.state === "scheduled"
     readonly property bool firstRun: !!panel && (v.state === "checking" || scheduled || v.upgrading || (v.working && v.state === "available"))
-    readonly property bool dashboard: !!panel && !reviewing && !v.working
+    readonly property bool dashboard: isEight || !!panel && !reviewing && !v.working
         && !!panel.view.installed
         && ["active", "ready", "waiting", "missing", "repair", "paused", "newer"].includes(v.state)
     readonly property bool narrow: width < 525
@@ -28,7 +31,7 @@ ApplicationWindow {
 
     onClosing: function(event) {
         // Keep the package manager and its hooks attached to the visible app.
-        if (v.working || (panel && panel.view.busy) || (updating && !appUpdate.canSkip))
+        if (v.working || (extra && extra.view.busy) || (panel && panel.view.busy) || (updating && !appUpdate.canSkip))
             event.accepted = false
         else
             desktopModel.stopPolling()
@@ -89,9 +92,24 @@ ApplicationWindow {
             width: scroll.availableWidth
             spacing: 0
 
+            ActionButton {
+                objectName: "showEight"
+                Layout.alignment: Qt.AlignRight
+                Layout.rightMargin: 16
+                visible: !!win.extra && win.extra.view.available && !win.isEight
+                         && !win.reviewing && !win.v.working && !win.firstRun
+                text: "G7 Pro 8K  ›"
+                onClicked: win.extra.switchDevice()
+            }
             Loader {
                 Layout.fillWidth: true
-                active: win.dashboard || win.firstRun
+                active: win.isEight
+                visible: active
+                source: "EightDashboard.qml"
+            }
+            Loader {
+                Layout.fillWidth: true
+                active: !win.isEight && (win.dashboard || win.firstRun)
                 visible: active
                 sourceComponent: DesktopCompact { installing: win.firstRun }
             }

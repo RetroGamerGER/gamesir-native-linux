@@ -244,6 +244,9 @@ class PreviewFlow(unittest.TestCase):
                         # launches a one-shot worker only on an explicit action.
                         # Its only socket is the verified private manager socket.
                         'desktop_client.py': {'subprocess'},
+                        # A user-confirmed fixed uaccess rule for 8K vendor HID.
+                        # No package transaction, device commands or network.
+                        'eight_access.py': {'subprocess'},
                         # Verified AppImage launch is unprivileged and separate
                         # from the pinned package transaction.
                         'compact_updater.py': {'subprocess'},

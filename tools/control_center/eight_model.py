@@ -1,0 +1,385 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""Separate, opt-in HID session. No leases, USB mode changes or native claims."""
+from collections import deque
+import time
+
+from PySide6.QtCore import QObject, Property, QThreadPool, QTimer, Signal, Slot
+from PySide6.QtGui import QGuiApplication
+
+from compact import EMPTY, Task
+from compact_catalog import APP_VERSION
+from desktop_inputs import unrecognized_usb
+from eight_hid import EightError, Session, scan
+import eight_access
+import eight_settings
+
+
+def inventory():
+    """Called on the desktop inspection worker, never in the root package plan."""
+    device = scan()
+    if not device:
+        # A future edition can expose only a generic Xbox product string.
+        # This is a display hint, never a new candidate for commands.
+        for line in unrecognized_usb():
+            if 'IF1=03/' in line and ('IF0=ff/5d/01' in line or 'IF0=03/00/00' in line):
+                device = dict(pid=line[5:9], name='GameSir USB', kind='unknown',
+                              instance='', port='')
+                break
+    return device
+
+
+class Channel:
+    """All accesses serialized by EightModel.pool. Retain the verified snapshot privately."""
+
+    def __init__(self, discover=inventory, factory=Session, access=eight_access):
+        self.discover, self.factory, self.access = discover, factory, access
+        self.session = self.snapshot = None
+        self.rate = None
+        self.next_scan = 0.
+
+    def close(self):
+        if self.session:
+            self.session.close()
+        self.session = self.snapshot = None
+
+    def _open(self, info):
+        if info.get('kind') not in ('receiver', 'wired', 'preview') or not info.get('instance'):
+            raise EightError('unverified')
+        self.close()
+        self.session = self.factory(info)
+        # Loading the profile is an active, user-requested HID exchange.
+        if info['kind'] == 'preview':
+            self.session.profile()
+            return 'preview'
+        try:
+            self.snapshot = eight_settings.load(self.session)
+        except EightError as exc:
+            if str(exc) in ('protocol', 'timeout'):
+                return 'partial'  # Input can work while profile reads are unavailable.
+            raise
+        if self.rate:
+            port, pid, bank, expected = self.rate
+            if (info['port'], info['pid'], self.snapshot['profile']) == (port, pid, bank):
+                self.rate = None
+                return 'confirmed' if self.snapshot['rate'] == expected else 'mismatch'
+        return 'loaded'
+
+    def _command(self, info, action, arg):
+        if action in ('grant', 'revoke'):
+            self.close()
+            if action == 'grant' and info.get('kind') not in ('receiver', 'wired', 'preview'):
+                raise EightError('unverified')
+            self.access.authorize(action == 'grant')
+            return 'granted' if action == 'grant' else 'revoked'
+        if action == 'load':
+            return self._open(info)
+        if (info.get('kind') not in ('receiver', 'wired') or not self.session
+                or self.session.info != info):
+            raise EightError('changed')
+        if action == 'pulse' and arg in ('left', 'right'):
+            self.session.pulse(arg)
+            return 'pulse'
+        if not self.snapshot:
+            raise EightError('changed')
+        if action == 'profile' and type(arg) is int and 1 <= arg <= 4:
+            if self.snapshot['profile'] != self.session.profile():
+                raise EightError('changed')
+            self.session.select(arg)
+            self.snapshot = eight_settings.load(self.session)
+            if self.snapshot['profile'] != arg:
+                raise EightError('changed')
+            return 'loaded'
+        if action == 'save':
+            result = eight_settings.apply(self.session, info, self.snapshot, arg)
+            if result == 'reconnect':
+                self.rate = info['port'], info['pid'], self.snapshot['profile'], arg['rate']
+                # Re-enumeration invalidates the descriptor. No retry or writes on a replacement.
+                self.close()
+                return 'reconnect'
+            try:
+                self.snapshot = eight_settings.load(self.session)
+                if any(self.snapshot.get(k) != v for k, v in arg.items()):
+                    raise EightError('uncertain')
+            except EightError:
+                raise EightError('uncertain') from None
+            return result
+        raise EightError('invalid')
+
+    def run(self, info, action='', arg=None):
+        sample, message = EMPTY, ''
+        try:
+            now = time.monotonic()
+            if action or now >= self.next_scan:
+                self.next_scan = now + .55
+                current = self.discover() or {}
+                if info != current:
+                    self.close()
+                    info = current
+                    if action:
+                        raise EightError('changed')
+                    message = 'reconnect' if self.rate else 'reset'
+            if action:
+                message = self._command(info, action, arg)
+            if self.session:
+                sample = self.session.sample()
+                if not sample['connected']:
+                    raise EightError(sample['error'])
+        except EightError as error:
+            message = str(error)
+            self.close()
+        except Exception:
+            self.close()
+            message = 'uncertain' if action in ('profile', 'save') else 'protocol'
+        return info, sample, dict(self.snapshot or {}), message, self.access.installed()
+
+
+_NOTES = {
+    'load': ('Profil wird gelesen …', 'Reading profile …'),
+    'profile': ('Profil wird gewechselt …', 'Switching profiles …'),
+    'save': ('Einstellungen werden geprüft …', 'Checking settings …'),
+    'grant': ('Systemfreigabe ausstehend …', 'Waiting for system approval …'),
+    'revoke': ('Systemfreigabe ausstehend …', 'Waiting for system approval …'),
+    'pulse': ('Vibrationsimpuls', 'Vibration pulse'),
+    'loaded': ('Profil gelesen.', 'Profile loaded.'),
+    'saved': ('Änderungen gespeichert und geprüft.', 'Changes saved and verified.'),
+    'confirmed': ('Neue Abfragerate bestätigt.', 'New polling rate confirmed.'),
+    'mismatch': ('Andere Abfragerate gemeldet. Bitte Einstellung prüfen.',
+                 'Different polling rate reported. Check your settings.'),
+    'reconnect': ('Rate noch unbestätigt. Nach USB-Neuanmeldung erneut verbinden.',
+                  'Rate unconfirmed. Connect again after USB reconnects.'),
+    'preview': ('Kennung aus Community-Bericht. Nur Live-Anzeige. Profile und Motoren sind gesperrt.',
+                'Community-reported ID. Live view only. Profiles and motors are locked.'),
+    'partial': ('Profil nicht lesbar. Vom Dock nehmen und erneut laden.',
+                'Cannot read profile. Lift the controller off the dock and reload.'),
+    'offline': ('Controller einschalten und erneut verbinden.', 'Turn on your controller and connect again.'),
+    'busy': ('Gerät belegt. Andere Controller-Apps schließen.', 'Device busy. Close other controller apps.'),
+    'permission': ('Zugriff fehlt. Nach der Freigabe den USB-Stecker neu einstecken.',
+                   'Access denied. Reconnect USB after granting access.'),
+    'granted': ('Zugriff eingerichtet. USB-Stecker neu einstecken.', 'Access enabled. Reconnect USB.'),
+    'revoked': ('Regel entfernt. USB-Stecker neu einstecken.', 'Rule removed. Reconnect USB.'),
+    'access_failed': ('Zugriffsregel konnte nicht geändert werden.', 'Could not change the access rule.'),
+    'cancelled': ('Freigabe abgebrochen.', 'Authorization cancelled.'),
+    'invalid': ('Einstellung ungültig. Abfragerate separat ändern.', 'Invalid setting. Change polling rate separately.'),
+    'backup': ('Sicherung fehlgeschlagen. Keine Änderung.', 'Backup failed. Nothing changed.'),
+    'rolled_back': ('Speichern fehlgeschlagen. Ursprüngliche Werte wiederhergestellt.',
+                    'Save failed. Original values restored.'),
+    'uncertain': ('Änderung unbestätigt. Vor weiteren Änderungen neu laden.',
+                  'Change unconfirmed. Reload before editing again.'),
+    'changed': ('Verbindung oder Profil geändert. Bitte neu verbinden.',
+                'Device or profile changed. Please connect again.'),
+    'absent': ('USB-Verbindung getrennt.', 'USB disconnected.'),
+    'copied': ('USB-Daten ohne Seriennummer kopiert.', 'USB details copied without serial numbers.'),
+    'timeout': ('Keine Antwort. Gerät vom Dock nehmen und erneut verbinden.',
+                'No response. Lift the controller off the dock and connect again.'),
+    'protocol': ('Antwort nicht erkannt. Einstellungen bleiben gesperrt.', 'Unknown response. Settings locked.'),
+    'unverified': ('HID-Schnittstelle nicht bestätigt.', 'HID interface not verified.'),
+}
+
+
+class EightModel(QObject):
+    changed = Signal()
+
+    def __init__(self, setup, channel=None):
+        super().__init__(setup)
+        self.setup = setup
+        self.channel = channel or Channel()
+        self.info, self.settings, self.sample = {}, {}, EMPTY
+        # Short in-memory sample history, not a kernel USB event trace.
+        self.observed = deque(maxlen=8)
+        self.rule = self.visible = self.manual_native = False
+        self.action = self.note = ''
+        self.task = self.queued = None
+        self.pool = QThreadPool(self)
+        self.pool.setMaxThreadCount(1)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.poll)
+        setup.changed.connect(self.changed)
+
+    def offer(self, result):
+        info = result.get('eight')
+        self.info = info or {}
+        self.rule = bool(result.get('eight_rule'))
+        # Do not displace a native session/error or interpret a sleeping
+        # standard receiver as a configurable 8K.
+        manager = result.get('manager') or {}
+        normal = result['state'] in ('ready', 'waiting', 'active', 'paused', 'restart',
+                                    'scheduled', 'uncertain', 'busy', 'newer', 'failed')
+        if (not self.manual_native and not normal and manager.get('phase', 'idle') == 'idle'
+                and info and (info['kind'] != 'idle' or not result.get('installed'))):
+            self.show()
+
+    def observe(self):
+        state = (self.info.get('pid'), self.info.get('kind'), self.info.get('instance'))
+        if not self.observed or self.observed[-1][1] != state:
+            self.observed.append((time.monotonic(), state))
+
+    def show(self):
+        self.observed.clear()
+        self.observe()
+        self.visible = True
+        self.manual_native = False
+        self.setup.timer.stop()
+        self.setup.compact.stop_reader()
+        self.timer.start(550)
+        self.changed.emit()
+
+    def stop(self):
+        self.timer.stop()
+        self.pool.waitForDone()
+        self.task = self.queued = None
+        self.channel.close()
+        self.sample, self.settings, self.note = EMPTY, {}, ''
+        self.visible = False
+
+    def allowed(self):
+        return bool(self.visible and not self.action and not self.setup.closed and not self.setup.job
+                    and not self.setup.update_phase and not self.setup.compact.reserved())
+
+    @Slot()
+    def poll(self):
+        if self.allowed() and self.task is None:
+            self.start('', None)
+
+    def start(self, action, arg):
+        info = self.info.copy()
+        self.task = Task(lambda: self.channel.run(info, action, arg), self.done)
+        self.pool.start(self.task)
+
+    def request(self, action, arg=None):
+        if not self.allowed():
+            return
+        self.action = action
+        self.changed.emit()
+        if self.task:
+            self.queued = (action, arg, self.info.copy())
+        else:
+            self.start(action, arg)
+
+    @Slot(object)
+    def done(self, value):
+        if not self.task or self.sender() is not self.task.signals or self.setup.closed:
+            return
+        self.task = None
+        previous = self.info, self.sample, self.settings, self.note, self.rule
+        self.info, self.sample, self.settings, note, self.rule = value or ({}, EMPTY, {}, 'protocol', False)
+        self.observe()
+        if note:
+            self.note = '' if note == 'reset' else note
+        self.timer.setInterval(32 if self.sample['connected'] else 550)
+        if self.queued:
+            action, arg, expected = self.queued
+            self.queued = None
+            if expected == self.info and not note:
+                self.start(action, arg)
+                return
+            self.note = 'changed'
+        changed = self.action or previous != (self.info, self.sample, self.settings, self.note, self.rule)
+        self.action = ''
+        if changed:
+            self.changed.emit()
+
+    @Slot()
+    def switchDevice(self):
+        if self.visible and self.allowed():
+            self.stop()
+            self.manual_native = True
+            self.setup.changed.emit()
+            self.setup.refresh()
+        elif (not self.visible and (self.info or self.rule) and not self.setup.reserved() and not self.setup.closed
+              and not self.setup.job and not self.setup.review):
+            self.show()
+            self.setup.changed.emit()
+
+    @Slot(str)
+    def setLanguage(self, code):
+        self.setup.setLanguage(code)
+
+    @Slot()
+    def reload(self):
+        if self.view['canRead']:
+            self.request('load')
+
+    @Slot('QVariantMap')
+    def save(self, data):
+        if self.view['canSave'] and data:
+            self.request('save', dict(data))
+
+    @Slot(int)
+    def selectProfile(self, number):
+        if self.view['canSave']:
+            self.request('profile', number)
+
+    @Slot(str)
+    def pulse(self, side):
+        if self.info.get('kind') in ('receiver', 'wired') and self.sample['connected']:
+            self.request('pulse', side)
+
+    @Slot()
+    def grant(self):
+        if self.view['canGrant']:
+            self.request('grant')
+
+    @Slot()
+    def revoke(self):
+        if self.view['canRevoke']:
+            self.request('revoke')
+
+    @Slot()
+    def updates(self):
+        if self.allowed():
+            self.setup.compact.action('updates')
+
+    @Slot()
+    def copyDiagnostics(self):
+        if not self.allowed():
+            return
+        pid = self.info.get('pid', '')
+        rows = [r for r in unrecognized_usb() if r.startswith('3537:' + pid + '  ')]
+        if not rows:
+            rows = ['3537:' + pid] if pid else []
+        if len(self.observed) > 1:
+            rows.append('USB samples (changes only, not a disconnect log):')
+            first = self.observed[0][0]
+            for t, (seen, kind, _) in self.observed:
+                rows.append(f'+{t-first:.1f}s ' + ('3537:' + seen if seen else kind or 'absent'))
+        QGuiApplication.clipboard().setText('\n'.join(['GameSir Control Center ' + APP_VERSION, *rows]))
+        self.note = 'copied'
+        self.changed.emit()
+
+    @Property('QVariantMap', notify=changed)
+    def view(self):
+        de = self.setup.code == 'de'
+        def tr(ger, eng):
+            return ger if de else eng
+        kind = self.info.get('kind', '')
+        live = self.sample['connected']
+        can = kind in ('receiver', 'wired', 'preview') and bool(self.info.get('instance'))
+        status = tr('Live · Testphase', 'Live · Preview') if live else tr('Bereit zum Verbinden', 'Ready to connect')
+        hint = '' if live else tr('Nur simuliert getestet. Zum Live-Test verbinden.',
+                                  'Simulation tested. Connect to start the live test.')
+        if kind == 'preview' and self.note != 'preview':
+            hint = tr('Kennung aus Community-Bericht. Nur Live-Anzeige.', 'Community-reported ID. Live view only.')
+        if not can:
+            status, hint = {
+                'fallback': (tr('HID-Modus', 'HID mode'), tr('Für Einstellungen ist XInput nötig. Bei Abbrüchen Diagnose kopieren.',
+                                                           'Settings require XInput. If USB drops, copy diagnostics.')),
+                'idle': (tr('Empfänger in Ruhe', 'Idle receiver'), tr('Controller einschalten. Modell offen.',
+                                                                    'Turn on controller. Model unknown.')),
+                'multiple': (tr('Mehrere Geräte', 'Multiple devices'), tr('Nur einen 8K anschließen.',
+                                                                          'Connect only one 8K.')),
+                '': (tr('Getrennt', 'Disconnected'), tr('Empfänger oder Kabel anschließen.',
+                                                         'Connect receiver or cable.')),
+            }.get(kind, (tr('Zuordnung offen', 'Unverified ID'),
+                         tr('Nur Diagnose. USB-Daten kopieren und Edition melden.',
+                            'Diagnostics only. Copy USB details and report your edition.')))
+        if self.note == 'permission':
+            hint = ''
+        message = _NOTES.get(self.action or self.note, ('', ''))[0 if de else 1]
+        return dict(self.sample, visible=self.visible, available=bool(self.info or self.rule), de=de,
+                    pid=self.info.get('pid', ''), name=self.info.get('name', ''), kind=kind,
+                    instance=self.info.get('instance', ''), port=self.info.get('port', ''),
+                    status=status, hint=hint, message=message, busy=bool(self.action), canRead=can,
+                    canSave=kind in ('receiver', 'wired') and live and bool(self.settings),
+                    charging=self.sample.get('charging', False), settings=self.settings,
+                    canGrant=can and not self.rule and self.note == 'permission',
+                    canSwitch=True, canRevoke=self.rule, version=APP_VERSION)

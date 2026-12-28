@@ -1,0 +1,285 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""8K dashboard clicks with an in-memory controller only, no USB or packages."""
+import os
+from pathlib import Path
+import unittest
+
+os.environ.update(QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software', QT_QUICK_CONTROLS_STYLE='Basic')
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Property, Qt, QUrl, Signal, Slot
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuick import QQuickWindow
+from PySide6.QtTest import QTest
+
+
+QML = Path(__file__).resolve().parents[1] / 'tools/control_center/qml'
+WINDOW = b"""
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+ApplicationWindow {
+    width: 938; height: 604; visible: true
+    ScrollView {
+        anchors.fill: parent; contentWidth: availableWidth
+        ColumnLayout {
+            width: parent.width; spacing: 0
+            Loader {
+                Layout.fillWidth: true
+                sourceComponent: EightDashboard {}
+            }
+        }
+    }
+}
+"""
+
+
+class EightStub(QObject):
+    changed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.calls = []
+        config = dict(profile=2, rate=8000, bits=10, vib_left=55, vib_right=90, l4=0, r4=5,
+                      l5=13, r5=-1, gyro=0, mode=1, brightness=50, dock_brightness=75, dock_mode=1, sleep=5)
+        for i in range(1, 5):
+            config['hue' + str(i)] = 80
+            config['sat' + str(i)] = 100
+        for axis in ['left', 'right', 'lt', 'rt']:
+            config.update({axis + '_min': 2.5, axis + '_max': 99.0, axis + '_curve': 1})
+        self.data = dict(visible=True, de=True, name='Black', pid='1035', kind='receiver',
+                         port='3-8', instance='A', connected=True, busy=False,
+                         canRead=True, canSave=True, canGrant=False, canRevoke=True, canSwitch=False,
+                         battery=81, charging=True, buttons=['A', 'L4', 'R5', 'Down'],
+                         lx=.28, ly=-.52, rx=-.35, ry=.46, lt=.42, rt=1., settings=config,
+                         message='', hint='USB 3537:1035 · 2,4 GHz', status='Verbunden · Testphase',
+                         version='0.1.0.alpha34')
+
+    def push(self, **data):
+        self.data.update(data)
+        self.changed.emit()
+        QTest.qWait(40)
+
+    @Property('QVariantMap', notify=changed)
+    def view(self):
+        return self.data
+
+    @Property(str, notify=changed)
+    def language(self):
+        return 'de' if self.data['de'] else 'en'
+
+    @Property(str, constant=True)
+    def releaseStage(self):
+        return 'ALPHA'
+
+    @Slot(str)
+    def setLanguage(self, code):
+        self.push(de=code == 'de')
+
+    @Slot(str)
+    def pulse(self, side):
+        self.calls.append(side)
+
+    @Slot('QVariantMap')
+    def save(self, data):
+        self.calls.append(dict(data))
+
+    @Slot(int)
+    def selectProfile(self, number):
+        self.calls.append(('profile', number))
+
+    @Slot()
+    def reload(self):
+        self.calls.append('reload')
+
+    @Slot()
+    def grant(self):
+        self.calls.append('grant')
+
+    @Slot()
+    def revoke(self):
+        self.calls.append('revoke')
+
+    @Slot()
+    def updates(self):
+        self.calls.append('updates')
+
+    @Slot()
+    def switchDevice(self):
+        self.calls.append('switch')
+
+    @Slot()
+    def copyDiagnostics(self):
+        self.calls.append('copy')
+
+
+class EightDashboardTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QGuiApplication.instance() or QGuiApplication([])
+        cls.app.setQuitOnLastWindowClosed(False)
+
+    def setUp(self):
+        self.api = EightStub()
+        self.engine = QQmlApplicationEngine()
+        self.addCleanup(self.close)
+        self.errors = []
+        self.engine.warnings.connect(lambda events: self.errors.extend(e.toString() for e in events))
+        for name in ('desktopModel', 'eightModel'):
+            self.engine.rootContext().setContextProperty(name, self.api)
+        self.engine.loadData(WINDOW, QUrl.fromLocalFile(str(QML / 'EightTest.qml')))
+        self.assertTrue(self.engine.rootObjects(), self.errors)
+        self.window: QQuickWindow = self.engine.rootObjects()[0]
+        QTest.qWait(30)
+        self.assertFalse(self.errors, self.errors[:5])
+
+    def close(self):
+        if hasattr(self, 'window'):
+            self.window.close()
+        self.engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.app.processEvents()
+        self.assertFalse(self.errors, self.errors[:4])
+
+    def item(self, name):
+        obj = self.window.findChild(QObject, 'eight' + name)
+        # A Repeater owns its delegates in the visual tree, not via QObject.
+        stack = [self.window.contentItem()]
+        while obj is None and stack:
+            child = stack.pop()
+            if child.objectName() == 'eight' + name:
+                obj = child
+            stack.extend(child.childItems())
+        self.assertIsNotNone(obj, name)
+        return obj
+
+    def click(self, name, fraction=.5):
+        button = self.item(name)
+        self.assertTrue(button.isVisible() and button.isEnabled(), name)
+        p = button.mapToScene(QPointF(button.width() * fraction, button.height() / 2)).toPoint()
+        self.assertTrue(0 <= p.y() < self.window.height(), name)
+        QTest.mouseClick(self.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, p)
+        QTest.qWait(30)
+
+    def test_dashboard_live(self):
+        self.assertLessEqual(self.item('Dashboard').height(), 604)
+        self.assertEqual(self.item('Lx').property('text'), '+0,28')
+        self.assertEqual(self.item('Rt').property('text'), '100 %')
+        self.assertTrue(self.item('KeyL4').property('pressed'))
+        self.assertFalse(self.item('KeyR4').property('pressed'))
+        self.click('En')
+        self.assertEqual(self.item('Lx').property('text'), '+0.28')
+        self.assertIn('charging', self.item('Battery').property('text'))
+        for action in ('LeftPulse', 'RightPulse', 'Reload', 'Updates'):
+            self.click(action)
+        self.assertEqual(self.api.calls, ['left', 'right', 'reload', 'updates'])
+
+    def test_confirmation_identity_and_cancel(self):
+        self.click('Rate1000')
+        self.assertIn('Abfragerate', self.item('Title').property('text'))
+        self.click('Cancel')
+        self.click('Profile3')
+        self.api.push(instance='B')
+        self.assertFalse(self.item('Dialog').property('visible'))
+        self.assertEqual(self.api.calls, [])
+        self.click('Profile4')
+        self.click('Confirm')
+        self.click('Rate1000')
+        self.click('Confirm')
+        self.assertEqual(self.api.calls, [('profile', 4), {'rate': 1000}])
+
+    def test_settings_review_only_commits_changes(self):
+        self.click('Editsticks')
+        self.assertFalse(self.item('Confirm').isEnabled())
+        self.click('Slider_left_min', .4)
+        self.api.push(lx=.61, battery=83)
+        self.click('Confirm')
+        self.assertTrue(self.item('Dialog').property('visible'))
+        self.assertFalse(self.api.calls)
+        self.click('Confirm')
+        self.assertEqual(len(self.api.calls), 1)
+        self.assertEqual(set(self.api.calls[0]), {'left_min'})
+        self.assertTrue(35 < self.api.calls[0]['left_min'] < 45)
+
+    def test_no_save_on_disconnect_or_changed_settings(self):
+        self.click('Editsticks')
+        self.click('Slider_left_min', .4)
+        self.click('Confirm')
+        self.api.push(connected=False, canSave=False, settings={})
+        self.assertFalse(self.item('Dialog').property('visible'))
+        self.api.push(connected=True, canSave=True, settings=dict(profile=3, rate=1000))
+        self.click('Rate8000')
+        self.api.push(settings=dict(profile=1, rate=1000))
+        self.assertFalse(self.item('Dialog').property('visible'))
+        self.assertEqual(self.api.calls, [])
+
+    def test_reject_crossed_deadzone_and_unknown_fields(self):
+        self.click('Edittriggers')
+        self.click('Slider_lt_min', .8)
+        self.click('Slider_lt_max', .2)
+        self.assertFalse(self.item('Confirm').isEnabled())
+        self.click('Cancel')
+        self.api.push(settings=dict(profile=1, bits=-1, gyro=-1, rate=-1, l4=-1))
+        for name in ('Editgyro', 'Editpaddles', 'Editsticks', 'Rate1000'):
+            self.assertFalse(self.item(name).isEnabled())
+        self.assertEqual(self.api.calls, [])
+
+    def test_combo_selection_saves_real_rate_independent_values(self):
+        self.click('Editsticks')
+        self.click('Choice_bits')
+        QTest.keyClick(self.window, Qt.Key.Key_Down)
+        QTest.keyClick(self.window, Qt.Key.Key_Return)
+        QTest.qWait(20)
+        self.click('Confirm')
+        self.click('Confirm')
+        self.assertEqual(self.api.calls, [{'bits': 11}])
+
+    def test_small_width_and_inactive_controls(self):
+        self.api.push(busy=True)
+        for width in (320, 520, 720, 940):
+            self.window.resize(width, 480)
+            QTest.qWait(30)
+            for name in ('Rate8000', 'Editgyro', 'Updates', 'RightPulse', 'Revoke'):
+                item = self.item(name)
+                self.assertLessEqual(item.mapToScene(QPointF(item.width(), 0)).x(), width, name)
+                self.assertFalse(item.isEnabled(), name)
+
+    def test_every_group_in_both_languages(self):
+        for lang in ('De', 'En'):
+            self.click(lang)
+            for name in ('sticks', 'triggers', 'vibration', 'light', 'paddles', 'gyro'):
+                self.click('Edit' + name)
+                self.assertTrue(self.item('Dialog').property('visible'))
+                self.click('Cancel')
+        self.assertFalse(self.api.calls)
+
+    def test_unconfirmed_ids_do_not_claim_identification(self):
+        for kind in ('idle', 'unverified', 'unknown', 'multiple', ''):
+            self.api.push(kind=kind, connected=False, settings={}, canRead=False, canSave=False)
+            self.assertNotIn('8K', self.item('Product').property('text'))
+            self.assertFalse(self.item('Connect').isVisible())
+        self.assertFalse(self.api.calls)
+
+    def test_passive_connect_permission_and_unsupported_device(self):
+        self.api.push(connected=False, canSave=False, canRead=False, canGrant=True, canRevoke=False,
+                      status='Zugriff fehlt', canSwitch=True, settings={})
+        self.click('Connect')
+        self.assertFalse(self.api.calls)
+        self.click('Confirm')
+        self.api.push(canGrant=False, canRead=True, canRevoke=True)
+        self.click('Connect')
+        self.click('Confirm')
+        self.click('Revoke')
+        self.click('Confirm')
+        self.api.push(kind='fallback', pid='10b8', canRead=False)
+        self.assertFalse(self.item('Connect').isVisible())
+        self.click('Diagnostics')
+        self.click('Switch')
+        self.assertEqual(self.api.calls, ['grant', 'reload', 'revoke', 'copy', 'switch'])
+        self.api.push(kind='preview', pid='0928', canRead=True, connected=True)
+        for name in ('LeftPulse', 'Reload', 'Editsticks', 'Rate1000', 'Profile1'):
+            self.assertFalse(self.item(name).isEnabled(), name)
+        self.assertFalse(self.item('Connect').isVisible())
+
+
+if __name__ == '__main__':
+    unittest.main()

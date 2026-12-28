@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Integrated desktop with synthetic USB lifetimes. Never open a real controller."""
+from pathlib import Path
+import tempfile
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+from test_desktop_ui import Controller, fixture
+from test_eight_settings import Pad
+from compact import CompactModel, EMPTY
+from desktop_client import DesktopController
+from desktop_ui import create_desktop
+from eight_model import EightModel, Channel, EightError, inventory
+from PySide6.QtCore import QCoreApplication, QEvent, QObject
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtTest import QTest
+
+
+class Connected(Pad):
+    def __init__(self):
+        super().__init__()
+        self.closed = False
+        self.pulses = []
+
+    def sample(self):
+        return dict(EMPTY, connected=True, battery=82, error='', lx=-.2, ly=.3, rx=.4, ry=-.7,
+                    lt=.82, rt=.20, buttons=['A', 'LB', 'L4'])
+
+    def pulse(self, side):
+        self.pulses.append(side)
+
+    def select(self, bank):
+        self.active = bank
+
+    def close(self):
+        self.closed = True
+
+
+class Desktop8K(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QGuiApplication.instance() or QGuiApplication([])
+        cls.app.setQuitOnLastWindowClosed(False)
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.home = Path(self.temp.name)
+        self.enterContext(patch.object(Path, 'home', return_value=self.home))
+        self.driver, self.pad = Controller(), Connected()
+        self.info = self.pad.info
+        self.access = Mock()
+        self.access.installed.return_value = False
+        self.factory = Mock(return_value=self.pad)
+        self.channel = Channel(lambda: self.info, self.factory, self.access)
+        self.reader = Mock()
+        self.reader.sample.return_value = EMPTY
+
+    def open(self, state='available', **kw):
+        self.driver.initial = fixture(state, eight=self.info.copy(), **kw)
+        self.engine = create_desktop(self.driver, self.home / 'prefs.ini', auto_install=True,
+                                     compact_factory=lambda model: CompactModel(model, self.reader, None),
+                                     eight_factory=lambda model: EightModel(model, self.channel))
+        self.addCleanup(self.close)
+        self.setup = self.engine.desktop_model
+        self.eight = self.setup.eight
+        self.setup.setLanguage('de')
+        self.engine.window.resize(938, 604)
+        self.wait(lambda: self.setup.snapshot['state'] == state)
+
+    def close(self):
+        self.setup.shutdown()
+        self.engine.window.close()
+        self.engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.app.processEvents()
+        self.assertFalse(self.engine.qml_errors, self.engine.qml_errors)
+        self.assertEqual(self.driver.writes, [])
+
+    def wait(self, test):
+        end = time.monotonic() + 4
+        while not test():
+            self.assertLess(time.monotonic(), end)
+            QTest.qWait(8)
+        QTest.qWait(16)
+
+    def ready(self):
+        self.wait(lambda: not self.eight.action)
+
+    def connect(self):
+        self.eight.reload()
+        self.ready()
+        self.assertTrue(self.eight.view['connected'], self.eight.note)
+
+    def test_passive_without_dkms_or_access_then_explicit_connection(self):
+        self.open()
+        self.assertTrue(self.engine.window.findChild(QObject, 'eightDashboard').isVisible())
+        self.eight.poll()
+        self.wait(lambda: self.eight.task is None)
+        self.factory.assert_not_called()
+        self.assertFalse(self.setup.actions())
+        self.setup.request('install')
+        self.setup.compact.action('vibration')
+        self.assertFalse(self.setup.compact.dialog)
+        self.connect()
+        self.assertEqual(self.eight.view['battery'], 82)
+        self.assertEqual(self.eight.view['settings']['rate'], 1000)
+        self.assertFalse(self.reader.sample.called)
+        self.access.authorize.assert_not_called()
+
+    def test_profile_save_and_rate_reconnect(self):
+        self.open(distribution='garuda')
+        self.connect()
+        self.eight.selectProfile(3)
+        self.ready()
+        self.assertEqual(self.eight.settings['profile'], 3)
+        self.eight.save(dict(vib_left=55.0))
+        self.ready()
+        self.assertEqual(self.eight.note, 'saved')
+        self.assertEqual(self.eight.settings['vib_left'], 55)
+        self.eight.pulse('right')
+        self.ready()
+        self.assertEqual(self.pad.pulses, ['right'])
+        self.eight.save(dict(rate=8000))
+        self.ready()
+        self.assertEqual(self.eight.note, 'reconnect')
+        self.assertFalse(self.eight.view['connected'])
+        self.assertFalse(self.eight.view['canSave'])
+        self.info['instance'] = 'another'
+        self.channel.next_scan = 0
+        self.eight.poll()
+        self.wait(lambda: self.eight.info.get('instance') == 'another')
+        self.assertEqual(self.factory.call_count, 1)
+        with patch('eight_model.unrecognized_usb', return_value=[]):
+            self.eight.copyDiagnostics()
+        rows = self.app.clipboard().text()
+        self.assertIn('USB samples', rows)
+        self.assertNotIn('another', rows)
+        self.assertNotIn('first', rows)
+        self.connect()
+        self.assertEqual(self.eight.note, 'confirmed')
+        self.assertEqual(len(self.pad.writes), 2)
+
+    def test_phantom_preview_never_selects_writes_or_pulses(self):
+        self.info.update(pid='0928', kind='preview')
+        self.open()
+        self.connect()
+        self.assertFalse(self.eight.view['canSave'])
+        self.assertEqual(self.eight.note, 'preview')
+        self.eight.save(dict(rate=500))
+        self.eight.selectProfile(3)
+        self.eight.pulse('right')
+        self.assertEqual((self.pad.active, self.pad.pulses, self.pad.reads, self.pad.writes), (1, [], [], []))
+
+    def test_10b8_only_diagnosis_until_verified_usb_lifetime(self):
+        self.info.update(pid='10b8', kind='fallback')
+        self.open()
+        self.eight.reload()
+        self.eight.grant()
+        self.assertFalse(self.eight.view['canRead'])
+        self.factory.assert_not_called()
+        self.access.authorize.assert_not_called()
+        self.info.update(pid='0914', kind='receiver', instance='fresh')
+        self.eight.poll()
+        self.wait(lambda: self.eight.view['canRead'])
+        self.factory.assert_not_called()
+        self.connect()
+
+    def test_replaced_before_save(self):
+        self.open()
+        self.connect()
+        self.info['instance'] = 'replacement'
+        self.eight.save(dict(vib_left=90))
+        self.ready()
+        self.assertFalse(self.eight.view['canSave'])
+        self.assertTrue(self.pad.closed)
+        self.assertFalse(self.pad.writes)
+
+    def test_access_denial_and_explicit_revoke(self):
+        self.open()
+        self.factory.side_effect = EightError('permission')
+        self.eight.grant()
+        self.access.authorize.assert_not_called()
+        self.eight.reload()
+        self.ready()
+        self.assertTrue(self.eight.view['canGrant'])
+        self.access.installed.return_value = True
+        self.eight.grant()
+        self.ready()
+        self.access.authorize.assert_called_once_with(True)
+        self.assertTrue(self.eight.view['canRevoke'])
+        self.eight.revoke()
+        self.ready()
+        self.access.authorize.assert_called_with(False)
+
+    def test_native_in_use_requires_explicit_switch(self):
+        self.open('active')
+        self.assertFalse(self.eight.visible)
+        self.assertTrue(self.engine.window.findChild(QObject, 'showEight').isVisible())
+        self.eight.switchDevice()
+        self.assertTrue(self.eight.visible)
+        self.connect()
+        self.eight.switchDevice()
+        self.wait(lambda: not self.setup.job)
+        self.assertTrue(self.pad.closed)
+        self.assertFalse(self.eight.visible)
+
+    def test_8k_updates_without_installed_driver(self):
+        self.open()
+        self.eight.updates()
+        self.wait(lambda: not self.setup.compact.task)
+        self.assertEqual(self.setup.compact.dialog, 'updates')
+        self.assertEqual(self.setup.compact.result, 'offline')
+        self.assertFalse(self.setup.compact.update_status)
+        self.engine.window.findChild(QObject, 'compactDialog').close()
+        self.wait(lambda: self.eight.allowed())
+
+    def test_no_package_review_until_switching_to_native(self):
+        self.open()
+        self.eight.switchDevice()
+        self.wait(lambda: not self.setup.job)
+        self.assertFalse(self.setup.review)
+        self.assertIn('install', self.setup.actions())
+        self.eight.switchDevice()
+        self.assertTrue(self.eight.visible)
+        self.assertFalse(self.setup.actions())
+
+    def test_disappearance_during_preflight_keeps_dkms_opt_in(self):
+        scan = Mock(side_effect=[self.info, None])
+        client = DesktopController(object(), inspect=lambda uid: [fixture()], eight_reader=scan)
+        with patch('eight_access.installed', return_value=False):
+            view = client.inspect()
+        self.assertEqual(view['eight'], self.info)
+        self.assertEqual(view['fingerprint'], 'a' * 64)
+
+    def test_future_pid_only_gets_diagnostics(self):
+        with patch('eight_model.scan', return_value=None), patch('eight_model.unrecognized_usb',
+              return_value=['3537:abcd  IF0=ff/5d/01  IF1=03/00/00']):
+            self.info = inventory()
+        self.assertEqual(self.info['pid'], 'abcd')
+        self.open()
+        self.assertFalse(self.eight.view['canRead'])
+        with patch('eight_model.unrecognized_usb', return_value=[]):
+            self.eight.copyDiagnostics()
+        self.assertIn('3537:abcd', self.app.clipboard().text())
+        self.factory.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()
