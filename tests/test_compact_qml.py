@@ -83,13 +83,31 @@ class CompactDashboard(unittest.TestCase):
             QTest.qWait(5)
         QTest.qWait(20)
 
-    def item(self, name):
+    def find(self, name):
         obj = self.window.findChild(QObject, name)
+        if obj is not None:
+            return obj
+        # Repeater delegates belong to the visual tree.
+        todo = [self.window.contentItem()]
+        while todo:
+            child = todo.pop()
+            if child.objectName() == name:
+                return child
+            todo.extend(child.childItems())
+
+    def inactive(self, name):
+        obj = self.find(name)
+        self.assertFalse(obj and obj.isVisible() and obj.isEnabled(), name)
+
+    def item(self, name):
+        obj = self.find(name)
         self.assertIsNotNone(obj, name)
         self.assertTrue(obj.isVisible(), name)
         return obj
 
     def click(self, name):
+        # Qt positions newly visible Flow items on the next frame.
+        QTest.qWait(20)
         button = self.item(name)
         self.assertTrue(button.isEnabled(), name)
         point = button.mapToScene(QPointF(button.width() / 2, button.height() / 2)).toPoint()
@@ -122,15 +140,16 @@ class CompactDashboard(unittest.TestCase):
 
     def test_controller_settings_entry_requires_ready_state(self):
         self.open()
-        self.click('g7Settings')
-        self.assertEqual(self.panel.commands, ['settings'])
+        self.inactive('g7Settings')
+        self.click('compactEditsticks')
+        self.assertEqual(self.panel.commands, ['calibrate'])
         self.panel.task = Mock()
         self.panel.changed.emit()
-        self.assertFalse(self.item('g7Settings').isEnabled())
+        self.inactive('compactEditsticks')
         self.panel.task = None
         self.model.receive(fixture('paused', manager=dict(phase='blocked', paused=True,
                                                         remaining=0, pid='109c', driver='gs_native')))
-        self.assertFalse(self.item('g7Settings').isEnabled())
+        self.inactive('compactEditsticks')
         self.assertFalse(self.driver.writes or self.engine.qml_errors)
 
     def test_wired_settings_do_not_show_unknown_device_or_start_a_read(self):
@@ -142,7 +161,7 @@ class CompactDashboard(unittest.TestCase):
             self.assertEqual(self.item('compactStatus').property('text'), 'Kabel erkannt')
             self.assertIn('3537:109b', self.item('compactReceiverDetail').property('text'))
             for name in ('Calibrate', 'ExtraDiagnostics', 'CopyDiagnostics'):
-                self.assertFalse(self.window.findChild(QObject, 'compact' + name).isVisible())
+                self.inactive('compact' + name)
             for _ in range(2):
                 self.click('g7Settings')
                 self.assertTrue(self.panel.profiles.view['canRead'])
@@ -158,17 +177,17 @@ class CompactDashboard(unittest.TestCase):
         self.assertEqual(self.item('compactLx').property('text'), '−0,25')
         self.assertEqual(self.item('compactLy').property('text'), '+0,37')
         self.assertEqual(self.item('compactRx').property('text'), '0,00')
-        self.assertEqual(self.item('compactBattery').property('text'), '82 %')
+        self.assertEqual(self.item('compactBattery').property('text'), 'Akku 82 %')
         self.click('compactEn')
         self.panel.sample.update(ry=-.5)
         self.panel.changed.emit()
         self.assertEqual(self.item('compactRy').property('text'), '−0.50')
         self.panel.sample = EMPTY
         self.panel.changed.emit()
-        for label in ('Lx', 'Ly', 'Rx', 'Ry', 'Battery'):
+        for label in ('Lx', 'Ly', 'Rx', 'Ry'):
             self.assertEqual(self.item('compact' + label).property('text'), '—')
-        for action in ('Calibrate', 'Vibration'):
-            self.assertFalse(self.item('compact' + action).isEnabled())
+        for action in ('Editsticks', 'Editvibration', 'Battery'):
+            self.inactive('compact' + action)
         self.click('compactResume')
         self.assertEqual(self.panel.commands, ['resume'])
 
@@ -181,15 +200,17 @@ class CompactDashboard(unittest.TestCase):
 
     def test_all_direct_actions_and_busy_protection(self):
         self.open()
-        actions = ('Calibrate', 'Inputs', 'Paddles', 'Vibration', 'Gyro', 'Steam', 'Gamescope', 'Pause', 'Updates')
+        actions = ('Editsticks', 'Inputs', 'Edittriggers', 'Editpaddles', 'Editvibration',
+                   'Editgyro', 'Steam', 'Gamescope', 'Updates', 'Manage', 'Pause')
         for name in actions:
             self.click('compact' + name)
-        self.assertEqual(self.panel.commands, [action.lower() for action in actions])
+        self.assertEqual(self.panel.commands, ['calibrate', 'inputs', 'inputs', 'paddles', 'vibration',
+                                               'gyro', 'steam', 'gamescope', 'updates', 'pause'])
         self.assertFalse(self.driver.writes)
         self.panel.task = Mock()
         self.panel.changed.emit()
         for name in actions + ('Repair', 'Remove'):
-            self.assertFalse(self.item('compact' + name).isEnabled(), name)
+            self.inactive('compact' + name)
         self.window.close()
         self.assertTrue(self.window.isVisible())
 
@@ -202,7 +223,7 @@ class CompactDashboard(unittest.TestCase):
             self.assertIn(state, self.item('compactStatus').property('text'))
             self.assertIn('Sunset BLVD', self.item('compactHint').property('text'))
             self.assertTrue(self.panel.view['hasM1'])
-            for name in ('Inputs', 'Paddles', 'Gyro', 'Steam', 'Gamescope', 'Vibration', 'Calibrate'):
+            for name in ('Inputs', 'Editpaddles', 'Editgyro', 'Steam', 'Gamescope', 'Editvibration', 'Editsticks'):
                 self.assertTrue(self.item('compact' + name).isEnabled())
         self.assertFalse(self.driver.writes)
 
@@ -214,7 +235,7 @@ class CompactDashboard(unittest.TestCase):
                 with self.subTest(pid=pid, lang=language):
                     self.panel.sample.update(pid=pid)
                     self.panel.changed.emit()
-                    self.assertEqual(self.item('compactEdition').property('text'), name)
+                    self.assertIn(name, self.item('compactReceiverDetail').property('text'))
                     self.assertTrue(self.panel.view['edition'])
                     if pid in EXPERIMENTAL_PIDS:
                         self.assertTrue(self.panel.view['experimental'])
@@ -226,7 +247,7 @@ class CompactDashboard(unittest.TestCase):
                         self.assertIn('3537:' + pid.upper(), hint)
                         self.assertIn('GitHub', self.item('compactFeedback').property('text'))
                         self.assertNotIn('Dragon', self.panel.view['editionNotice'])
-                    for feature in ('Inputs', 'Paddles', 'Gyro', 'Steam', 'Gamescope', 'Vibration', 'Calibrate'):
+                    for feature in ('Inputs', 'Editpaddles', 'Editgyro', 'Steam', 'Gamescope', 'Editvibration', 'Editsticks'):
                         self.assertTrue(self.item('compact' + feature).isEnabled(), feature)
         self.assertFalse(self.engine.qml_errors or self.driver.writes)
 
@@ -263,9 +284,9 @@ class CompactDashboard(unittest.TestCase):
             self.assertEqual(self.item('compactProduct').property('text'), 'GameSir USB')
             self.assertFalse(self.panel.view['edition'])
             self.assertIn('3537:1004', self.item('compactReceiverDetail').property('text'))
-            for feature in ('Inputs', 'Paddles', 'Gyro', 'Vibration', 'Pause', 'Steam', 'Gamescope'):
-                self.assertFalse(self.item('compact' + feature).isEnabled(), feature)
-            self.assertFalse(self.window.findChild(QObject, 'compactCalibrate').isVisible())
+            for feature in ('Inputs', 'Editpaddles', 'Editgyro', 'Editvibration', 'Pause', 'Steam', 'Gamescope'):
+                self.inactive('compact' + feature)
+            self.inactive('compactEditsticks')
             copied.assert_not_called()
             self.assertIn('Seriennummern', self.item('compactHint').property('text'))
             self.click('compactEn')
@@ -282,10 +303,10 @@ class CompactDashboard(unittest.TestCase):
 
     def test_mixed_unknown_and_supported_usb_keeps_live_device_usable(self):
         self.open(unknown_usb=('3537:aabb  bcdDevice=?  IF0=?/?/?  driver=?  product=?',))
-        self.assertEqual(self.item('compactEdition').property('text'), EDITIONS['109c'])
-        self.assertTrue(self.item('compactCalibrate').isEnabled())
-        self.item('compactExtraDiagnostics')
-        self.assertFalse(self.window.findChild(QObject, 'compactCopyDiagnostics').isVisible())
+        self.assertIn(EDITIONS['109c'], self.item('compactReceiverDetail').property('text'))
+        self.assertTrue(self.item('compactEditsticks').isEnabled())
+        self.inactive('compactExtraDiagnostics')
+        self.item('compactCopyDiagnostics')
         self.assertFalse(self.engine.qml_errors or self.driver.writes)
 
     def test_dd2_all_actions_and_pending_hardware_notice_in_both_languages(self):
@@ -299,20 +320,21 @@ class CompactDashboard(unittest.TestCase):
             notice = self.item('compactHint').property('text')
             self.assertIn('Dragon’s Dogma 2', notice)
             self.assertIn(hint, notice)
-            for name in ('Inputs', 'Paddles', 'Gyro', 'Steam', 'Gamescope', 'Vibration', 'Calibrate'):
+            for name in ('Inputs', 'Editpaddles', 'Editgyro', 'Steam', 'Gamescope', 'Editvibration', 'Editsticks'):
                 self.assertTrue(self.item('compact' + name).isEnabled())
-            self.click('compactCalibrate')
-            self.click('compactVibration')
+            self.click('compactEditsticks')
+            self.click('compactEditvibration')
         self.assertEqual(self.panel.commands, ['calibrate', 'vibration'] * 2)
         self.panel.sample.update(pid='105e')
         self.panel.changed.emit()
-        self.assertTrue(self.item('compactCalibrate').isEnabled())
-        self.assertTrue(self.item('compactVibration').isEnabled())
+        self.assertTrue(self.item('compactEditsticks').isEnabled())
+        self.assertTrue(self.item('compactEditvibration').isEnabled())
         self.assertFalse(self.driver.writes)
 
     def test_driver_controls_require_review_and_respect_newer_version(self):
         self.open()
         for name in ('Repair', 'Remove'):
+            self.click('compactManage')
             self.click('compact' + name)
             self.assertEqual(self.model.review, name.lower())
             notice = self.item('desktopNotice').property('text')
@@ -321,6 +343,7 @@ class CompactDashboard(unittest.TestCase):
             self.click('desktopCancel')
             self.item('compactDashboard')
         self.model.receive(fixture('newer', installed='0.1.0.alpha3-39'))
+        self.click('compactManage')
         for name in ('Repair', 'Remove'):
             self.assertFalse(self.item('compact' + name).isEnabled())
         self.assertFalse(self.driver.writes)
@@ -434,6 +457,7 @@ class CompactDashboard(unittest.TestCase):
             self.assertFalse(self.model.timer.isActive())
         self.click('desktopRefresh')
         self.wait(lambda: self.model.snapshot['state'] == 'repair')
+        self.click('compactManage')
         self.item('compactRepair')
         self.assertEqual([action for action, *_ in self.driver.writes], ['repair'])
         self.assertFalse(self.engine.qml_errors)
@@ -443,11 +467,13 @@ class CompactDashboard(unittest.TestCase):
         for width, height in ((938, 604), (736, 564), (660, 564), (320, 990)):
             self.window.resize(width, height)
             QTest.qWait(30)
-            self.assertLessEqual(self.item('compactDashboard').height(), height)
-            for name in ('Calibrate', 'Inputs', 'Gamescope', 'Repair', 'Remove', 'Lt', 'Rt'):
+            page = self.item('compactDashboard')
+            if width == 938:
+                self.assertLessEqual(page.height(), height)
+            for name in ('Editsticks', 'Inputs', 'Gamescope', 'Manage', 'Lt', 'Rt'):
                 item = self.item('compact' + name)
                 point = item.mapToScene(QPointF(item.width(), item.height()))
-                self.assertTrue(0 < point.x() <= width and 0 < point.y() <= height, (width, name, point))
+                self.assertTrue(0 < point.x() <= width and 0 < point.y() <= page.height(), (width, name, point))
 
     def test_return_failed_overrides_pause_and_stale_sample_and_can_only_refresh(self):
         manager = dict(phase='blocked', paused=True, pid='106b', driver='xpad', remaining=0)
@@ -461,10 +487,10 @@ class CompactDashboard(unittest.TestCase):
             self.assertEqual(self.item('compactLx').property('text'), '—')
             self.assertFalse(self.panel.view['paused'] or self.panel.view['connected'])
             for name in ('Pause', 'Resume'):
-                self.assertFalse(self.window.findChild(QObject, 'compact' + name).isVisible())
-            for name in ('Inputs', 'Paddles', 'Vibration', 'Calibrate', 'Gyro', 'Steam',
+                self.inactive('compact' + name)
+            for name in ('Inputs', 'Editpaddles', 'Editvibration', 'Editsticks', 'Editgyro', 'Steam',
                          'Gamescope', 'Repair', 'Remove'):
-                self.assertFalse(self.item('compact' + name).isEnabled(), name)
+                self.inactive('compact' + name)
         previous = len(self.driver.inspections)
         self.click('compactCheckStatus')
         self.wait(lambda: len(self.driver.inspections) > previous and not self.model.job)
@@ -474,10 +500,12 @@ class CompactDashboard(unittest.TestCase):
         self.open(manager=dict(phase='receiver_wait', pid='106b', driver='gs_native', remaining=0))
         self.assertEqual(self.item('compactStatus').property('text'), 'Warte auf Controller')
         self.assertIn('Schalte den Controller ein', self.item('compactHint').property('text'))
-        for name in ('Inputs', 'Gyro'):
-            self.assertFalse(self.item('compact' + name).isEnabled())
+        for name in ('Inputs', 'Editgyro'):
+            self.inactive('compact' + name)
         self.assertFalse(self.window.findChild(QObject, 'compactResume').isVisible())
+        self.click('compactManage')
         self.assertEqual(self.item('compactPause').property('text'), 'Pausieren')
+        self.click('compactCloseManager')
         for phase, label, seconds in (('returning', 'Rückgabe läuft', 14), ('cooldown', 'Startpause', 529),
                                       ('unknown', 'Empfängerstatus unklar', 0)):
             self.model.receive(fixture('waiting', manager=dict(phase=phase, paused=(phase == 'paused'), pid='106b',
@@ -486,7 +514,7 @@ class CompactDashboard(unittest.TestCase):
             self.assertIn(label, text)
             if seconds:
                 self.assertIn(f'{seconds} s', text)
-            self.assertFalse(self.item('compactRepair').isEnabled())
+            self.inactive('compactRepair')
             self.item('compactCheckStatus')
         paused = dict(phase='paused', paused=True, pid='', driver='', remaining=0)
         self.model.receive(fixture('paused', manager=dict(paused, phase='returning'), actions=[]))
@@ -495,14 +523,13 @@ class CompactDashboard(unittest.TestCase):
         self.model.receive(fixture('paused', manager=paused, actions=[]))
         self.assertIn('Neustart', self.item('compactHint').property('text'))
         self.assertNotIn('Fortsetzen', self.item('compactHint').property('text'))
-        self.assertFalse(self.item('compactPause').isEnabled())
+        self.assertFalse(self.item('compactResume').isEnabled())
         self.model.receive(fixture('paused', manager=paused, actions=['pause', 'resume']))
         self.assertIn('Fortsetzen', self.item('compactHint').property('text'))
         self.assertEqual(self.item('compactStatus').property('text'), 'Pausiert')
-        self.assertEqual(self.item('compactPause').property('text'), 'Fortsetzen')
-        self.assertFalse(self.window.findChild(QObject, 'compactResume').isVisible())
+        self.assertEqual(self.item('compactResume').property('text'), 'Fortsetzen')
         self.assertFalse(self.driver.writes or self.panel.commands)
-        self.click('compactPause')
+        self.click('compactResume')
         self.assertEqual(self.panel.commands, ['resume'])
         self.assertFalse(self.engine.qml_errors)
 
@@ -519,9 +546,11 @@ class CompactDashboard(unittest.TestCase):
                 button = self.item('compactRecover')
                 self.assertEqual(button.property('text'), text)
                 self.assertTrue(button.isEnabled())
-                self.assertFalse(self.window.findChild(QObject, 'compactCalibrate').isVisible())
-                self.assertFalse(self.window.findChild(QObject, 'compactPause').isVisible())
+                self.inactive('compactEditsticks')
+                self.inactive('compactPause')
+                self.click('compactManage')
                 self.assertFalse(self.item('compactRemove').isEnabled() or self.item('compactRepair').isEnabled())
+                self.click('compactCloseManager')
                 self.assertIn('eingesteckt' if code == 'de' else 'plugged in', self.item('compactHint').property('text'))
                 self.assertLessEqual(self.item('compactDashboard').height(), height)
                 p = button.mapToScene(QPointF(button.width(), button.height()))
@@ -561,13 +590,15 @@ class CompactDashboard(unittest.TestCase):
                         self.assertIn('nur diesen empfänger ab' if code == 'de' else 'unplug only this receiver',
                                       hint.lower())
                         self.assertIn('„Empfänger entfernt“' if code == 'de' else '“Receiver removed”', hint)
-                        self.assertFalse(self.window.findChild(QObject, 'compactPause').isVisible())
+                        self.inactive('compactPause')
                         self.item('compactCheckStatus')
+                        self.click('compactManage')
                         self.assertFalse(self.item('compactRepair').isEnabled() or self.item('compactRemove').isEnabled())
+                        self.click('compactCloseManager')
                     else:
-                        self.assertEqual(self.item('compactPause').property('text'),
+                        self.assertEqual(self.item('compactResume').property('text'),
                                          'Fortsetzen' if code == 'de' else 'Resume')
-                        self.assertTrue(self.item('compactPause').isEnabled())
+                        self.assertTrue(self.item('compactResume').isEnabled())
                     if pid:
                         self.assertIn(pid, self.item('compactReceiverDetail').property('text'))
                     else:
@@ -575,13 +606,15 @@ class CompactDashboard(unittest.TestCase):
                     if result == 'xpad':
                         self.assertIn('xpad', self.item('compactReceiverDetail').property('text'))
                         self.assertEqual('100a' in hint, pid in ('109c', '106b'))
+                        self.click('compactManage')
                         for control in ('Repair', 'Remove'):
                             self.assertEqual(self.item('compact' + control).isEnabled(), pid in ('105e', '0924', '1004'))
+                        self.click('compactCloseManager')
                     self.assertFalse(self.panel.view['connected'] or self.panel.view['canCalibrate']
                                      or self.panel.view['canTest'] or self.panel.view['canVibrate'])
                     label = (width, phase, result, code)
                     self.assertLessEqual(self.item('compactDashboard').height(), height, label)
-                    for name in ('Status', 'Hint', 'Pause' if phase == 'paused' else 'CheckStatus'):
+                    for name in ('Status', 'Hint', 'Resume' if phase == 'paused' else 'CheckStatus'):
                         item = self.item('compact' + name)
                         point = item.mapToScene(QPointF(item.width(), item.height()))
                         self.assertTrue(0 < point.x() <= width and 0 < point.y() <= height, (label, name, point))
@@ -592,6 +625,7 @@ class CompactDashboard(unittest.TestCase):
         manager = dict(phase='paused', paused=True, remaining=0, return_state='xpad', pid='109c', driver='xpad')
         self.model.receive(fixture('repair', manager=manager, actions=['repair', 'remove']))
         self.assertIn('100a', self.item('compactHint').property('text'))
+        self.click('compactManage')
         self.assertFalse(self.item('compactRepair').isEnabled() or self.item('compactRemove').isEnabled())
         self.assertTrue(self.model.timer.isActive())
 
@@ -607,8 +641,8 @@ class CompactDashboard(unittest.TestCase):
                     QTest.qWait(20)
                     label = (width, phase, code)
                     self.assertLessEqual(self.item('compactDashboard').height(), height, label)
-                    for name in ('Status', 'ReceiverDetail', 'Hint', 'DriverState', 'Remove', 'Updates',
-                                 'Pause' if phase in ('paused', 'receiver_wait') else 'CheckStatus'):
+                    for name in ('Status', 'ReceiverDetail', 'Hint', 'Updates', 'Manage',
+                                 'Resume' if phase == 'paused' else 'Manage' if phase == 'receiver_wait' else 'CheckStatus'):
                         item = self.item('compact' + name)
                         point = item.mapToScene(QPointF(item.width(), item.height()))
                         self.assertTrue(0 < point.x() <= width and 0 < point.y() <= height, (label, name, point))

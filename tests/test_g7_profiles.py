@@ -13,8 +13,10 @@ from compact import CompactModel, EMPTY
 from desktop_ui import create_desktop
 import g7_device as device
 import g7_access as access
+from g7_client import PIDS
+from g7_family import NATIVE_PIDS
 from g7_protocol import ProfileError
-from PySide6.QtCore import QCoreApplication, QEvent, QObject
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
 
@@ -39,13 +41,13 @@ class Profiles(unittest.TestCase):
         self.native = Mock(return_value=(snap(4), access.decode(snap(4))))
         self.candidate = self.enterContext(patch.object(device, 'candidate', return_value=self.info.copy()))
         self.read = self.enterContext(patch.object(access, 'execute', return_value=(snap(), access.decode(snap()))))
-        self.driver, self.reader = Controller(), Mock()
+        self.driver, self.reader, self.calibrate = Controller(), Mock(), Mock()
         self.reader.sample.return_value = EMPTY
 
     def open(self, state):
         self.driver.initial = state
         self.engine = create_desktop(self.driver, self.home/'prefs.ini', auto_install=False,
-                                     compact_factory=lambda model: CompactModel(model, self.reader, None,
+                                     compact_factory=lambda model: CompactModel(model, self.reader, self.calibrate,
                                                                                 vibrate=Mock(), profile_client=self.native))
         self.setup = self.engine.desktop_model
         self.addCleanup(self.close)
@@ -57,9 +59,9 @@ class Profiles(unittest.TestCase):
         self.read.assert_not_called()
         self.candidate.assert_not_called()
 
-    def active(self, pid):
+    def active(self, pid, *, tmr=False):
         self.reader.sample.return_value = dict(EMPTY, connected=True, pid=pid, port='2-1', error='', battery=82, instance='a'*64)
-        self.open(fixture('ready', manager=dict(phase='active', paused=False, pid=pid, driver='gs_native',
+        self.open(fixture('ready', tmr=tmr, manager=dict(phase='active', paused=False, pid=pid, driver='gs_native',
                                                 remaining=0), actions=['pause']))
         self.wait(lambda: self.panel.view['connected'])
 
@@ -88,7 +90,7 @@ class Profiles(unittest.TestCase):
         self.active('109c')
         self.wait(lambda: self.api.note == 'loaded')
         self.native.assert_called_once_with(self.info, 0, {}, None)
-        self.assertIn('1000 Hz', self.engine.window.findChild(QObject, 'g7Summary').property('text'))
+        self.assertEqual(self.api.view['settings']['rate'], 1000)
         for _ in range(2):
             self.dialog()
             self.assertTrue(self.api.view['canRead'] and self.api.view['canSave'])
@@ -101,6 +103,178 @@ class Profiles(unittest.TestCase):
         self.read.assert_not_called()
         self.candidate.assert_not_called()
         self.assertFalse(self.driver.writes)
+
+    def control(self, name):
+        item = self.engine.window.findChild(QObject, name)
+        self.assertIsNotNone(item, name)
+        return item
+
+    def dashboard_click(self, name):
+        win = self.engine.window
+        QTest.qWait(25)
+        pending = [win.contentItem()]
+        while pending:
+            item = pending.pop()
+            if item.objectName() == 'compact' + name:
+                self.assertTrue(item.isVisible() and item.isEnabled(), name)
+                center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
+                self.assertTrue(0 < center.x() < win.width() and 0 < center.y() < win.height(), name)
+                QTest.mouseClick(win, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, center)
+                return
+            pending.extend(item.childItems())
+        self.fail(name)
+
+    def test_dashboard_reads_do_not_switch_or_open_the_editor(self):
+        self.active('109c')
+        self.wait(lambda: self.api.view['dashboardSave'])
+        self.assertTrue(self.api.view['dashboardRead'])
+        self.assertFalse(self.api.view['canRead'] or self.api.view['canSave'])
+        self.native.return_value = snap(), access.decode(snap())
+        self.dashboard_click('Profile2')
+        self.wait(lambda: not self.api.busy)
+        self.native.assert_called_with(self.info, 2, snap(4), None)
+        self.assertEqual((self.api.view['bank'], self.api.view['current']), (2, 4))
+        self.assertFalse(self.panel.dialog or self.api.visible)
+        self.native.return_value = snap(4), access.decode(snap(4))
+        self.dashboard_click('Reload')
+        self.wait(lambda: not self.api.busy)
+        self.native.assert_called_with(self.info, 0, snap(), None)
+        self.assertEqual((self.api.view['bank'], self.api.view['current']), (4, 4))
+        self.assertFalse(self.driver.writes or self.candidate.called or self.read.called)
+
+    def test_dashboard_rate_opens_review_cancel_or_send_exactly_once(self):
+        self.active('109c')
+        self.wait(lambda: self.api.view['dashboardSave'])
+        for arg in [('rate', 8000), ('rate', 1000), ('bank', 0), ('bank', 5), ('reload', 4),
+                    ('bank', True), ('sticks', 2), ('remove', 0), ('pause', 0)]:
+            self.panel.openSection(*arg)
+        self.assertFalse(self.panel.dialog or self.api.busy or self.driver.writes)
+        self.dashboard_click('Rate500')
+        self.wait(lambda: self.api.visible)
+        self.assertTrue(self.control('g7Dialog').property('review'))
+        self.assertEqual(self.control('g7Dialog').property('group'), 'rate')
+        self.assertFalse(self.api.view['dashboardRead'] or self.api.view['dashboardSave'])
+        self.panel.openSection('bank', 2)
+        self.control('g7Cancel').click()
+        self.wait(lambda: not self.panel.reserved())
+        self.native.assert_called_once()
+        self.dashboard_click('Rate250')
+        self.wait(lambda: self.control('g7Confirm').isEnabled())
+        self.control('g7Confirm').click()
+        self.wait(lambda: not self.panel.reserved())
+        self.native.assert_called_with(self.info, 4, snap(4), dict(rate=250))
+        self.assertEqual(self.native.call_count, 2)
+        self.assertFalse(self.api.visible or self.driver.writes or self.candidate.called or self.read.called)
+
+    def test_dashboard_tiles_open_the_group_without_an_intermediate_page(self):
+        self.active('109c')
+        self.wait(lambda: self.api.view['dashboardSave'])
+        for lang in ('de', 'en'):
+            self.setup.setLanguage(lang)
+            for name in ('sticks', 'triggers', 'vibration', 'paddles', 'dock', 'gyro'):
+                self.assertIn(name, self.api.view['availableSections'])
+                self.dashboard_click('Edit' + name)
+                self.wait(lambda: self.api.visible)
+                self.assertEqual(self.control('g7Dialog').property('group'), name)
+                self.assertFalse(self.control('g7Confirm').isEnabled())
+                self.control('g7Cancel').click()
+                self.wait(lambda: not self.panel.reserved())
+        self.native.assert_called_once()
+        self.assertFalse(self.driver.writes or self.candidate.called or self.read.called)
+
+    def test_profile_tools_require_explicit_click_and_return_to_dashboard(self):
+        self.active('109c', tmr=True)
+        self.wait(lambda: self.api.view['dashboardSave'])
+        with patch.object(self.panel.live, 'open', return_value=False) as calibrate:
+            self.panel.openSection('sticks', 0)
+            self.wait(lambda: self.api.visible)
+            self.assertEqual(self.control('g7Tool').property('text'), 'Sticks kalibrieren')
+            calibrate.assert_not_called()
+            self.control('g7Tool').click()
+            self.wait(lambda: not self.panel.reserved())
+            calibrate.assert_called_once()
+        for name, tool in (('triggers', 'inputs'), ('vibration', 'vibration'),
+                           ('paddles', 'paddles'), ('gyro', 'gyro')):
+            self.panel.openSection(name, 0)
+            self.wait(lambda: self.api.visible)
+            self.assertEqual(self.panel.dialog, 'settings')
+            self.assertTrue(self.control('g7Tool').isVisible())
+            self.control('g7Tool').click()
+            self.wait(lambda: self.panel.dialog == tool)
+            self.assertFalse(self.api.visible)
+            self.control('compactDialog').close()
+            self.wait(lambda: not self.panel.reserved())
+        self.native.assert_called_once()
+        self.assertFalse(self.panel.vibrate.called or self.driver.writes or self.read.called)
+
+    def test_receivers_without_profile_support_keep_tools_without_profile_access(self):
+        self.active('0924', tmr=True)
+        expected = dict(sticks='calibrate', triggers='inputs', paddles='paddles', gyro='gyro', vibration='vibration')
+        for pid in sorted(NATIVE_PIDS - PIDS):
+            with self.subTest(pid=pid):
+                self.reader.sample.return_value = dict(self.reader.sample.return_value, pid=pid)
+                self.driver.initial = dict(self.driver.initial, manager=dict(self.driver.initial['manager'], pid=pid))
+                self.setup.receive(self.driver.initial)
+                self.wait(lambda: self.panel.view['connected'] and self.panel.view['pid'] == pid)
+                self.assertEqual(self.api.view['tools'], expected)
+                self.assertFalse(self.api.view['dashboardRead'] or self.api.view['dashboardSave'])
+                self.assertFalse(self.api.view['profileSections'])
+                for args in (('bank', 1), ('reload', 0), ('rate', 500), ('dock', 0)):
+                    self.panel.openSection(*args)
+                self.assertFalse(self.panel.reserved())
+                with patch.object(self.panel, 'action') as tool:
+                    for name, action in expected.items():
+                        self.panel.openSection(name, 0)
+                        tool.assert_called_once_with(action)
+                        tool.reset_mock()
+        self.native.assert_not_called()
+        self.candidate.assert_not_called()
+        self.assertFalse(self.panel.vibrate.called or self.driver.writes or self.read.called or self.calibrate.called)
+
+    def test_dashboard_error_allows_only_reload_and_live_tools(self):
+        self.native.side_effect = ProfileError('timeout')
+        self.active('109c')
+        self.wait(lambda: self.api.view['problem'])
+        self.assertTrue(self.api.view['dashboardRead'])
+        self.assertFalse(self.api.view['dashboardSave'])
+        self.assertFalse(self.api.view['profileSections'])
+        self.panel.openSection('rate', 250)
+        self.panel.openSection('dock', 0)
+        self.assertFalse(self.panel.reserved())
+        self.native.assert_called_once()
+        self.native.side_effect = None
+        self.panel.openSection('reload', 0)
+        self.wait(lambda: self.api.view['dashboardSave'])
+        self.assertFalse(self.api.view['problem'])
+        self.assertEqual(self.native.call_count, 2)
+
+    def test_direct_change_invalidated_by_replacement_waits_for_dismissal(self):
+        self.active('109c')
+        self.wait(lambda: self.api.view['dashboardSave'])
+        self.panel.openSection('rate', 500)
+        self.wait(lambda: self.control('g7Confirm').isEnabled())
+        self.reader.sample.return_value = dict(self.reader.sample.return_value, instance='b'*64)
+        self.wait(lambda: self.api.note == 'replaced')
+        self.assertTrue(self.control('g7Dialog').property('visible'))
+        self.assertFalse(self.control('g7Confirm').isVisible() or self.control('g7Tool').isVisible())
+        self.native.assert_called_once()
+        self.control('g7Cancel').click()
+        self.wait(lambda: self.api.view['dashboardSave'])
+        self.native.assert_called_with(dict(self.info, instance='b'*64), 0, {}, None)
+        self.assertFalse(self.panel.dialog or self.driver.writes or self.read.called)
+
+    def test_dashboard_fallback_opens_gyro_without_a_stored_mapping(self):
+        no_aim = access.decode(snap())
+        no_aim.pop('gyro')
+        self.native.return_value = snap(), no_aim
+        self.active('109c')
+        self.wait(lambda: self.api.view['dashboardSave'])
+        self.assertNotIn('gyro', self.api.view['profileSections'])
+        self.panel.openSection('gyro', 0)
+        self.wait(lambda: self.panel.dialog == 'gyro')
+        self.assertTrue(self.control('gyroCube').isVisible())
+        self.native.assert_called_once()
+        self.assertFalse(self.panel.vibrate.called or self.driver.writes or self.read.called)
 
     def test_native_select_without_changing_active_bank(self):
         self.active('109c')
@@ -132,6 +306,10 @@ class Profiles(unittest.TestCase):
         self.assertTrue(self.api.busy)
         self.assertFalse(self.panel.reserved())
         self.assertFalse(self.panel.view['busy'])
+        self.assertFalse(self.api.view['availableSections'])
+        for action in (('sticks', 0), ('rate', 500), ('bank', 1), ('reload', 0)):
+            self.panel.openSection(*action)
+        self.assertFalse(self.panel.reserved())
         self.reader.sample.return_value = dict(self.reader.sample.return_value, lt=.42)
         self.wait(lambda: self.panel.view['lt'] == .42)
         self.dialog()

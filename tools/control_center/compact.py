@@ -9,6 +9,7 @@ from PySide6.QtGui import QGuiApplication
 from desktop_client import direct_pause, recoverable, valid_return_status
 from desktop_ui import token
 from g7_family import EDITIONS, EXPERIMENTAL_PIDS, NATIVE_PIDS
+from g7_fields import RATES
 from gyro_pose import GyroPose
 from g7_profiles import Profiles, wired_hint
 from desktop_plan import TARGET
@@ -75,6 +76,9 @@ class CompactModel(QObject):
         setup.changed.connect(self.sync)
         setup.changed.connect(self.languageChanged)
         self._profiles = Profiles(self, profile_client)
+        # Section availability also follows the live tools on receivers
+        # without an editable profile. Do not retain a stale action on unplug.
+        self.changed.connect(self._profiles.refresh)
         self.sync()
 
     @Property(QObject, constant=True)
@@ -199,7 +203,7 @@ class CompactModel(QObject):
         self.jobs.waitForDone()
         self.checks.waitForDone()
 
-    def allow_calibration(self):
+    def allow_calibration(self, *, from_settings=False):
         data = self.setup.snapshot
         sample = self.sample
         # A mixed group still allows selecting an eligible controller. The
@@ -208,7 +212,8 @@ class CompactModel(QObject):
                     else sample.get('pid') in NATIVE_PIDS
                     and (sample['connected'] or sample['error'] == 'permission'))
         return bool(self.panel() and not self.setup.job and not self.live.inUse
-                    and self.dialog in ('', 'calibrate') and not self.task
+                    and (self.dialog in ('', 'calibrate') or from_settings and self.dialog == 'settings')
+                    and not self.task
                     and data.get('tmr') and self.live.factory
                     and data['state'] in ('active', 'ready', 'waiting', 'missing')
                     and eligible and self.session_matches())
@@ -326,14 +331,16 @@ class CompactModel(QObject):
 
     @Slot(result=bool)
     def copyDiagnostics(self):
-        """Only fixed app versions and the sanitized, display-only USB summary."""
-        if self.reserved() or not self.panel() or not self.view['unknownUSB']:
+        """Only public versions, verified PID and driver, or the sanitized USB summary."""
+        info = self.view
+        if self.reserved() or not self.panel() or not info['canCopy']:
             return False
         clipboard = QGuiApplication.clipboard()
         if clipboard is None:
             return False
-        lines = (f'GameSir Control Center {APP_VERSION} | bundled driver {TARGET}',
-                 *self.setup.snapshot['unknown_usb'])
+        rows = (self.setup.snapshot['unknown_usb'] if info['unknownUSB'] else
+                [f"3537:{info['pid']}  driver=gs_native  phase=active"])
+        lines = (f'GameSir Control Center {APP_VERSION} | bundled driver {TARGET}', *rows)
         clipboard.setText('\n'.join(lines))
         return True
 
@@ -422,6 +429,7 @@ class CompactModel(QObject):
         actions = () if check_only or unknown_only else data.get('actions', ())
         return dict(sample, hasM1=preview, edition=edition, experimental=experimental, editionNotice=notice,
                     unknownUSB=bool(usb), unknownOnly=unknown_only, feedback=feedback,
+                    canCopy=bool(usb or (phase == 'active' and connected and sample.get('pid') in NATIVE_PIDS)),
                     wiredConfig=bool(cable and not pid and phase == 'idle'),
                     appVersion=APP_VERSION, remoteApp=self.remote_app, bundled=TARGET,
                     installed=token(data.get('installed')), paused=paused, steam=steam, gamescope=gamescope,
@@ -442,8 +450,33 @@ class CompactModel(QObject):
                     canRecover=phase == 'blocked' and not self.live.blocked and recoverable(data, manager),
                     dialog=self.dialog, result=self.result, running=bool(self.task), updateStatus=self.update_status)
 
+    @Slot(str, int)
+    def openSection(self, section, number):
+        """Dashboard reads never select an active profile. All edits need review."""
+        if (self.reserved() or not self.panel() or self.setup.job or self.live.blocked
+                or type(number) is not int):
+            return
+        info = self.profiles.view
+        if section in ('bank', 'reload'):
+            if info['dashboardRead'] and (1 <= number <= 4 if section == 'bank' else number == 0):
+                self.profiles.start(number, None)
+            return
+        if section == 'rate':
+            rate = info['settings'].get('rate')
+            if not info['dashboardSave'] or rate not in RATES or number not in RATES or number == rate:
+                return
+        elif number or section not in info['availableSections']:
+            return
+        elif section not in info['profileSections']:
+            self.action(info['tools'][section])
+            return
+        self._action('settings', section, number)
+
     @Slot(str)
     def action(self, name):
+        self._action(name)
+
+    def _action(self, name, section='', number=0):
         eight = name == 'updates' and self.eight_panel() and self.setup.eight.allowed()
         if self.reserved() or not (eight or self.panel()) or self.setup.job or self.live.blocked:
             return
@@ -475,7 +508,7 @@ class CompactModel(QObject):
         self.setup.timer.stop()
         self.dialog, self.result = name, ''
         if name == 'settings':
-            self.profiles.begin()
+            self.profiles.begin(section, number)
         if name == 'gyro':
             self.centerGyro()
         if name == 'calibrate' and not self.live.open():

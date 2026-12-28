@@ -203,6 +203,23 @@ class G7SettingsTests(unittest.TestCase):
         self.assertEqual(set(self.api.calls[0]), {'vib_lt'})
         self.assertTrue(35 <= self.api.calls[0]['vib_lt'] <= 45)
 
+    def test_direct_tool_cannot_discard_pending_changes(self):
+        self.click('Cancel')
+        self.api.calls.clear()
+        self.api.push(kind='native', connected=False, buttons=[], lx=0., ly=0., rx=0., ry=0., lt=0., rt=0.,
+                      section='vibration', choice=0, tools={'vibration': 'vibration'})
+        self.item('Dialog').open()
+        QTest.qWait(20)
+        self.assertTrue(self.item('Tool').isVisible() and self.item('Tool').isEnabled())
+        self.assertFalse(self.item('Editvibration').isVisible())
+        self.click('Slider_vib_lt', .4)
+        self.assertFalse(self.item('Tool').isEnabled())
+        self.click('Confirm')
+        self.assertFalse(self.item('Tool').isVisible())
+        self.assertFalse(self.api.calls)
+        self.click('Cancel')
+        self.assertEqual(self.api.calls, ['dismiss'])
+
     def test_anti_deadzone_rejected_and_unknown_fields_locked(self):
         self.click('Edittriggers')
         self.click('Slider_lt_anti_min', .7)

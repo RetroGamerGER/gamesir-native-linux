@@ -33,6 +33,11 @@ Popup {
     readonly property string identity: JSON.stringify([info.visible, info.pid, info.kind, info.instance, info.bank,
                                                        info.current, info.canRead, info.canSave, config, de])
     readonly property bool overview: group === ""
+    // Native tiles open just one editor. A cable still needs the explicit
+    // profile picker and its USB ownership confirmation first.
+    property bool direct: false
+    property string nextTool: ""
+    readonly property string tool: direct && info.tools ? info.tools[group] || "" : ""
     readonly property int initialBank: info.bank || info.current || 1
     property string original: ""
     property string group: ""
@@ -135,8 +140,8 @@ Popup {
             return t("Diese Belegung gilt direkt im Controller. Steam Input hat eigene Einstellungen pro Spiel.",
                      "These assignments are stored on your controller. Steam Input has its own settings per game.")
         if (group === "gyro")
-            return t("Die Firmware überträgt Bewegung auf den gewählten Stick. Der Gyro-Test der App bleibt separat.",
-                     "The firmware maps motion to the selected stick. The in-app gyro test remains separate.")
+            return t("Der Controller überträgt Bewegung auf den gewählten Stick.",
+                     "The controller maps motion to the selected stick.")
         if (group === "dock")
             return t("Änderungen an der Ladestation und am Ruhemodus gelten für alle Profile.",
                      "Dock and sleep settings apply to all profiles.")
@@ -190,11 +195,31 @@ Popup {
 
     onIdentityChanged: if (visible && !overview && identity !== original) reset()
     onAvailableChanged: if (visible && !available && !overview) reset()
-    onInfoChanged: if (visible && !info.visible && !info.busy) close()
-    onOpened: secondary.forceActiveFocus()
+    onInfoChanged: {
+        if (visible && !info.busy && !info.visible) close()
+        else if (visible && direct && nativeMode && !info.busy && overview) {
+            // The dashboard shows the verified result or error. If the
+            // connection changed, keep the warning until it is dismissed.
+            Qt.callLater(function() {
+                if (visible && direct && nativeMode && !info.busy && overview) close()
+            })
+        }
+    }
+    onOpened: {
+        direct = nativeMode && !!info.section
+        if (direct) {
+            begin(info.section, info.choice)
+            if (overview) { close(); return }
+        }
+        secondary.forceActiveFocus()
+    }
     onClosed: {
+        const launch = nextTool
+        nextTool = ""
+        direct = false
         reset()
         if (info.visible) compact.dismiss()
+        if (launch) compact.action(launch)
     }
 
     component Label7: Text {
@@ -305,8 +330,25 @@ Popup {
                     lineHeight: 1.16
                     color: screen.muted
                 }
+                Button7 {
+                    objectName: "g7Tool"
+                    visible: !!screen.tool && !screen.review
+                    width: parent.width
+                    enabled: visible && screen.available && !form.dirty
+                    text: ({
+                        calibrate: screen.t("Sticks kalibrieren", "Calibrate sticks"),
+                        inputs: screen.t("Eingaben testen", "Test inputs"),
+                        gyro: screen.t("Bewegung mit 3D-Würfel testen", "Test motion with 3D cube"),
+                        vibration: screen.t("Griffe und Trigger testen", "Test grips and triggers"),
+                        paddles: screen.t("PC-Belegung über Steam Input", "PC assignments via Steam Input")
+                    })[screen.tool] || ""
+                    onClicked: {
+                        screen.nextTool = screen.tool
+                        screen.close()
+                    }
+                }
                 Column {
-                    visible: screen.overview
+                    visible: screen.overview && !screen.direct
                     spacing: 10
                     width: parent.width
                     RowLayout {
@@ -425,12 +467,12 @@ Popup {
                 Layout.fillWidth: true; Layout.preferredWidth: 1
                 text: screen.overview ? screen.t("Schließen","Close") : screen.t("Abbrechen","Cancel")
                 enabled: !screen.info.busy
-                onClicked: if (screen.overview) screen.close(); else screen.reset()
+                onClicked: if (screen.overview || screen.direct) screen.close(); else screen.reset()
             }
             Button7 {
                 objectName: "g7Confirm"
                 Layout.fillWidth: true; Layout.preferredWidth: 1
-                visible: !screen.overview || screen.info.canRead || screen.nativeMode
+                visible: !screen.overview || (!screen.direct && (screen.info.canRead || screen.nativeMode))
                 primary: true
                 enabled: screen.available && (screen.overview || screen.identity === screen.original &&
                     (screen.group === "read" ? screen.info.canRead : screen.editable && form.valid && form.dirty))

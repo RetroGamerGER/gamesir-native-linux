@@ -52,7 +52,7 @@ class EightStub(QObject):
                          battery=81, charging=True, buttons=['A', 'L4', 'R5', 'Down'],
                          lx=.28, ly=-.52, rx=-.35, ry=.46, lt=.42, rt=1., settings=config,
                          message='', hint='USB 3537:1035 · 2,4 GHz', status='Verbunden · Testphase',
-                         version='0.1.0.alpha36')
+                         version='0.1.0.alpha37')
 
     def push(self, **data):
         self.data.update(data)
@@ -169,9 +169,73 @@ class EightDashboardTests(unittest.TestCase):
         self.click('En')
         self.assertEqual(self.item('Lx').property('text'), '+0.28')
         self.assertIn('charging', self.item('Battery').property('text'))
-        for action in ('LeftPulse', 'RightPulse', 'Reload', 'Updates'):
+        for action in ('Reload', 'Updates'):
             self.click(action)
-        self.assertEqual(self.api.calls, ['left', 'right', 'reload', 'updates'])
+        self.assertEqual(self.api.calls, ['reload', 'updates'])
+
+    def test_explicit_grip_tests_keep_pending_edits(self):
+        self.click('Editvibration')
+        self.assertFalse(self.api.calls)
+        self.assertFalse(self.item('Confirm').isEnabled())
+        self.click('Slider_vib_left', .4)
+        self.click('LeftPulse')
+        self.assertEqual(self.api.calls, ['left'])
+        self.assertFalse(self.item('RightPulse').isEnabled())
+        # A queued or synthetic duplicate signal must also be rejected by the handler.
+        self.item('LeftPulse').clicked.emit()
+        self.assertEqual(self.api.calls, ['left'])
+        self.api.push(busy=True)
+        QTest.qWait(510)
+        self.assertTrue(self.item('Dialog').property('visible'))
+        self.assertFalse(self.item('RightPulse').isEnabled())
+        self.assertFalse(self.item('Confirm').isEnabled())
+        self.api.push(busy=False, lx=.5)
+        self.item('RightPulse').forceActiveFocus()
+        QTest.keyClick(self.window, Qt.Key.Key_Return)
+        QTest.qWait(20)
+        self.assertEqual(self.api.calls, ['left', 'right'])
+        self.click('Confirm')
+        self.assertFalse(self.item('LeftPulse').isVisible())
+        self.assertEqual(self.api.calls, ['left', 'right'])
+        self.click('Confirm')
+        self.assertEqual(set(self.api.calls[2]), {'vib_left'})
+        self.assertTrue(35 < self.api.calls[2]['vib_left'] < 45)
+
+    def test_grip_pulse_remains_available_without_editable_profile(self):
+        self.api.push(kind='wired', settings={}, canSave=False)
+        self.click('En')
+        self.click('Editvibration')
+        self.assertFalse(self.item('Confirm').isVisible())
+        self.assertEqual(self.item('Cancel').property('text'), 'Close')
+        self.assertEqual(self.item('RightPulse').property('text'), 'Test right grip')
+        self.click('RightPulse')
+        self.click('Cancel')
+        self.assertEqual(self.api.calls, ['right'])
+
+    def test_grip_pulse_requires_current_live_identity(self):
+        for state in (dict(instance=''), dict(canRead=False), dict(connected=False),
+                      dict(kind='preview'), dict(kind='fallback'), dict(kind='unknown')):
+            with self.subTest(state=state):
+                self.api.push(**state)
+                self.assertFalse(self.item('Editvibration').isEnabled())
+                self.api.push(instance='A', canRead=True, connected=True, kind='receiver')
+        self.click('Editvibration')
+        self.click('Slider_vib_left', .6)
+        self.api.push(instance='B')
+        self.assertFalse(self.item('Dialog').property('visible'))
+        self.assertFalse(self.api.calls)
+
+    def test_grip_tests_fit_small_displays(self):
+        self.click('Editvibration')
+        self.window.resize(320, 360)
+        QTest.qWait(60)
+        for name in ('LeftPulse', 'RightPulse'):
+            button = self.item(name)
+            edge = button.mapToScene(QPointF(button.width(), button.height()))
+            self.assertLessEqual(edge.x(), 320)
+            self.assertLess(edge.y(), self.item('Cancel').mapToScene(QPointF()).y())
+        self.click('RightPulse')
+        self.assertEqual(self.api.calls, ['right'])
 
     def test_confirmation_identity_and_cancel(self):
         self.click('Rate1000')
@@ -238,7 +302,7 @@ class EightDashboardTests(unittest.TestCase):
         for width in (320, 520, 720, 940):
             self.window.resize(width, 480)
             QTest.qWait(30)
-            for name in ('Rate8000', 'Editgyro', 'Updates', 'RightPulse', 'Revoke'):
+            for name in ('Rate8000', 'Editgyro', 'Updates', 'Editvibration', 'Revoke'):
                 item = self.item(name)
                 self.assertLessEqual(item.mapToScene(QPointF(item.width(), 0)).x(), width, name)
                 self.assertFalse(item.isEnabled(), name)
@@ -276,7 +340,7 @@ class EightDashboardTests(unittest.TestCase):
         self.click('Switch')
         self.assertEqual(self.api.calls, ['grant', 'reload', 'revoke', 'copy', 'switch'])
         self.api.push(kind='preview', pid='0928', canRead=True, connected=True)
-        for name in ('LeftPulse', 'Reload', 'Editsticks', 'Rate1000', 'Profile1'):
+        for name in ('Editvibration', 'Reload', 'Editsticks', 'Rate1000', 'Profile1'):
             self.assertFalse(self.item(name).isEnabled(), name)
         self.assertFalse(self.item('Connect').isVisible())
 

@@ -215,7 +215,9 @@ def smoke(base):
                         or panel.view['experimental'] != (pid in EXPERIMENTAL_PIDS)
                         or model.snapshot['installed'] != TARGET):
                     raise RuntimeError('Unexpected initial state')
-                if not engine.window.findChild(QObject, 'compactCalibrate') or engine.window.grabWindow().isNull():
+                if (not engine.window.findChild(QObject, 'compactInputs')
+                        or panel.profiles.view['tools'].get('sticks') != 'calibrate'
+                        or engine.window.grabWindow().isNull()):
                     raise RuntimeError('Dashboard missing')
                 if previous == PREDECESSORS[-1]:
                     returns = [('paused', 'xpad', pid, 'xpad')]

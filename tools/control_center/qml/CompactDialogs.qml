@@ -86,7 +86,7 @@ Item {
                     font.weight: Font.DemiBold
                     text: ({
                         inputs: screen.t("Eingaben testen", "Test inputs"),
-                        paddles: screen.t("Zusatztasten belegen", "Assign extra buttons"),
+                        paddles: screen.t("PC-Belegung über Steam Input", "PC assignments via Steam Input"),
                         gyro: screen.t("Gyro testen", "Test gyro"),
                         vibration: screen.t("Vibration testen", "Test vibration"),
                         updates: screen.t("Updates prüfen", "Check for updates")

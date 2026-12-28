@@ -109,9 +109,18 @@ ApplicationWindow {
             }
             Loader {
                 Layout.fillWidth: true
-                active: !win.isEight && (win.dashboard || win.firstRun)
+                active: !win.isEight && win.firstRun
                 visible: active
-                sourceComponent: DesktopCompact { installing: win.firstRun }
+                sourceComponent: DesktopFirstPage {}
+            }
+            Loader {
+                Layout.fillWidth: true
+                active: !win.isEight && !win.firstRun && win.dashboard
+                visible: active
+                sourceComponent: ControllerDashboard {
+                    nativeMode: true
+                    api: win.panel
+                }
             }
 
             RowLayout {

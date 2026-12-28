@@ -6,6 +6,7 @@ from PySide6.QtCore import QObject, Property, QTimer, QThreadPool, Signal, Slot
 
 import g7_access
 import g7_client
+import g7_fields
 from desktop_plan import TARGET
 import g7_device as device
 from g7_protocol import ProfileError
@@ -65,6 +66,8 @@ class Profiles(QObject):
         super().__init__(panel)
         self.panel, self.native = panel, native
         self.visible = self.busy = False
+        self.section, self.choice = '', 0
+        self.navigation = None
         self.info = self.settings = self.snapshot = {}
         self.note = ''
         self.settle = 0.
@@ -113,11 +116,12 @@ class Profiles(QObject):
                 and not self.panel.task and self.panel.dialog in ('', 'settings')):
             self.start(0, None, automatic=True)
 
-    def begin(self):
+    def begin(self, section='', number=0):
         main = self.panel.view
         self.observe()
         self.visible = True
         if self.info.get('kind') == 'native':
+            self.section, self.choice = section, number
             self.changed.emit()
             return
         self.settle = 0.
@@ -150,6 +154,7 @@ class Profiles(QObject):
     def close(self):
         self.timer.stop()
         self.visible = False
+        self.section, self.choice = '', 0
         if self.info.get('kind') != 'native':
             self.info, self.settings, self.snapshot = {}, {}, {}
             self.note = ''
@@ -225,6 +230,55 @@ class Profiles(QObject):
                     self.timer.stop()
         self.panel.changed.emit()
         self.changed.emit()
+        if not self.panel.reserved() and not self.panel.setup.timer.isActive():
+            self.panel.setup.schedule()
+
+    @Slot()
+    def refresh(self):
+        # Do not rebuild QML fields on every changing stick or gyro sample.
+        p = self.panel
+        sample = p.sample
+        data = p.setup.snapshot
+        state = (p.panel(), p.manager_phase(), p.session_matches(), p.dialog, bool(p.task), bool(p.setup.job),
+                 p.setup.code, data.get('state'), data.get('tmr'), data.get('installed'), bool(data.get('unknown_usb')),
+                 p.live.blocked, p.live.inUse, sample.get('connected'), sample.get('pid'),
+                 sample.get('instance'), sample.get('error'), sample.get('selection_available'))
+        if state != self.navigation:
+            self.navigation = state
+            self.changed.emit()
+
+    def tools(self, main):
+        """Only explicit clicks can launch these independently guarded tools."""
+        p = self.panel
+        if (self.busy or not p.panel() or p.setup.job or p.live.blocked or p.live.inUse or p.task
+                or p.dialog not in ('', 'settings') or main['unknownOnly'] or main['checkOnly']):
+            return {}
+        tools = {}
+        if main['canTest'] and main['connected']:
+            tools.update(gyro='gyro', triggers='inputs', sticks='inputs', paddles='paddles')
+        if p.allow_calibration(from_settings=True):
+            tools['sticks'] = 'calibrate'
+        if main['canVibrate']:
+            tools['vibration'] = 'vibration'
+        return tools
+
+    def groups(self):
+        """Only decoded settings, never defaults for missing fields."""
+        keys = self.settings.keys()
+        groups = []
+        if any(k.startswith(('left_', 'right_')) for k in keys):
+            groups.append('sticks')
+        if any(k.startswith(('lt_', 'rt_')) for k in keys):
+            groups.append('triggers')
+        if keys & g7_fields.PADDLES.keys():
+            groups.append('paddles')
+        if any(k.startswith('vib_') for k in keys):
+            groups.append('vibration')
+        if keys & {'dock_brightness', 'dock_auto', 'sleep'}:
+            groups.append('dock')
+        if 'gyro' in keys:
+            groups.append('gyro')
+        return groups
 
     @Property('QVariantMap', notify=changed)
     def view(self):
@@ -232,10 +286,17 @@ class Profiles(QObject):
         def tr(ger, eng):
             return ger if de else eng
         native = self.info.get('kind') == 'native'
-        available = (self.visible and self.panel.dialog == 'settings' and not self.panel.task
-                     and not self.busy and not self.panel.setup.job and not self.panel.setup.closed
-                     and not self.panel.live.blocked)
-        can = available and (self.target() == self.info if native else self.timer.isActive())
+        main = self.panel.view
+        available = (not self.panel.task and not self.busy and not self.panel.setup.job
+                     and not self.panel.setup.closed and not self.panel.live.blocked)
+        ready = native and self.target() == self.info
+        can = (available and self.visible and self.panel.dialog == 'settings'
+               and (ready if native else self.timer.isActive()))
+        dashboard = bool(ready and available and main['canSettings'] and not self.visible
+                         and not self.panel.reserved())
+        save = dashboard and bool(self.snapshot)
+        tools = self.tools(main)
+        groups = self.groups() if save else []
         status = {
             'reading': tr('Profil wird gelesen …', 'Reading profile …'),
             'saving': tr('Änderungen werden geprüft …', 'Verifying changes …'),
@@ -252,6 +313,9 @@ class Profiles(QObject):
             hint = tr('Kabelbetrieb · Spiele und andere Controller-Apps schließen.',
                       'Wired access · Close games and other controller apps.')
         return dict(de=de, visible=self.visible, busy=self.busy, canRead=can, canSave=can and bool(self.snapshot),
+                    dashboardRead=dashboard, dashboardSave=save, tools=tools, profileSections=groups,
+                    availableSections=sorted(set(groups).union(tools)), problem=self.note in TEXT,
+                    section=self.section, choice=self.choice,
                     status=status, hint=hint, pid=self.info.get('pid', ''), kind=self.info.get('kind', ''),
                     instance=self.info.get('instance', ''), bank=self.snapshot.get('bank', 0),
                     current=self.snapshot.get('current', 0), settings=self.settings)

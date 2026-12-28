@@ -549,8 +549,32 @@ class Compact(unittest.TestCase):
         self.model.request('repair')
         self.assertFalse(self.model.review or self.panel.view['busy'])
         self.assertTrue(self.panel.view['hint'])
-        for name in ('Inputs', 'Paddles', 'Repair', 'Remove', 'Gyro', 'Updates'):
+        for name in ('Inputs', 'Manage', 'Repair', 'Remove', 'Updates'):
             self.assertFalse(self.window.findChild(QObject, 'compact' + name).property('enabled'))
+        self.assertFalse(self.panel.profiles.view['availableSections'])
+        for name in ('paddles', 'gyro', 'sticks', 'vibration'):
+            self.panel.openSection(name, 0)
+            self.assertFalse(self.panel.dialog or self.panel.task)
+            self.assertTrue(self.panel.live.blocked)
+
+    @patch('compact.QGuiApplication')
+    def test_native_diagnostics_are_explicit_and_never_copy_the_session(self, gui):
+        manager = dict(phase='active', paused=False, remaining=0, pid='109c', driver='gs_native')
+        self.reader.sample.return_value.update(instance='b' * 64, port='2-1')
+        self.open(fixture('ready', manager=manager))
+        self.wait(lambda: self.panel.view['canCopy'])
+        gui.clipboard.assert_not_called()
+        self.assertTrue(self.panel.copyDiagnostics())
+        gui.clipboard.return_value.setText.assert_called_once_with(
+            f'GameSir Control Center {APP_VERSION} | bundled driver {TARGET}\n'
+            '3537:109c  driver=gs_native  phase=active')
+        self.panel.action('inputs')
+        self.assertFalse(self.panel.copyDiagnostics())
+        self.panel.dismiss()
+        self.reader.sample.return_value = dict(EMPTY, connected=True, pid='106b', error='')
+        self.wait(lambda: not self.panel.view['canCopy'])
+        self.assertFalse(self.panel.copyDiagnostics())
+        gui.clipboard.return_value.setText.assert_called_once()
 
     def test_pause_resume_clears_previous_pause(self):
         current = fixture('active', actions=['pause', 'resume'])

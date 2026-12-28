@@ -12,13 +12,19 @@ Popup {
     readonly property var info: dashboard.info
     readonly property var config: dashboard.config
     readonly property string current: JSON.stringify([info.visible, info.instance, info.pid, info.port,
-                                                        info.kind, info.connected, config])
+                                                        info.kind, info.connected, info.canSave, config])
     property string original: ""
     property string group: ""
     property int number: 0
     property var fields: []
     property bool review: false
     readonly property bool settings: fields.length > 0
+    // A verified, online 8K can still test its motors if the profile could not be read.
+    readonly property bool pulseTarget: info.visible && info.connected && info.canRead
+        && !!info.instance && ["receiver", "wired"].includes(info.kind)
+    readonly property bool canPulse: pulseTarget && !info.busy
+    readonly property bool pulseOnly: group === "vibration" && !settings
+    Timer { id: cooldown; interval: 500 }
     objectName: "eightDialog"
     modal: true
     focus: true
@@ -75,8 +81,11 @@ Popup {
         case "paddles":
             return t("Die Belegung wird direkt im Controller gespeichert. Bestehende Sonderfunktionen werden ausgelassen.",
                      "Assignments are stored on the controller. Existing custom functions are skipped.")
+        case "vibration":
+            return t("Jeder Test sendet einen festen Impuls (0,4 s) und speichert keine Änderungen.",
+                     "Each test sends a fixed pulse (0.4 s) without saving any changes.")
         default:
-            return t("Stelle die Stärke für jeden Griff ein.", "Adjust each grip's intensity.")
+            return ""
         }
     }
 
@@ -127,6 +136,7 @@ Popup {
     function permitted() {
         if (!info.visible || info.busy)
             return false
+        if (group === "vibration") return canPulse
         if (group === "connect") return !info.connected && info.canRead
         if (group === "grant") return !!info.canGrant
         if (group === "revoke") return !!info.canRevoke
@@ -139,13 +149,20 @@ Popup {
         if (!permitted()) return
         original = current
         form.draft = {}
-        fields = describe(group)
-        review = fields.length === 0
+        fields = group === "vibration" && !dashboard.editable ? [] : describe(group)
+        review = fields.length === 0 && !pulseOnly
         scroll.contentItem.contentY = 0
         open()
         cancel.forceActiveFocus()
     }
+    function testGrip(side) {
+        if (!visible || group !== "vibration" || review || current !== original || !canPulse || cooldown.running)
+            return
+        cooldown.restart()
+        dashboard.api.pulse(side)
+    }
     function act() {
+        if (pulseOnly || info.busy) return
         if (!permitted() || current !== original || (settings && (!form.dirty || !form.valid))) {
             close()
             return
@@ -174,13 +191,36 @@ Popup {
         form.draft = {}
     }
     readonly property bool allowed: permitted()
-    onAllowedChanged: if (visible && !allowed) close()
+    // A running pulse temporarily blocks both actions. It must not reset edits.
+    onAllowedChanged: if (visible && !allowed && !(group === "vibration" && pulseTarget && info.busy)) close()
 
     component Copy8: Text {
         font.family: "Adwaita Sans"
         color: editor.dashboard.ink; font.pixelSize: 13
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
+    }
+
+    component Confirm: Button {
+        id: button
+        property bool primary: false
+        Layout.fillWidth: true; Layout.preferredWidth: 1
+        implicitHeight: 38
+        enabled: !primary || (editor.allowed && (!editor.settings || form.valid && form.dirty))
+        opacity: enabled ? 1 : 0.45
+        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked() }
+        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked() }
+        background: Rectangle {
+            radius: 9
+            color: button.primary ? editor.dashboard.accent : editor.dashboard.control
+            border.color: button.activeFocus ? editor.dashboard.ink : button.hovered ? editor.dashboard.accent : editor.dashboard.edge
+            border.width: button.activeFocus ? 2 : 1
+        }
+        contentItem: Copy8 {
+            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+            text: button.text; font.weight: Font.DemiBold
+            color: button.primary ? editor.dashboard.onAccent : editor.dashboard.ink
+        }
     }
 
     contentItem: Item {
@@ -212,6 +252,22 @@ Popup {
                     lineHeight: 1.18
                 }
 
+                RowLayout {
+                    width: parent.width
+                    spacing: 8
+                    visible: editor.group === "vibration" && !editor.review
+                    enabled: editor.canPulse && !cooldown.running
+                    Confirm {
+                        objectName: "eightLeftPulse"
+                        text: editor.t("Links testen", "Test left grip")
+                        onClicked: editor.testGrip("left")
+                    }
+                    Confirm {
+                        objectName: "eightRightPulse"
+                        text: editor.t("Rechts testen", "Test right grip")
+                        onClicked: editor.testGrip("right")
+                    }
+                }
                 ProfileFields {
                     id: form
                     theme: editor.dashboard
@@ -230,35 +286,15 @@ Popup {
             width: parent.width
             anchors.bottom: parent.bottom
             spacing: 10
-            component Confirm: Button {
-                id: button
-                property bool primary: false
-                Layout.fillWidth: true; Layout.preferredWidth: 1
-                implicitHeight: 38
-                enabled: !primary || (editor.allowed && (!editor.settings || form.valid && form.dirty))
-                opacity: enabled ? 1 : 0.45
-                Keys.onReturnPressed: clicked()
-                Keys.onEnterPressed: clicked()
-                background: Rectangle {
-                    radius: 9
-                    color: button.primary ? editor.dashboard.accent : editor.dashboard.control
-                    border.color: button.activeFocus ? editor.dashboard.ink : button.hovered ? editor.dashboard.accent : editor.dashboard.edge
-                    border.width: button.activeFocus ? 2 : 1
-                }
-                contentItem: Copy8 {
-                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                    text: button.text; font.weight: Font.DemiBold
-                    color: button.primary ? editor.dashboard.onAccent : editor.dashboard.ink
-                }
-            }
             Confirm {
                 id: cancel
                 objectName: "eightCancel"
-                text: editor.t("Abbrechen", "Cancel")
+                text: editor.pulseOnly ? editor.t("Schließen", "Close") : editor.t("Abbrechen", "Cancel")
                 onClicked: editor.close()
             }
             Confirm {
                 objectName: "eightConfirm"
+                visible: !editor.pulseOnly
                 primary: true
                 text: !editor.review ? editor.t("Prüfen", "Review")
                     : editor.group === "connect" ? editor.t("Verbinden", "Connect")
