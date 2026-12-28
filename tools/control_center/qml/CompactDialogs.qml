@@ -17,10 +17,20 @@ Item {
             tools.close()
     }
 
+    Loader {
+        id: settingsPopup
+        active: false
+        source: "G7Settings.qml"
+    }
     Connections {
         target: screen.panel
         function onShowDialog(name) {
-            if (name === "calibrate") calibration.open()
+            if (name === "settings") {
+                settingsPopup.active = true
+                if (settingsPopup.item) settingsPopup.item.open()
+                else screen.panel.dismiss()
+            }
+            else if (name === "calibrate") calibration.open()
             else {
                 tools.tool = name
                 scroll.contentItem.contentY = 0

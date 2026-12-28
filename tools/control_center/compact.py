@@ -10,6 +10,7 @@ from desktop_client import direct_pause, recoverable, valid_return_status
 from desktop_ui import token
 from g7_family import EDITIONS, EXPERIMENTAL_PIDS, NATIVE_PIDS
 from gyro_pose import GyroPose
+from g7_profiles import Profiles, wired_hint
 from desktop_plan import TARGET
 from compact_catalog import APP_VERSION
 from desktop_steam import open_feedback, open_library
@@ -73,7 +74,12 @@ class CompactModel(QObject):
         self.checks.setMaxThreadCount(1)
         setup.changed.connect(self.sync)
         setup.changed.connect(self.languageChanged)
+        self._profiles = Profiles(self)
         self.sync()
+
+    @Property(QObject, constant=True)
+    def profiles(self):
+        return self._profiles
 
     @Property(QObject, constant=True)
     def calibration(self):
@@ -186,6 +192,7 @@ class CompactModel(QObject):
     def shutdown(self):
         self.cancelled.set()
         self.stop_reader()
+        self._profiles.timer.stop()
         self.live.shutdown()
         self.jobs.waitForDone()
         self.checks.waitForDone()
@@ -346,7 +353,8 @@ class CompactModel(QObject):
         experimental = pid in EXPERIMENTAL_PIDS
         preview = experimental or pid in ('106b', '0924')
         usb = data.get('unknown_usb') if not paused and not check_only else ()
-        unknown_only = bool(usb and phase in ('', 'idle') and sample['error'] == 'absent'
+        cable = wired_hint(usb or ())
+        unknown_only = bool(usb and not cable and phase in ('', 'idle') and sample['error'] == 'absent'
                             and not pid and state == 'missing')
         hint = detail = notice = ''
         if paused or check_only or phase == 'receiver_wait':
@@ -356,6 +364,11 @@ class CompactModel(QObject):
             detail = 'USB ' + usb[0].split()[0]
             hint = tr('USB-Daten ohne Seriennummern. Nur für die Zwischenablage.',
                       'USB details without serial numbers. Clipboard only.')
+        elif cable and not connected and not pid and phase == 'idle':
+            status = tr('Kabel erkannt', 'Cable detected')
+            detail = 'USB 3537:' + cable
+            hint = tr('Profile über die Controller-Einstellungen bearbeiten. Für die Live-Anzeige den Empfänger verwenden.',
+                      'Edit profiles in Controller Settings. Use the receiver for live input.')
         elif connected and preview:
             status = tr('Verbunden · Testphase', 'Connected · Preview')
         elif connected:
@@ -407,6 +420,7 @@ class CompactModel(QObject):
         actions = () if check_only or unknown_only else data.get('actions', ())
         return dict(sample, hasM1=preview, edition=edition, experimental=experimental, editionNotice=notice,
                     unknownUSB=bool(usb), unknownOnly=unknown_only, feedback=feedback,
+                    wiredConfig=bool(cable and not pid and phase == 'idle'),
                     appVersion=APP_VERSION, remoteApp=self.remote_app, bundled=TARGET,
                     installed=token(data.get('installed')), paused=paused, steam=steam, gamescope=gamescope,
                     distro={'garuda': 'Garuda', 'cachyos': 'CachyOS'}.get(data.get('distribution'), ''),
@@ -414,6 +428,9 @@ class CompactModel(QObject):
                     status=status, hint=hint, managerPhase=phase, receiverDetail=detail,
                     returnState=manager.get('return_state', '') if phase in ('paused', 'blocked') else '',
                     checkOnly=check_only, canTest=phase in ('', 'active') and not paused and not unknown_only,
+                    canSettings=bool(data.get('installed') == TARGET and state in ('active', 'ready', 'waiting', 'paused', 'missing')
+                                     and phase in ('active', 'paused', 'idle', '') and not self.live.blocked
+                                     and not unknown_only and (pid or cable or connected or paused)),
                     canCalibrate=self.allow_calibration(),
                     canVibrate=bool(connected and sample.get('pid') in NATIVE_PIDS
                                     and self.vibrate and state not in ('repair', 'newer', 'paused')),
@@ -443,7 +460,9 @@ class CompactModel(QObject):
                 name += '_off' if self.setup.snapshot.get(name) else '_on'
             self.setup.auxiliary(name)
             return
-        if name not in ('calibrate', 'inputs', 'gyro', 'paddles', 'vibration', 'updates'):
+        if name == 'settings' and not info['canSettings']:
+            return
+        if name not in ('calibrate', 'inputs', 'gyro', 'paddles', 'vibration', 'updates', 'settings'):
             return
         if name in ('inputs', 'gyro') and not info['canTest']:
             return
@@ -453,6 +472,8 @@ class CompactModel(QObject):
             return
         self.setup.timer.stop()
         self.dialog, self.result = name, ''
+        if name == 'settings':
+            self.profiles.begin()
         if name == 'gyro':
             self.centerGyro()
         if name == 'calibrate' and not self.live.open():
@@ -490,6 +511,11 @@ class CompactModel(QObject):
 
     @Slot()
     def dismiss(self):
+        if self.dialog == 'settings':
+            if self.profiles.busy:
+                return
+            self.dialog = ''
+            self.profiles.close()
         if self.dialog == 'gyro':
             self.update_pose(EMPTY, 0)
         if self.dialog == 'calibrate':

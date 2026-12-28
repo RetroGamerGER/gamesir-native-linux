@@ -289,9 +289,12 @@ def stage_desktop(driver, app):
     payload = sha(target.read_bytes())
     loader = sha((app / 'app/desktop_loader.py').read_bytes())
     access = sha((app / 'app/eight_access.py').read_bytes())
+    profiles = {name: sha((app / 'app' / (name + '.py')).read_bytes())
+                for name in ('g7_protocol', 'g7_fields', 'g7_device')}
     (app / 'app/desktop_pins.py').write_text(
         '# SPDX-License-Identifier: GPL-2.0-only\n'
-        f'PAYLOAD = {payload!r}\nLOADER = {loader!r}\nEIGHT_ACCESS = {access!r}\n')
+        f'PAYLOAD = {payload!r}\nLOADER = {loader!r}\nEIGHT_ACCESS = {access!r}\n'
+        f'G7_PINS = {profiles!r}\n')
     return {'mode': 'desktop', 'targets': ['cachyos', 'garuda'], 'arch': 'x86_64',
             'driver': REVIEW.version, 'driver_sha256': REVIEW.digest, 'source': REVIEW.source_commit,
             'update_key_id': policy['keys'][0]['id'], 'catalog_check': 'signed-appimage-on-start-or-manual',

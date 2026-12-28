@@ -174,7 +174,7 @@ def prepare(previous, sources, lock_file, current, destination, *, desktop_sourc
     platforms = 'CachyOS and Garuda desktops' if desktop else 'Garuda'
     notices = ('# Third-party notices and corresponding sources\n\n'
         'Project-owned sources: GPL-2.0-only; existing UAPI exception retained.\n'
-        'GameSir 8K protocol and mappings adapted from broroeror/deadband v0.9.1 (MIT).\n'
+        'GameSir G7 Pro and 8K protocols and mappings adapted from broroeror/deadband v0.9.1 (MIT).\n'
         'Copyright (c) 2026 broroeror. Full license in usr/share/gamesir-control-center/app/Deadband-MIT.txt.\n'
         'Third-party files retain their original licenses and runtime exceptions.\n'
         'Full notices: usr/share/licenses/control-center-distribution/.\n'

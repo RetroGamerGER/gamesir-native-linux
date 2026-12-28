@@ -23,6 +23,10 @@ Image {
             return '<path d="M3 9a14 14 0 0 1 18 0M6 12.5a9.5 9.5 0 0 1 12 0m-9 3.2q3-2.6 6 0"/><circle cx="12" cy="19" r="1" fill="' + ink + '"/>'
         case "usb":
             return '<rect x="5" y="9" width="14" height="13" rx="3"/><path d="M7 9V2h10v7m-7-4v1m4-1v1m-5 9h6"/>'
+        case "chevron":
+            return '<path d="m9 6 6 6-6 6"/>'
+        case "sliders":
+            return '<path d="M3 5h3m5 0h10M3 12h10m5 0h3M3 19h5m5 0h8"/><circle cx="8.5" cy="5" r="2.5"/><circle cx="15.5" cy="12" r="2.5"/><circle cx="10.5" cy="19" r="2.5"/>'
         case "target":
             return '<circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="3.2"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/>'
         case "keys":

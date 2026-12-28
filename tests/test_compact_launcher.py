@@ -34,7 +34,7 @@ class Launcher(unittest.TestCase):
         self.entry = self.home / '.local/share/applications' / menu.ENTRY
         self.entry.parent.mkdir()
         self.versions, self.raw, self.data, self.paths = {}, {}, {}, {}
-        for n in (25, 26, 27, 28, 31, 32, 33, 34):
+        for n in (25, 26, 27, 28, 31, 32, 33, 35):
             item = future(n, same_driver=True)
             data = DATA[:100] + str(n).encode()
             sha = hashlib.sha256(data).hexdigest()
@@ -140,18 +140,18 @@ class Launcher(unittest.TestCase):
             self.app._legacy_cleanup(None, True)
 
     def test_alpha_comments_after_pre_alpha_parent_handles_promotion(self):
-        self.setup_menu(versioned=False, starter=32, previous=None, target=34)
+        self.setup_menu(versioned=False, starter=32, previous=None, target=35)
         old = 'Comment[de]=GameSir-Treiber einrichten, reparieren und entfernen (PRE-ALPHA)'
         self.text = self.text.replace('Comment[de]=Controller einrichten', old)
         self.entry.write_text(self.text)
         self.after_parent()  # Wrong starter bytes, do not edit.
         self.assertEqual(self.entry.read_text(), self.text)
         with patch.object(menu, 'refresh_comments'):
-            self.promote(34, None)  # Simulate the old parent's original comments.
+            self.promote(35, None)  # Simulate the old parent's original comments.
         self.assertEqual(self.entry.read_text(), self.text)
         self.after_parent()
         self.text = self.text.replace('(PRE-ALPHA)', '(ALPHA)')
-        self.verify_pair(34, 32)
+        self.verify_pair(35, 32)
 
     def test_alpha_comments_wait_for_complete_promotion_and_retry_safely(self):
         self.setup_menu(versioned=False, starter=32, previous=None, target=33)
@@ -170,7 +170,7 @@ class Launcher(unittest.TestCase):
         self.verify_pair(33, 32)
 
     def alpha_starter(self):
-        self.setup_menu(starter=33, previous=32, target=34)
+        self.setup_menu(starter=33, previous=32, target=35)
         alias = self.apps / menu.alpha_name(self.versions[33])
         self.start.rename(alias)
         self.text = self.text.replace(str(self.start), str(alias))
@@ -179,16 +179,16 @@ class Launcher(unittest.TestCase):
 
     def test_alpha_name_needs_exact_receipt_before_promotion(self):
         self.alpha_starter()
-        self.promote(34, 32)
+        self.promote(35, 32)
         self.assertFalse(self.stable.exists())
         self.assertEqual(self.start.read_bytes(), self.data[33])
         (self.receipts / '33.json').write_bytes(self.raw[33])
         self.start.write_bytes(self.data[32])
-        self.promote(34, 32)
+        self.promote(35, 32)
         self.assertFalse(self.stable.exists())
         self.start.write_bytes(self.data[33])
-        self.promote(34, 32)
-        self.verify_pair(34, 33)
+        self.promote(35, 32)
+        self.verify_pair(35, 33)
 
     def test_alpha_marker_retains_exact_name_on_retry(self):
         self.alpha_starter()
@@ -198,11 +198,11 @@ class Launcher(unittest.TestCase):
             real(*args)
             raise OSError('interrupted')
         with patch.object(menu, 'replace_menu', side_effect=stop):
-            self.promote(34, 32)
+            self.promote(35, 32)
         self.assertTrue(self.start.exists())
         os.environ['APPIMAGE'] = str(self.stable)
-        self.app._retry_menu(self.versions[34], self.raw[34])
-        self.verify_pair(34, 33)
+        self.app._retry_menu(self.versions[35], self.raw[35])
+        self.verify_pair(35, 33)
 
     def test_no_alias_for_older_or_guessed_release(self):
         self.setup_menu(starter=32, previous=None, target=33)
@@ -216,10 +216,10 @@ class Launcher(unittest.TestCase):
         self.promote(33, None)
         self.verify_pair(33, 25)
         os.environ['APPIMAGE'] = str(self.stable)
-        self.download(34)
-        self.store.activate(self.raw[34])
-        self.promote(34, 33)
-        self.verify_pair(34, 33)
+        self.download(35)
+        self.store.activate(self.raw[35])
+        self.promote(35, 33)
+        self.verify_pair(35, 33)
 
     def test_damaged_download_never_replaces_menu(self):
         self.setup_menu()
@@ -348,18 +348,18 @@ class Launcher(unittest.TestCase):
 
     def test_broken_ack_never_switches_menu(self):
         self.setup_menu(starter=28, previous=None, target=31)
-        self.download(34)
+        self.download(35)
         def broken(path, record, commit, cancelled):
             commit()
             raise BrokenPipeError()
         self.app.start = broken
         with self.assertRaises(BrokenPipeError):
-            self.app._open(self.versions[34], self.raw[34], True, lambda: False, lambda *args: None)
+            self.app._open(self.versions[35], self.raw[35], True, lambda: False, lambda *args: None)
         self.assertEqual(self.store.installed(), self.raw[31])
         self.assertEqual(self.paths[31].read_bytes(), self.data[31])
         self.assertEqual(self.start.read_bytes(), self.data[28])
         self.assertFalse(self.stable.exists())
-        self.assertIsNone(self.store.pending_menu(self.versions[34]))
+        self.assertIsNone(self.store.pending_menu(self.versions[35]))
 
     def retry_stable(self):
         os.environ['APPIMAGE'] = str(self.stable)

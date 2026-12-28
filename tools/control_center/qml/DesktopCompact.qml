@@ -16,8 +16,9 @@ Rectangle {
     readonly property bool small: width < 820
     readonly property bool stacked: width < 660
     readonly property bool phone: width < 500
-    readonly property int inset: phone ? 14 : Math.min(28, Math.round(width * 0.027) + 1)
-    readonly property int gap: wide ? 13 : phone ? 8 : 10
+    readonly property int inset: phone ? 12 : small ? 16 : 24
+    readonly property int gap: small ? 8 : 10
+    readonly property int contentWidth: width - 2 * inset
     readonly property int cardWidth: Math.floor((width - 2 * inset - (stacked ? gap : 2 * gap)) / (stacked ? 2 : 3))
     readonly property bool light: Qt.styleHints.colorScheme === Qt.ColorScheme.Light
     readonly property color ink: light ? "#19232b" : "#f0f3f5"
@@ -37,7 +38,7 @@ Rectangle {
         : info.paused ? (light ? "#2158ad" : "#94caff")
         : phase === "returning" ? (light ? "#91420b" : "#ffb279")
         : phase === "receiver_wait" || phase === "cooldown" ? (light ? "#775000" : "#ffda85")
-        : info.connected ? ok : muted
+        : info.connected || info.wiredConfig ? ok : muted
     color: light ? "#f7f9fa" : "#15191d"
 
     function integrationLabel(steam, active, available) {
@@ -69,8 +70,8 @@ Rectangle {
         property bool selected: false
         readonly property color foreground: highlight ? screen.onAccent
             : destructive ? screen.alert : selected ? screen.accent : screen.ink
-        implicitWidth: inner.implicitWidth + (highlight ? 38 : screen.small ? 20 : 28)
-        implicitHeight: highlight ? 42 : 37
+        implicitWidth: inner.implicitWidth + (highlight && !screen.small ? 30 : 20)
+        implicitHeight: highlight ? 37 : 35
         padding: 0
         hoverEnabled: true
         activeFocusOnTab: true
@@ -155,7 +156,7 @@ Rectangle {
             Item { Layout.fillWidth: true }
             Caption {
                 visible: screen.width >= 380
-                text: screen.info.distro
+                text: screen.info.distro + (screen.width >= 520 ? "   ·   " + screen.info.appVersion : "")
                 font.pixelSize: 12; color: screen.muted
             }
             ControlButton {
@@ -188,10 +189,10 @@ Rectangle {
         id: hero
         visible: !screen.installing
         x: screen.inset
-        y: toolbar.height + (hint.visible ? Math.min(screen.inset, 16) : screen.inset)
-        width: screen.width - 2 * screen.inset - (screen.stacked ? 0 : screen.cardWidth + screen.gap)
-        height: screen.phone ? 191 : screen.stacked ? 201 : screen.wide ? 233 : 213
-        radius: 16
+        y: toolbar.height + (screen.small ? 10 : 14)
+        width: screen.contentWidth - (screen.stacked ? 0 : positions.width + screen.gap)
+        height: Math.max(heroCopy.height + 16, screen.phone ? 167 : screen.small ? 173 : 186)
+        radius: 14
         border.color: Qt.alpha(screen.accent, 0.16)
         gradient: Gradient {
             orientation: Gradient.Horizontal
@@ -214,9 +215,9 @@ Rectangle {
         }
         DesktopPad {
             visible: !screen.info.unknownOnly
-            width: parent.width * (screen.phone ? 0.37 : screen.small ? 0.42 : 0.45)
-            height: parent.height * (screen.phone ? 0.61 : 0.81)
-            x: parent.width * (screen.phone ? 0.96 : screen.small ? 0.975 : 0.968) - width
+            width: parent.width * (screen.phone ? 0.37 : 0.42)
+            height: parent.height * (screen.phone ? 0.61 : 0.83)
+            x: parent.width * 0.97 - width
             y: screen.phone ? parent.height * 0.06 : (parent.height - height) / 2
             lx: screen.info.connected ? screen.info.lx : 0
             ly: screen.info.connected ? screen.info.ly : 0
@@ -235,10 +236,10 @@ Rectangle {
         }
         Column {
             id: heroCopy
-            x: screen.phone ? 17 : Math.max(17, Math.min(26, Math.round(screen.width * 0.024) + 1))
+            x: screen.small ? 13 : 20
             width: hero.width - 2 * x
             anchors.verticalCenter: parent.verticalCenter
-            spacing: screen.info.edition && screen.small ? 5 : 8
+            spacing: screen.small ? 4 : 6
             Row {
                 spacing: 7
                 Rectangle {
@@ -254,7 +255,7 @@ Rectangle {
                 }
                 Caption {
                     objectName: "compactStatus"
-                    width: hero.width * 0.55 - 22
+                    width: hero.width * 0.56 - heroCopy.x - 22
                     text: screen.info.status
                     color: stateDot.color; font.weight: Font.DemiBold
                     wrapMode: Text.WordWrap
@@ -264,13 +265,13 @@ Rectangle {
             Caption {
                 objectName: "compactProduct"
                 text: screen.info.unknownOnly ? "GameSir USB" : "GameSir G7 Pro"
-                width: hero.width * 0.55
-                readonly property int titleSize: Math.min(34, Math.max(20, Math.round(screen.width * 0.0355)))
+                width: hero.width * 0.56 - heroCopy.x
+                readonly property int titleSize: Math.min(30, Math.max(20, Math.round(screen.width * 0.035)))
                 font.pixelSize: titleSize
                 fontSizeMode: Text.HorizontalFit
                 minimumPixelSize: 18
                 font.weight: Font.DemiBold
-                font.letterSpacing: -titleSize * 0.043
+                font.letterSpacing: -titleSize * 0.028
             }
             Caption {
                 objectName: "compactEdition"
@@ -279,15 +280,15 @@ Rectangle {
                 text: screen.info.edition
                 color: screen.accent
                 font.weight: Font.DemiBold
-                font.pixelSize: screen.wide ? 15 : 13
+                font.pixelSize: screen.wide ? 14 : 13
                 fontSizeMode: Text.HorizontalFit
                 minimumPixelSize: 10
             }
             Grid {
                 visible: !screen.info.receiverDetail && !screen.info.checkOnly && screen.info.returnState !== "absent"
                 columns: screen.phone ? 1 : 2
-                columnSpacing: screen.small ? 7 : 16
-                rowSpacing: 6
+                columnSpacing: screen.small ? 6 : 12
+                rowSpacing: 3
                 Row {
                     spacing: screen.small ? 4 : 7
                     DesktopGlyph { kind: "radio"; ink: screen.muted; width: 18 }
@@ -333,10 +334,9 @@ Rectangle {
                 font.pixelSize: screen.small ? 12 : 13
                 wrapMode: Text.Wrap
             }
-            Item { width: 1; height: screen.phone ? 0 : 3 }
             ControlButton {
                 objectName: "compactCalibrate"
-                visible: !screen.info.canRecover && !screen.info.unknownOnly
+                visible: !screen.info.canRecover && !screen.info.unknownOnly && !screen.info.wiredConfig
                 symbol: "target"; highlight: true
                 width: screen.phone ? parent.width : implicitWidth
                 enabled: !screen.info.busy && !screen.info.blocked && screen.info.canCalibrate
@@ -363,47 +363,75 @@ Rectangle {
         }
     }
 
-    Rectangle {
+    LiveInstruments {
         id: positions
+        theme: screen; de: screen.de; prefix: "compact"
         visible: !screen.installing
         x: screen.stacked ? hero.x : hero.x + hero.width + screen.gap
-        y: screen.stacked ? hero.y + hero.height + 10 : hero.y
-        width: screen.stacked ? hero.width : screen.cardWidth
-        height: screen.stacked ? (feedback.visible ? 194 : 203) : hero.height
-        color: screen.flat; border.color: screen.edge; radius: 16
-        Column {
-            anchors.centerIn: parent
+        y: screen.stacked ? hero.y + hero.height + screen.gap : hero.y
+        width: screen.stacked ? screen.contentWidth : Math.round(screen.contentWidth * 0.374)
+        height: screen.stacked ? 174 : hero.height
+    }
+
+    LiveButtons {
+        id: keys
+        theme: screen; prefix: "compact"
+        visible: !screen.installing && screen.info.connected
+        x: screen.inset; y: positions.y + positions.height + screen.gap
+        width: screen.contentWidth
+    }
+
+    Button {
+        id: settings
+        objectName: "g7Settings"
+        visible: !screen.installing && !screen.info.unknownOnly
+        enabled: visible && screen.info.canSettings === true && !screen.info.checkOnly
+            && !screen.info.busy && !screen.info.blocked
+        x: screen.inset; y: keys.y + (keys.visible ? keys.height + screen.gap : 0)
+        width: screen.contentWidth
+        height: screen.small ? 40 : 48
+        text: screen.de ? "Controller-Einstellungen" : "Controller settings"
+        Accessible.description: description.text
+        activeFocusOnTab: true
+        hoverEnabled: true
+        Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
+        onClicked: compact.action("settings")
+        opacity: enabled ? 1 : 0.56
+        background: Rectangle {
+            radius: 12
+            color: settings.down ? screen.faint : screen.flat
+            border.width: settings.activeFocus ? 2 : 1
+            border.color: settings.hovered || settings.activeFocus ? screen.accent : screen.edge
+        }
+        contentItem: RowLayout {
             spacing: screen.small ? 8 : 12
-            Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 8
-                DesktopGlyph {
-                    anchors.verticalCenter: parent.verticalCenter
-                    kind: "wave"; ink: screen.accent; width: 18
-                }
-                Caption {
-                    text: screen.de ? "Stick-Positionen" : "Stick positions"
-                    font.pixelSize: screen.wide ? 16 : screen.small && !screen.stacked ? 14 : 15
-                    font.weight: Font.DemiBold; font.letterSpacing: -0.3
-                }
+            Item { implicitWidth: screen.small ? 0 : 6 }
+            DesktopGlyph {
+                kind: "sliders"; ink: screen.accent
+                Layout.preferredWidth: 20; Layout.preferredHeight: 20
             }
-            Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: screen.stacked ? 28 : screen.small ? 7 : 9
-                component Dial: DesktopStick {
-                    dx: leftStick ? screen.info.lx : screen.info.rx
-                    dy: leftStick ? screen.info.ly : screen.info.ry
-                    label: leftStick ? (screen.de ? "Links" : "Left") : (screen.de ? "Rechts" : "Right")
-                    live: screen.info.connected
-                    light: screen.light
-                    wide: screen.wide || screen.stacked
-                    stacked: screen.small && !screen.stacked
-                    width: Math.min(screen.stacked ? 108 : screen.wide ? 123 : 111,
-                                    Math.floor((positions.width - parent.spacing - 18) / 2))
-                }
-                Dial { leftStick: true }
-                Dial { leftStick: false }
+            Caption {
+                text: settings.text
+                font.pixelSize: screen.small ? 13 : 14
+                font.weight: Font.DemiBold
             }
+            Caption {
+                id: description
+                visible: !screen.phone
+                Layout.fillWidth: true
+                color: screen.muted
+                text: screen.small ? (screen.de ? "Profile und Abfragerate" : "Profiles and polling rate")
+                    : (screen.de ? "Profile · Abfragerate · Sticks · Trigger · Vibration" : "Profiles · Polling rate · Sticks · Triggers · Vibration")
+                font.pixelSize: screen.small ? 12 : 13
+                horizontalAlignment: Text.AlignRight
+            }
+            Item { visible: screen.phone; Layout.fillWidth: true }
+            DesktopGlyph {
+                kind: "chevron"; ink: screen.accent
+                Layout.preferredWidth: 18; Layout.preferredHeight: 18
+            }
+            Item { implicitWidth: screen.small ? 0 : 5 }
         }
     }
 
@@ -415,10 +443,10 @@ Rectangle {
         property bool toggle: false
         property bool active: false
         property bool available: true
-        readonly property int inset: screen.phone ? 10 : screen.small ? 11 : screen.wide ? 20 : 15
+        readonly property int inset: screen.phone ? 10 : screen.small ? 11 : 14
         objectName: "compact" + command.charAt(0).toUpperCase() + command.slice(1)
         width: screen.cardWidth
-        height: screen.phone ? (feedback.visible ? 90 : 100) : screen.wide ? 84 : feedback.visible ? 77 : 82
+        height: screen.phone ? 85 : screen.small ? 60 : hint.visible ? 57 : 66
         enabled: !screen.info.busy && !screen.info.blocked && available
         padding: 0
         hoverEnabled: true
@@ -438,7 +466,7 @@ Rectangle {
             Rectangle {
                 id: iconBox
                 x: tile.inset
-                y: screen.phone ? (feedback.visible ? 6 : 12) : (parent.height - height) / 2
+                y: screen.phone ? 6 : (parent.height - height) / 2
                 width: screen.phone ? 20 : screen.small ? 32 : 36
                 height: width
                 color: screen.phone ? "transparent" : screen.faint
@@ -451,13 +479,13 @@ Rectangle {
             }
             Column {
                 x: screen.phone ? tile.inset : iconBox.x + iconBox.width + (screen.small ? 9 : 14)
-                y: screen.phone ? (feedback.visible ? 30 : 39) : (parent.height - height) / 2
+                y: screen.phone ? 30 : (parent.height - height) / 2
                 width: parent.width - x - tile.inset - (tile.toggle && !screen.phone ? toggleBar.width + 5 : 0)
-                spacing: screen.phone ? 2 : 4
+                spacing: screen.phone || screen.small ? 2 : 3
                 Caption {
                     width: parent.width
                     text: tile.text
-                    font.pixelSize: screen.wide ? 15 : screen.width < 366 ? 12 : screen.small ? 13 : 14
+                    font.pixelSize: screen.width < 366 ? 12 : screen.small ? 13 : 14
                     font.weight: Font.DemiBold
                     font.letterSpacing: -0.2
                     wrapMode: Text.WordWrap
@@ -475,7 +503,7 @@ Rectangle {
                 id: toggleBar
                 visible: tile.toggle
                 x: parent.width - width - tile.inset
-                y: screen.phone ? (feedback.visible ? 8 : 14) : (parent.height - height) / 2
+                y: screen.phone ? 8 : (parent.height - height) / 2
                 width: screen.width <= 748 ? 26 : 32
                 height: screen.width <= 748 ? 16 : 19
                 radius: height / 2
@@ -494,7 +522,7 @@ Rectangle {
         id: features
         visible: !screen.installing
         x: screen.inset
-        y: positions.y + positions.height + (screen.phone ? 10 : 14)
+        y: settings.y + (settings.visible ? settings.height + screen.gap : 0)
         spacing: screen.gap
         columns: screen.stacked ? 2 : 3
         Feature {
@@ -564,11 +592,11 @@ Rectangle {
         onClicked: compact.openFeedback()
     }
     readonly property real hintBottom: Math.max(hint.visible ? hint.y + hint.height + 10 :
-        features.y + features.height + screen.inset, feedback.visible ? feedback.y + feedback.height + 4 : 0)
+        features.y + features.height + screen.gap, feedback.visible ? feedback.y + feedback.height + 4 : 0)
 
     Flow {
         id: extra
-        visible: !screen.installing && screen.info.unknownUSB && !screen.info.unknownOnly
+        visible: !screen.installing && screen.info.unknownUSB && !screen.info.unknownOnly && !screen.info.wiredConfig
         x: screen.inset
         width: screen.width - 2 * x
         y: hint.visible ? screen.hintBottom : features.y + features.height + 8
@@ -588,7 +616,7 @@ Rectangle {
         width: parent.width
         readonly property bool offerResume: !screen.phase && screen.info.canPause && !screen.info.connected && !screen.info.paused
         readonly property bool vertical: screen.stacked || (offerResume && screen.width < 881)
-        height: vertical ? controls.height + 60 : screen.wide ? 77 : hint.visible ? 65 : 75
+        height: vertical ? controls.height + 56 : screen.small ? 57 : 64
         y: Math.max(screen.Window.height - height, extra.visible ? extra.y + extra.height + 8 : screen.hintBottom)
         color: screen.flat
         Rectangle { width: parent.width; height: 1; color: screen.edge }
@@ -631,7 +659,7 @@ Rectangle {
         Grid {
             id: controls
             x: footer.vertical ? screen.inset : parent.width - width - screen.inset
-            y: footer.vertical ? 47 : (footer.height - height) / 2
+            y: footer.vertical ? 44 : (footer.height - height) / 2
             spacing: screen.small ? 6 : 7
             columns: screen.phone || (footer.offerResume && screen.width < 640) ? 2 : footer.offerResume ? 5 : 4
             enabled: !screen.info.busy && !screen.info.blocked

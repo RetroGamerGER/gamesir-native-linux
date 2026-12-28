@@ -245,95 +245,17 @@ Rectangle {
                     }
                 }
             }
-            Card8 {
+            LiveInstruments {
                 id: instruments
+                theme: screen; de: screen.info.de; prefix: "eight"
                 width: screen.small ? body.width : Math.round(body.width * 0.374)
                 height: screen.small ? 190 : hero.height
-                Row {
-                    anchors.centerIn: parent
-                    spacing: 16
-                    Repeater {
-                        model: 2
-                        Column {
-                            id: gauge
-                            required property int index
-                            readonly property bool isLeft: index === 0
-                            readonly property real trigger: !screen.live ? 0 : isLeft ? screen.info.lt : screen.info.rt
-                            width: Math.min(140, (instruments.width - 44) / 2)
-                            spacing: 6
-                            DesktopStick {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                width: 102
-                                prefix: gauge.isLeft ? "eightL" : "eightR"
-                                leftStick: gauge.isLeft; live: screen.live; light: screen.light
-                                label: gauge.isLeft ? screen.t("Links", "Left") : screen.t("Rechts", "Right")
-                                dx: gauge.isLeft ? screen.info.lx : screen.info.rx
-                                dy: gauge.isLeft ? screen.info.ly : screen.info.ry
-                            }
-                            RowLayout {
-                                width: parent.width
-                                spacing: 6
-                                Copy8 { text: gauge.isLeft ? "LT" : "RT"; font.pixelSize: 11; font.weight: Font.DemiBold }
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    implicitHeight: 5; radius: height / 2; color: screen.edge
-                                    Rectangle {
-                                        width: parent.width * Math.min(1, Math.max(0, gauge.trigger))
-                                        height: parent.height; radius: parent.radius
-                                        color: screen.accent
-                                    }
-                                }
-                                Copy8 {
-                                    objectName: gauge.isLeft ? "eightLt" : "eightRt"
-                                    text: screen.live ? Math.round(gauge.trigger * 100) + " %" : "—"
-                                    Layout.preferredWidth: 34
-                                    horizontalAlignment: Text.AlignRight
-                                    font.pixelSize: 11; color: screen.muted
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
 
-        Card8 {
+        LiveButtons {
             width: body.width
-            height: keys.height + 22
-            Grid {
-                id: keys
-                anchors.centerIn: parent
-                columns: screen.tiny ? 5 : screen.width < 900 ? 11 : 21
-                spacing: 4
-                Repeater {
-                    model: ["A", "B", "X", "Y", "LB", "RB", "L3", "R3", "Select", "Start", "Home", "Share",
-                            "M", "Up", "Down", "Left", "Right", "L4", "R4", "L5", "R5"]
-                    Rectangle {
-                        id: key
-                        required property string modelData
-                        required property int index
-                        objectName: "eightKey" + modelData
-                        readonly property bool pressed: screen.live && (screen.info.buttons || []).some(
-                            b => b.toLowerCase() === modelData.toLowerCase())
-                        readonly property bool longKey: index >= 8 && index <= 11
-                        width: Math.floor((body.width - 22 - (keys.columns - 1) * keys.spacing
-                            - (keys.columns === 21 ? 44 : 0)) / keys.columns) + (longKey && keys.columns === 21 ? 11 : 0)
-                        height: 28; radius: 7
-                        color: pressed ? screen.accent : index > 16 ? screen.faint : screen.control
-                        border.color: pressed ? screen.accent : screen.edge
-                        Copy8 {
-                            width: parent.width - 4
-                            anchors.centerIn: parent
-                            horizontalAlignment: Text.AlignHCenter
-                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9
-                            text: ({Up:"↑", Down:"↓", Left:"←", Right:"→"})[key.modelData] || key.modelData
-                            font.pixelSize: key.index >= 13 && key.index <= 16 ? 16 : 12
-                            font.weight: Font.DemiBold
-                            color: key.pressed ? screen.onAccent : key.index > 16 ? screen.accent : screen.muted
-                        }
-                    }
-                }
-            }
+            theme: screen; prefix: "eight"
         }
 
         Grid {

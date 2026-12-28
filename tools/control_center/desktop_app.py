@@ -68,6 +68,8 @@ def smoke(base):
     from tmr_client import load_pins
     from eight_model import Channel, EightModel
     from eight_access import RULE
+    from g7_access import sources
+    sources()  # Check the profile worker pins without invoking a helper.
     from desktop_pins import EIGHT_ACCESS
     import hashlib
     if hashlib.sha256(Path(__file__).with_name('eight_access.py').read_bytes()).hexdigest() != EIGHT_ACCESS:

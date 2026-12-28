@@ -34,6 +34,11 @@ test-control-center:
 	$(PYTHON) -B tests/test_eight_hid.py
 	$(PYTHON) -B tests/test_eight_settings.py
 	$(PYTHON) -B tests/test_eight_access.py
+	$(PYTHON) -B tests/test_g7_fields.py
+	$(PYTHON) -B tests/test_g7_protocol.py
+	$(PYTHON) -B tests/test_g7_device.py
+	$(PYTHON) -B tests/test_g7_access.py
+	$(PYTHON) -B tests/test_g7_handoff.py
 	$(PYTHON) -B tests/test_compact_store.py
 	$(PYTHON) -B tests/test_compact_updater.py
 	$(PYTHON) -B tests/test_compact_launcher.py
@@ -58,6 +63,8 @@ test-control-center-ui:
 	$(PYTHON) -B tests/test_compact_qml.py
 	$(PYTHON) -B tests/test_eight_model.py
 	$(PYTHON) -B tests/test_eight_qml.py
+	$(PYTHON) -B tests/test_g7_profiles.py
+	$(PYTHON) -B tests/test_g7_qml.py
 	$(PYTHON) -B tests/test_compact_update_qml.py
 	$(PYTHON) -B tests/test_compact.py
 	$(PYTHON) -B tests/test_control_center_ui.py

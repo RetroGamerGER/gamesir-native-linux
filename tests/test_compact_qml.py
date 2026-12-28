@@ -32,13 +32,23 @@ class Panel(CompactModel):
         self.commands.append(command)
 
 
+class ProfilePanel(Panel):
+    """Route only the settings action to its real dialog, with a stub USB candidate."""
+    @Slot(str)
+    def action(self, command):
+        if command == 'settings':
+            CompactModel.action(self, command)
+        else:
+            super().action(command)
+
+
 class CompactDashboard(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QGuiApplication.instance() or QGuiApplication([])
         cls.app.setQuitOnLastWindowClosed(False)
 
-    def open(self, state='ready', *, hold_step='building', **changes):
+    def open(self, state='ready', *, hold_step='building', panel=Panel, **changes):
         settings = tempfile.TemporaryDirectory()
         self.addCleanup(settings.cleanup)
         self.driver = Controller(hold_step)
@@ -49,7 +59,7 @@ class CompactDashboard(unittest.TestCase):
         if state == 'available' or changes.get('auto_update'):
             self.driver.proceed.clear()
         self.engine = create_desktop(self.driver, Path(settings.name) / 'prefs.ini',
-                                     compact_factory=Panel, auto_install=True)
+                                     compact_factory=panel, auto_install=True)
         self.addCleanup(self.close)
         self.model = self.engine.desktop_model
         self.panel = self.model.compact
@@ -86,6 +96,62 @@ class CompactDashboard(unittest.TestCase):
         self.assertTrue(0 < point.y() < self.window.height(), name)
         QTest.mouseClick(self.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
         QTest.qWait(20)
+
+    def test_dashboard_live_triggers_and_all_keys(self):
+        self.open()
+        # Repeater children are owned by the visual tree.
+        stack, keys = [self.window.contentItem()], {}
+        while stack:
+            child = stack.pop()
+            if child.objectName().startswith('compactKey'):
+                keys[child.objectName().removeprefix('compactKey')] = child
+            stack.extend(child.childItems())
+        self.assertEqual(set(keys), set('A B X Y LB RB L3 R3 Select Start Home Share M Up Down Left Right L4 R4 L5 R5'.split()))
+        self.panel.sample.update(lt=.82, rt=1., buttons=['Y', 'Start', 'Up', 'L4'])
+        self.panel.changed.emit()
+        self.assertEqual(self.item('compactLt').property('text'), '82 %')
+        self.assertEqual(self.item('compactRt').property('text'), '100 %')
+        self.assertEqual({name for name, key in keys.items() if key.property('pressed')},
+                         {'Y', 'Start', 'Up', 'L4'})
+        self.panel.sample = EMPTY
+        self.panel.changed.emit()
+        self.assertEqual(self.item('compactLt').property('text'), '—')
+        self.assertEqual(self.item('compactRt').property('text'), '—')
+        self.assertFalse(any(key.property('pressed') for key in keys.values()))
+        self.assertFalse(self.engine.qml_errors or self.driver.writes)
+
+    def test_controller_settings_entry_requires_ready_state(self):
+        self.open()
+        self.click('g7Settings')
+        self.assertEqual(self.panel.commands, ['settings'])
+        self.panel.task = Mock()
+        self.panel.changed.emit()
+        self.assertFalse(self.item('g7Settings').isEnabled())
+        self.panel.task = None
+        self.model.receive(fixture('paused', manager=dict(phase='blocked', paused=True,
+                                                        remaining=0, pid='109c', driver='gs_native')))
+        self.assertFalse(self.item('g7Settings').isEnabled())
+        self.assertFalse(self.driver.writes or self.engine.qml_errors)
+
+    def test_wired_settings_do_not_show_unknown_device_or_start_a_read(self):
+        report = ('3537:109b  bcdDevice=0155  IF0=ff/47/d0  driver=xpad  product=other',)
+        manager = dict(phase='idle', paused=False, pid='', driver='', remaining=0)
+        candidate = dict(kind='wired', pid='109b', instance='A', owner='xpad')
+        with patch('g7_profiles.device.candidate', return_value=candidate), patch('g7_profiles.g7_access.execute') as transfer:
+            self.open('missing', receiver='missing', manager=manager, unknown_usb=report, panel=ProfilePanel)
+            self.assertEqual(self.item('compactStatus').property('text'), 'Kabel erkannt')
+            self.assertIn('3537:109b', self.item('compactReceiverDetail').property('text'))
+            for name in ('Calibrate', 'ExtraDiagnostics', 'CopyDiagnostics'):
+                self.assertFalse(self.window.findChild(QObject, 'compact' + name).isVisible())
+            for _ in range(2):
+                self.click('g7Settings')
+                self.assertTrue(self.panel.profiles.view['canRead'])
+                self.assertIn('Kabel', self.item('g7Status').property('text'))
+                self.click('g7Cancel')
+                self.assertEqual(self.panel.dialog, '')
+                self.assertFalse(self.panel.profiles.timer.isActive())
+            transfer.assert_not_called()
+        self.assertFalse(self.driver.writes or self.engine.qml_errors)
 
     def test_signed_axes_language_and_disconnect(self):
         self.open()
@@ -378,7 +444,7 @@ class CompactDashboard(unittest.TestCase):
             self.window.resize(width, height)
             QTest.qWait(30)
             self.assertLessEqual(self.item('compactDashboard').height(), height)
-            for name in ('Calibrate', 'Inputs', 'Gamescope', 'Repair', 'Remove'):
+            for name in ('Calibrate', 'Inputs', 'Gamescope', 'Repair', 'Remove', 'Lt', 'Rt'):
                 item = self.item('compact' + name)
                 point = item.mapToScene(QPointF(item.width(), item.height()))
                 self.assertTrue(0 < point.x() <= width and 0 < point.y() <= height, (width, name, point))

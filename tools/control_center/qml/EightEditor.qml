@@ -17,11 +17,8 @@ Popup {
     property string group: ""
     property int number: 0
     property var fields: []
-    property var draft: ({})
     property bool review: false
-    readonly property bool dirty: Object.keys(draft).length > 0
     readonly property bool settings: fields.length > 0
-    readonly property bool valid: validRanges()
     objectName: "eightDialog"
     modal: true
     focus: true
@@ -141,34 +138,15 @@ Popup {
         number = target || 0
         if (!permitted()) return
         original = current
-        draft = {}
+        form.draft = {}
         fields = describe(group)
         review = fields.length === 0
         scroll.contentItem.contentY = 0
         open()
         cancel.forceActiveFocus()
     }
-    function value(key) { return draft[key] === undefined ? config[key] : draft[key] }
-    function setField(key, v) {
-        const updated = Object.assign({}, draft)
-        if (v === config[key]) delete updated[key]
-        else updated[key] = v
-        draft = updated
-    }
-    function validRanges() {
-        for (const axis of ["left","right","lt","rt"]) {
-            const lo = axis + "_min", hi = axis + "_max"
-            if ((lo in draft || hi in draft) && !(value(lo) < value(hi)))
-                return false
-        }
-        return true
-    }
-    function format(field, v) {
-        if (field.codes.length) return field.options[field.codes.indexOf(v)] || "—"
-        return (info.de ? String(v).replace(".", ",") : String(v)) + field.unit
-    }
     function act() {
-        if (!permitted() || current !== original || (settings && (!dirty || !valid))) {
+        if (!permitted() || current !== original || (settings && (!form.dirty || !form.valid))) {
             close()
             return
         }
@@ -179,7 +157,7 @@ Popup {
             return
         }
         // Closing the popup also clears drafts. Capture the reviewed changes first.
-        const changes = settings ? draft : null
+        const changes = settings ? form.draft : null
         close()
         switch (group) {
         case "grant": dashboard.api.grant(); break
@@ -193,7 +171,7 @@ Popup {
     onCurrentChanged: if (visible && current !== original) close()
     onClosed: {
         fields = []
-        draft = {}
+        form.draft = {}
     }
     readonly property bool allowed: permitted()
     onAllowedChanged: if (visible && !allowed) close()
@@ -234,113 +212,15 @@ Popup {
                     lineHeight: 1.18
                 }
 
-                Repeater {
-                    model: editor.fields
-                    Column {
-                        id: field
-                        required property var modelData
-                        readonly property string key: modelData.key
-                        readonly property bool choice: modelData.codes.length > 0
-                        visible: !editor.review || key in editor.draft
-                        width: body.width
-                        spacing: 2
-                        RowLayout {
-                            width: parent.width
-                            Rectangle {
-                                visible: field.key.startsWith("hue")
-                                implicitWidth: 17; implicitHeight: 17; radius: 9
-                                color: visible ? Qt.hsva(editor.value(field.key) / 360,
-                                    Math.max(0, editor.value("sat" + field.key.slice(-1)) || 0) / 100, 1, 1) : "transparent"
-                            }
-                            Copy8 { text: field.modelData.name; font.weight: Font.DemiBold; Layout.fillWidth: true }
-                            Copy8 {
-                                Layout.maximumWidth: body.width * 0.58
-                                color: editor.dashboard.accent
-                                visible: editor.review || !field.choice
-                                text: (editor.review ? editor.format(field.modelData, editor.config[field.key]) + " → " : "")
-                                    + editor.format(field.modelData, editor.value(field.key))
-                            }
-                            ComboBox {
-                                id: combo
-                                objectName: "eightChoice_" + field.key
-                                visible: field.choice && !editor.review
-                                Layout.preferredWidth: Math.min(174, body.width * 0.57)
-                                implicitHeight: 34
-                                model: field.modelData.options
-                                palette.button: editor.dashboard.control
-                                palette.base: editor.dashboard.control
-                                palette.text: editor.dashboard.ink
-                                palette.buttonText: editor.dashboard.ink
-                                palette.windowText: editor.dashboard.ink
-                                palette.window: editor.dashboard.flat
-                                palette.highlight: editor.dashboard.faint
-                                palette.highlightedText: editor.dashboard.accent
-                                indicator: Copy8 {
-                                    x: combo.width - width - 10
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "▾"; color: editor.dashboard.muted
-                                }
-                                delegate: ItemDelegate {
-                                    id: option
-                                    required property int index
-                                    required property string modelData
-                                    width: combo.width
-                                    implicitHeight: 34
-                                    highlighted: index === combo.highlightedIndex
-                                    contentItem: Copy8 {
-                                        text: option.modelData
-                                        color: option.highlighted ? editor.dashboard.accent : editor.dashboard.ink
-                                        verticalAlignment: Text.AlignVCenter
-                                    }
-                                    background: Rectangle {
-                                        color: option.highlighted ? editor.dashboard.faint : editor.dashboard.flat
-                                    }
-                                }
-                                background: Rectangle {
-                                    radius: 7; color: editor.dashboard.control
-                                    border.color: combo.activeFocus || combo.hovered ? editor.dashboard.accent : editor.dashboard.edge
-                                }
-                                currentIndex: field.modelData.codes.indexOf(editor.value(field.key))
-                                onActivated: function(i) { editor.setField(field.key, field.modelData.codes[i]) }
-                                Accessible.name: field.modelData.name
-                            }
-                        }
-                        Slider {
-                            id: slider
-                            objectName: "eightSlider_" + field.key
-                            visible: !field.choice && !editor.review
-                            from: 0; to: field.modelData.max; stepSize: field.modelData.step
-                            snapMode: Slider.SnapAlways
-                            width: parent.width
-                            implicitHeight: 21
-                            value: editor.value(field.key) || 0
-                            onMoved: editor.setField(field.key, Math.round(value * 10) / 10)
-                            Accessible.name: field.modelData.name
-                            background: Rectangle {
-                                x: slider.leftPadding; y: slider.height / 2 - 2
-                                width: slider.availableWidth; height: 4; radius: 2
-                                color: editor.dashboard.edge
-                                Rectangle {
-                                    width: parent.width * slider.visualPosition; height: 4
-                                    radius: 2; color: editor.dashboard.accent
-                                }
-                            }
-                            handle: Rectangle {
-                                x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
-                                y: slider.height / 2 - height / 2
-                                implicitWidth: 15; implicitHeight: 15; radius: 8
-                                color: editor.dashboard.accent
-                                border.width: slider.activeFocus ? 2 : 0
-                                border.color: editor.dashboard.ink
-                            }
-                        }
-                    }
-                }
-                Copy8 {
-                    visible: !editor.valid
-                    color: editor.dashboard.alert
-                    text: editor.t("Das Minimum muss unter dem Maximum liegen.", "Minimum must be below maximum.")
+                ProfileFields {
+                    id: form
+                    theme: editor.dashboard
+                    prefix: "eight"
                     width: body.width
+                    config: editor.config
+                    fields: editor.fields
+                    review: editor.review
+                    de: editor.info.de
                 }
             }
         }
@@ -355,7 +235,7 @@ Popup {
                 property bool primary: false
                 Layout.fillWidth: true; Layout.preferredWidth: 1
                 implicitHeight: 38
-                enabled: !primary || (editor.allowed && (!editor.settings || editor.valid && editor.dirty))
+                enabled: !primary || (editor.allowed && (!editor.settings || form.valid && form.dirty))
                 opacity: enabled ? 1 : 0.45
                 Keys.onReturnPressed: clicked()
                 Keys.onEnterPressed: clicked()

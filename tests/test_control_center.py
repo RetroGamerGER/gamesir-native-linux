@@ -247,6 +247,9 @@ class PreviewFlow(unittest.TestCase):
                         # A user-confirmed fixed uaccess rule for 8K vendor HID.
                         # No package transaction, device commands or network.
                         'eight_access.py': {'subprocess'},
+                        # A single reviewed profile transaction on a pinned
+                        # xpad instance. No persistent permission or networking.
+                        'g7_access.py': {'subprocess'},
                         # Verified AppImage launch is unprivileged and separate
                         # from the pinned package transaction.
                         'compact_updater.py': {'subprocess'},
