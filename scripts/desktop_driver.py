@@ -17,13 +17,13 @@ import tempfile
 from package_alpha import safe_destination
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = '9c1310d3f98290e84e4a51a90dca716cc7efcc51'
-EPOCH = 1798489365
+SOURCE = '6d3ea3b757ba3d6fc77ef50c81a7b8c53e8746c7'
+EPOCH = 1798489538
 GLIBC = 'be03bd0d30cc6acd155a542bb4f8cf42f095903598ebacf683b0af939df5743e'
 NAME = 'gamesir-native-dkms-0.1.0.alpha3-38-x86_64.pkg.tar'
 INPUTS = {
-    'gamesir-native-0.1.0.alpha3.tar.gz': 'ea70cd3cfeff73a4b3bfba9bd70ae8e863b030c955b9fcaf24fb7561093883fd',
-    'PKGBUILD': '427ebbff2638eb4e274d9d6a35e0112bbcd8fb5113cb50985dd3c2fe1c8c34a7',
+    'gamesir-native-0.1.0.alpha3.tar.gz': 'd0b48edf5a15f3f2217f3069d7dd76901cea98bb8652b12790b6ed94fe635cae',
+    'PKGBUILD': 'bef1c7784d0fd1d760fa14784f59034215098b01e6ff501d4079bd4cb6bbe20c',
 }
 
 
