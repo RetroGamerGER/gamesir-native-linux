@@ -181,8 +181,9 @@ class PackageTests(unittest.TestCase):
                              (ROOT / 'scripts/kernel_toolchain.py').read_bytes())
             for module in ('haptics_broker.py','gamesir_haptics.py','gamesir_mapping.py',
                            'g7_family.py', 'tmr_maintenance.py', 'tmr_native.py', 'profile_native.py',
-                           'profile_service.py', 'g7_protocol.py', 'g7_fields.py', 'g7_device.py'):
+                           'profile_service.py', 'g7_protocol.py', 'g7_fields.py'):
                 self.assertTrue((staged / 'usr/lib/gamesir-native' / module).is_file())
+            self.assertFalse((staged / 'usr/lib/gamesir-native/g7_device.py').exists())
             rule = staged / 'usr/lib/udev/rules.d/70-gamesir-native-sensors.rules'
             self.assertEqual(rule.read_bytes(), (ROOT / 'packaging/udev/70-gamesir-native-sensors.rules').read_bytes())
             self.assertFalse((staged / 'etc/modprobe.d').exists())

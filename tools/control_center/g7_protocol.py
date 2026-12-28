@@ -220,3 +220,66 @@ class Protocol:
     def end(self):
         self._closed = True
         return True
+
+
+def require(ok, code='changed'):
+    if not ok:
+        raise ProfileError(code)
+
+
+def _read(protocol, bank):
+    import g7_fields
+    profile = protocol.read(bank, 0, 480)
+    dock = protocol.read(32, 0, 511)
+    require(len(profile) == 480 and len(dock) == 511, 'protocol')
+    g7_fields.decode(profile, dock)
+    return profile, dock
+
+
+def _compare(actual, target, loose):
+    for i, block in enumerate(actual):
+        require(len(block) == len(target[i]))
+        require(all(a == b or (i == 0 and n in loose) for n, (a, b) in enumerate(zip(block, target[i]))),
+                'uncertain')
+
+
+def exchange(protocol, request):
+    """Same read, edit plan and readback for the driver adapter and the cable."""
+    import g7_fields
+    bank = request['bank']
+    require(type(bank) is int and 1 <= bank <= 4, 'invalid')
+    protocol.start()
+    current = protocol.profile()
+    before = _read(protocol, bank)
+    require(protocol.profile() == current)
+    changes = request.get('changes')
+    if changes is not None:
+        require(request.get('current') == current and request.get('original') == [x.hex() for x in before])
+        plan = g7_fields.plan(bank, *before, changes)
+        target = [bytearray(x) for x in before]
+        loose = set()
+        attempted = False
+        try:
+            for b, addr, data in plan:
+                buf = target[int(b == 32)]
+                require(protocol.profile() == current)
+                require(protocol.read(b, addr, len(data)) == buf[addr:addr+len(data)])
+                attempted = True
+                require(protocol.write(b, addr, data) is True, 'uncertain')
+                buf[addr:addr+len(data)] = data
+                if b != 32 and addr in g7_fields.PADDLES.values() and data == bytes(2):
+                    loose.add(addr+1)
+                readback = protocol.read(b, addr, len(data))
+                require(len(readback) == len(data) and all(a == v or (b != 32 and addr+i in loose)
+                        for i, (a, v) in enumerate(zip(readback, data))), 'uncertain')
+            after = _read(protocol, bank)
+            require(protocol.profile() == current)
+            _compare(after, target, loose)
+            require(all(g7_fields.decode(*after).get(k) == v for k, v in changes.items()), 'uncertain')
+            before = after
+        except Exception:
+            # Never replay writes after a disconnect, refusal or uncertain state.
+            if attempted:
+                raise ProfileError('uncertain') from None
+            raise
+    return dict(bank=bank, current=current, original=[x.hex() for x in before])

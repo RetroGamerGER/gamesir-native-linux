@@ -14,8 +14,7 @@ import struct
 import time
 
 import g7_fields
-from g7_device import exchange, require
-from g7_protocol import ProfileError, _check_range, _SUFFIX
+from g7_protocol import ProfileError, _check_range, _SUFFIX, exchange, require
 
 PIDS = frozenset(('109c', '106b', '105e', '10bb', '10a8', '1004'))
 PACKET = struct.Struct('=IIQQQIIII56s')

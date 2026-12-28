@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/control_center'))
 import g7_fields
-from g7_device import exchange
+from g7_protocol import exchange
 from test_g7_fields import sample_blobs
 from g7_protocol import Protocol, ProfileError
 

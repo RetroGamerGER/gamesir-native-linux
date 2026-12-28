@@ -19,8 +19,7 @@ import struct
 import threading
 import time
 
-from g7_protocol import ProfileError
-from g7_device import require
+from g7_protocol import ProfileError, require
 import g7_fields
 from profile_native import MAX_SECONDS, PIDS, transfer
 

@@ -25,7 +25,7 @@ DKMS_SOURCE_FILES = (
     'src/gs_runtime.c', 'src/gs_runtime.h', 'src/gs_startup.c', 'src/gs_startup.h',
     'src/gs_tmr.h', 'include/uapi/gs_native.h',
 )
-PROFILE_FILES = ('g7_protocol.py', 'g7_fields.py', 'g7_device.py')
+PROFILE_FILES = ('g7_protocol.py', 'g7_fields.py')
 PROFILE_MODULES = ('profile_native.py', 'profile_service.py')
 NOTICE = 'tools/control_center/Deadband-MIT.txt'
 DOCUMENT_FILES = (

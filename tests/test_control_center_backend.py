@@ -583,7 +583,13 @@ class ExistingPackagingIntegration(unittest.TestCase):
             text = (ROOT / path).read_text()
             self.assertIn('When = PreTransaction', text)
             self.assertIn('AbortOnFail', text)
-        self.assertFalse(any('control_center' in p for p in package.source_files()))
+        # The service shares the transport-neutral codec and its attribution only.
+        # Neither the direct USB backend nor the desktop installer belongs here.
+        self.assertEqual({p for p in package.source_files() if 'control_center' in p}, {
+            'tools/control_center/g7_protocol.py',
+            'tools/control_center/g7_fields.py',
+            'tools/control_center/Deadband-MIT.txt',
+        })
 
 
 if __name__ == '__main__':

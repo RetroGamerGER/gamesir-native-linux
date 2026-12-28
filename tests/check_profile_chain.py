@@ -9,7 +9,7 @@ from test_g7_fields import sample_blobs
 
 sys.path.insert(0, str(PROJECT / "tools/service"))
 import g7_fields
-from g7_device import exchange
+from g7_protocol import exchange
 from profile_native import IOCTL, PACKET, PIDS, NativeProfile
 
 
