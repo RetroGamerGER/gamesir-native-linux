@@ -53,6 +53,7 @@ class Desktop8K(unittest.TestCase):
         self.info = self.pad.info
         self.access = Mock()
         self.access.installed.return_value = False
+        self.access.usb_status.return_value = "missing"
         self.factory = Mock(return_value=self.pad)
         self.channel = Channel(lambda: self.info, self.factory, self.access)
         self.reader = Mock()
@@ -143,8 +144,8 @@ class Desktop8K(unittest.TestCase):
         self.assertEqual(self.eight.note, 'confirmed')
         self.assertEqual(len(self.pad.writes), 2)
 
-    def test_phantom_preview_never_selects_writes_or_pulses(self):
-        self.info.update(pid='0928', kind='preview')
+    def test_future_preview_never_selects_writes_or_pulses(self):
+        self.info.update(pid='ffff', kind='preview')
         self.open()
         self.connect()
         self.assertFalse(self.eight.view['canSave'])
@@ -153,6 +154,75 @@ class Desktop8K(unittest.TestCase):
         self.eight.selectProfile(3)
         self.eight.pulse('right')
         self.assertEqual((self.pad.active, self.pad.pulses, self.pad.reads, self.pad.writes), (1, [], [], []))
+
+    def test_0927_cable_access_failure_offers_combined_setup_even_with_legacy_rule(self):
+        self.info.update(pid='0927', kind='wired', name='Phantom Blade Zero')
+        self.access.installed.return_value = True
+        self.open()
+        self.factory.side_effect = EightError('permission')
+        self.eight.reload()
+        self.ready()
+        self.assertTrue(self.eight.view['canSetup'])
+        self.assertTrue(self.eight.view['needsAccess'])
+        self.assertFalse(self.eight.view['canGrant'])
+        self.access.usb_status.return_value = 'ready'
+        self.eight.setupUsb()
+        self.ready()
+        self.access.authorize.assert_called_once_with(True, setup=True)
+        self.assertTrue(self.eight.view['usbReady'])
+        self.assertFalse(self.eight.view['canSetup'])
+        self.assertIn('neu einstecken', self.eight.view['hint'])
+
+    def test_0928_as_receiver_on_garuda(self):
+        self.info.update(pid='0928', kind='receiver', name='Phantom Blade Zero')
+        self.open(distribution='garuda')
+        self.connect()
+        self.assertTrue(self.eight.view['canSave'])
+        self.assertIn('Phantom Blade Zero', self.eight.view['name'])
+        self.eight.save(dict(vib_left=55))
+        self.ready()
+        self.assertEqual(self.eight.settings['vib_left'], 55)
+        self.eight.pulse('left')
+        self.ready()
+        self.assertEqual(self.pad.pulses, ['left'])
+        self.access.authorize.assert_not_called()
+
+    def test_setup_fallback_only_changes_usb_after_consent(self):
+        self.info.update(pid='10b8', kind='fallback')
+        self.open()
+        self.eight.poll()
+        self.wait(lambda: self.eight.view['canSetup'])
+        self.assertIn('Phantom Blade Zero?', self.eight.view['hint'])
+        self.access.authorize.assert_not_called()
+        self.access.authorize.side_effect = EightError('cancelled')
+        self.eight.setupUsb()
+        self.ready()
+        self.assertEqual(self.eight.note, 'cancelled')
+        self.assertFalse(self.eight.view['usbReady'])
+        self.access.authorize.side_effect = None
+        self.access.usb_status.return_value = 'ready'
+        self.eight.setupUsb()
+        self.ready()
+        self.assertTrue(self.eight.view['usbReady'])
+        self.assertIn('2 Sekunden', self.eight.view['hint'])
+        self.assertFalse(self.eight.view['canRead'])
+        self.factory.assert_not_called()
+        self.info.update(pid='0928', kind='receiver', instance='fresh')
+        self.eight.poll()
+        self.wait(lambda: self.eight.view['canRead'])
+        self.factory.assert_not_called()
+        self.connect()
+
+    def test_changed_device_prevents_usb_setup(self):
+        self.info.update(pid='10b8', kind='fallback')
+        self.open()
+        self.eight.poll()
+        self.wait(lambda: self.eight.view['canSetup'])
+        self.info.update(pid='1034', kind='wired', instance='fresh')
+        self.eight.setupUsb()
+        self.ready()
+        self.access.authorize.assert_not_called()
+        self.assertFalse(self.eight.view['canSetup'])
 
     def test_10b8_only_diagnosis_until_verified_usb_lifetime(self):
         self.info.update(pid='10b8', kind='fallback')

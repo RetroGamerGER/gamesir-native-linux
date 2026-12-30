@@ -42,6 +42,7 @@ Popup {
             sticks: "Sticks", triggers: t("Trigger", "Triggers"), paddles: t("Zusatztasten", "Extra buttons"),
             vibration: "Vibration", light: t("Beleuchtung", "Lighting"), gyro: t("Gyro-Ziel", "Gyro target"),
             connect: t("8K verbinden?", "Connect 8K?"), grant: t("Zugriff erlauben?", "Allow access?"),
+            phantom: t("Phantom Blade Zero einrichten?", "Set up Phantom Blade Zero?"),
             revoke: t("Zugriff entfernen?", "Remove access?"),
             rate: t("Abfragerate ändern?", "Change polling rate?"),
             profile: t("Profil wechseln?", "Switch profile?")
@@ -53,12 +54,20 @@ Popup {
         case "connect":
             return t("Die App sendet dem Controller alle 500 ms ein Signal und liest Eingaben und Einstellungen. Die 8K-Unterstützung ist experimentell. Es werden keine Profile geändert.",
                      "The app sends a signal to the controller every 500 ms and reads inputs and settings. 8K support is experimental. Profiles remain unchanged.")
+        case "phantom":
+            return t("Nur für den G7 Pro 8K Phantom Blade Zero. Die App aktiviert die USB-Kompatibilität für Kabel (0927) und Funk (0928) jetzt und bei jedem Systemstart. Lokal angemeldete Benutzer erhalten Zugriff auf die HID-Schnittstelle der unterstützten 8K-Modelle.",
+                     "Only for the G7 Pro 8K Phantom Blade Zero. The app enables USB compatibility for cable (0927) and wireless (0928) now and at each boot. Local desktop users get access to the HID interface of supported 8K models.")
+                + (info.kind === "fallback"
+                    ? t("\n\nDie Kennung 10b8 verrät die Edition nicht. Bestätige nur für die Phantom Blade Zero. Halte nach der Freigabe Ansicht und Menü gleichzeitig 2 Sekunden gedrückt.",
+                        "\n\nID 10b8 does not identify the edition. Confirm only for Phantom Blade Zero. After approval, hold View and Menu together for 2 seconds.")
+                    : t("\n\nStecke danach das Kabel oder den Empfänger neu ein.",
+                        "\n\nReconnect the cable or receiver afterwards."))
         case "grant":
             return t("Lokal angemeldete Benutzer erhalten Zugriff auf die HID-Schnittstelle bekannter G7 Pro 8K. Dafür ist eine Systemfreigabe nötig. Stecke den Empfänger oder das Kabel danach neu ein.",
                      "Local desktop users will get access to the HID interface of known G7 Pro 8K controllers. Your system will ask for authorization. Reconnect the receiver or cable afterwards.")
         case "revoke":
-            return t("Die App entfernt ihre Zugriffsregel für G7 Pro 8K auf diesem PC. Stecke den Empfänger oder das Kabel danach neu ein.",
-                     "The app will remove its G7 Pro 8K access rule on this PC. Reconnect the receiver or cable afterwards.")
+            return t("Die App entfernt ihre 8K-Zugriffsregel und die von ihr eingerichtete USB-Kompatibilität. Stecke den Empfänger oder das Kabel danach neu ein.",
+                     "The app will remove its 8K access rule and any USB compatibility settings it installed. Reconnect the receiver or cable afterwards.")
         case "profile":
             return t("Der Controller wechselt von Profil ", "The controller will switch from profile ")
                 + config.profile + t(" zu Profil ", " to profile ") + number + "."
@@ -138,6 +147,7 @@ Popup {
             return false
         if (group === "vibration") return canPulse
         if (group === "connect") return !info.connected && info.canRead
+        if (group === "phantom") return !!info.canSetup
         if (group === "grant") return !!info.canGrant
         if (group === "revoke") return !!info.canRevoke
         return dashboard.editable
@@ -177,6 +187,7 @@ Popup {
         const changes = settings ? form.draft : null
         close()
         switch (group) {
+        case "phantom": dashboard.api.setupUsb(); break
         case "grant": dashboard.api.grant(); break
         case "revoke": dashboard.api.revoke(); break
         case "connect": dashboard.api.reload(); break
@@ -298,6 +309,7 @@ Popup {
                 primary: true
                 text: !editor.review ? editor.t("Prüfen", "Review")
                     : editor.group === "connect" ? editor.t("Verbinden", "Connect")
+                    : editor.group === "phantom" ? editor.t("Einrichten", "Set up")
                     : editor.group === "grant" ? editor.t("Erlauben", "Allow")
                     : editor.group === "revoke" ? editor.t("Entfernen", "Remove")
                     : editor.group === "profile" ? editor.t("Wechseln", "Switch")

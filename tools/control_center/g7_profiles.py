@@ -239,7 +239,7 @@ class Profiles(QObject):
         p = self.panel
         sample = p.sample
         data = p.setup.snapshot
-        state = (p.panel(), p.manager_phase(), p.session_matches(), p.dialog, bool(p.task), bool(p.setup.job),
+        state = (p.panel(), p.manager_phase(), p.session_matches(), p.dialog, bool(p.task), p.setup.busy(),
                  p.setup.code, data.get('state'), data.get('tmr'), data.get('installed'), bool(data.get('unknown_usb')),
                  p.live.blocked, p.live.inUse, sample.get('connected'), sample.get('pid'),
                  sample.get('instance'), sample.get('error'), sample.get('selection_available'))
@@ -250,7 +250,7 @@ class Profiles(QObject):
     def tools(self, main):
         """Only explicit clicks can launch these independently guarded tools."""
         p = self.panel
-        if (self.busy or not p.panel() or p.setup.job or p.live.blocked or p.live.inUse or p.task
+        if (self.busy or not p.panel() or p.setup.busy() or p.live.blocked or p.live.inUse or p.task
                 or p.dialog not in ('', 'settings') or main['unknownOnly'] or main['checkOnly']):
             return {}
         tools = {}
@@ -287,7 +287,7 @@ class Profiles(QObject):
             return ger if de else eng
         native = self.info.get('kind') == 'native'
         main = self.panel.view
-        available = (not self.panel.task and not self.busy and not self.panel.setup.job
+        available = (not self.panel.task and not self.busy and not self.panel.setup.busy()
                      and not self.panel.setup.closed and not self.panel.live.blocked)
         ready = native and self.target() == self.info
         can = (available and self.visible and self.panel.dialog == 'settings'

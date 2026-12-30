@@ -52,7 +52,7 @@ class EightStub(QObject):
                          battery=81, charging=True, buttons=['A', 'L4', 'R5', 'Down'],
                          lx=.28, ly=-.52, rx=-.35, ry=.46, lt=.42, rt=1., settings=config,
                          message='', hint='USB 3537:1035 · 2,4 GHz', status='Verbunden · Testphase',
-                         version='0.1.0.alpha37')
+                         version='0.1.0.alpha38')
 
     def push(self, **data):
         self.data.update(data)
@@ -90,6 +90,10 @@ class EightStub(QObject):
     @Slot()
     def reload(self):
         self.calls.append('reload')
+
+    @Slot()
+    def setupUsb(self):
+        self.calls.append('phantom')
 
     @Slot()
     def grant(self):
@@ -323,6 +327,36 @@ class EightDashboardTests(unittest.TestCase):
             self.assertFalse(self.item('Connect').isVisible())
         self.assertFalse(self.api.calls)
 
+    def test_phantom_compatibility_requires_confirmation_on_shared_id(self):
+        self.api.push(connected=False, canSave=False, canRead=False, canSetup=True,
+                      kind='fallback', pid='10b8', settings={})
+        self.assertFalse(self.item('Connect').isVisible())
+        self.click('Setup')
+        self.click('Cancel')
+        self.assertFalse(self.api.calls)
+        self.click('Setup')
+        self.api.push(instance='B')
+        self.assertFalse(self.item('Dialog').property('visible'))
+        self.assertFalse(self.api.calls)
+        self.click('Setup')
+        self.click('Confirm')
+        self.assertEqual(self.api.calls, ['phantom'])
+        self.api.push(canSetup=False, usbReady=True)
+        self.assertFalse(self.item('Setup').isVisible())
+
+    def test_phantom_setup_footer_keeps_connect_available(self):
+        self.api.push(connected=False, canSave=False, canSetup=True, name='Phantom Blade Zero',
+                      canRead=True, pid='0927', kind='wired', settings={})
+        self.assertTrue(self.item('Connect').isVisible())
+        self.click('SetupFooter')
+        self.click('Cancel')
+        self.api.push(needsAccess=True)
+        self.assertFalse(self.item('Connect').isVisible())
+        self.assertFalse(self.item('SetupFooter').isVisible())
+        self.click('Setup')
+        self.click('Confirm')
+        self.assertEqual(self.api.calls, ['phantom'])
+
     def test_passive_connect_permission_and_unsupported_device(self):
         self.api.push(connected=False, canSave=False, canRead=False, canGrant=True, canRevoke=False,
                       status='Zugriff fehlt', canSwitch=True, settings={})
@@ -339,7 +373,7 @@ class EightDashboardTests(unittest.TestCase):
         self.click('Diagnostics')
         self.click('Switch')
         self.assertEqual(self.api.calls, ['grant', 'reload', 'revoke', 'copy', 'switch'])
-        self.api.push(kind='preview', pid='0928', canRead=True, connected=True)
+        self.api.push(kind='preview', pid='ffff', canRead=True, connected=True)
         for name in ('Editvibration', 'Reload', 'Editsticks', 'Rate1000', 'Profile1'):
             self.assertFalse(self.item(name).isEnabled(), name)
         self.assertFalse(self.item('Connect').isVisible())

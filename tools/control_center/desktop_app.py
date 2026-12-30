@@ -72,11 +72,13 @@ def smoke(base):
     from eight_access import RULE
     from g7_access import sources
     sources()  # Check the profile worker pins without invoking a helper.
-    from desktop_pins import EIGHT_ACCESS
+    from desktop_pins import EIGHT_ACCESS, EIGHT_USB
     import hashlib
     if hashlib.sha256(Path(__file__).with_name('eight_access.py').read_bytes()).hexdigest() != EIGHT_ACCESS:
         raise RuntimeError('Invalid packaged 8K access pin')
-    if b'0928' not in RULE or not Path(__file__).with_name('Deadband-MIT.txt').is_file():
+    if hashlib.sha256(Path(__file__).with_name('eight_usb.py').read_bytes()).hexdigest() != EIGHT_USB:
+        raise RuntimeError('Invalid packaged 8K startup pin')
+    if b'0927|0928' not in RULE or not Path(__file__).with_name('Deadband-MIT.txt').is_file():
         raise RuntimeError('Missing 8K profiles or notices')
     # Ensure all adapters are included without opening devices or a real session.
     import gamesir_haptics
@@ -169,13 +171,26 @@ def smoke(base):
             def profile(self):
                 return 1
 
+            def read(self, bank, addr, width):
+                if bank == 1 and addr in (0x399, 0x3bd, 0x359, 0x379):
+                    return bytes.fromhex('03e8')
+                if bank == 1 and addr == 46:
+                    return bytes([2])
+                return bytes(width)
+
             @staticmethod
             def installed():
                 return False
 
-        for distro in PLATFORMS:
-            device = dict(pid='0928', kind='preview', port='2-1', instance='simulated')
-            fake = Eight(distro, None, '0928')
+            @staticmethod
+            def usb_status():
+                return 'missing'
+
+        for distro, pid, kind in ((d, p, k) for d in PLATFORMS
+                                  for p, k in (('0927', 'wired'), ('0928', 'receiver'))):
+            device = dict(pid=pid, kind=kind, port='2-1', instance='simulated', name='Phantom Blade Zero')
+            fake = Eight(distro, None, pid)
+            fake.info = device
             channel = Channel(lambda: device, lambda info: fake, fake)
             engine = create_desktop(fake, Path(temp) / 'preview.ini', auto_install=True,
                                     compact_factory=lambda setup: CompactModel(setup, fake, None),
@@ -185,7 +200,8 @@ def smoke(base):
                 wait(lambda: model.eight.visible, '8K identification')
                 model.eight.reload()
                 wait(lambda: model.eight.view['connected'], '8K live preview')
-                if (model.eight.view['canSave'] or fake.calls or engine.qml_errors
+                if (not model.eight.view['canSave'] or model.eight.settings.get('rate') != 1000
+                        or not model.eight.view['canSetup'] or fake.calls or engine.qml_errors
                         or not engine.window.findChild(QObject, 'eightDashboard')
                         or engine.window.grabWindow().isNull()):
                     raise RuntimeError('Invalid packaged 8K preview')

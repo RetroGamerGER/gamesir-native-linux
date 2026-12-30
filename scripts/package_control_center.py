@@ -262,7 +262,7 @@ def stage_desktop(driver, app):
     from compact_catalog import validate as validate_compact, verified_envelope
     receipts = app / 'launcher-receipts'
     receipts.mkdir()
-    for revision in (9, 10, 11, 12, 13, 14, 15):
+    for revision in range(9, 17):
         name = f'compact-rev{revision}.json'
         data = bounded_file(ROOT / 'tests/fixtures' / name, 16384)
         record = validate_compact(verified_envelope(data, policy), now=0, historical=True)
@@ -289,11 +289,13 @@ def stage_desktop(driver, app):
     payload = sha(target.read_bytes())
     loader = sha((app / 'app/desktop_loader.py').read_bytes())
     access = sha((app / 'app/eight_access.py').read_bytes())
+    usb = sha((app / 'app/eight_usb.py').read_bytes())
     profiles = {name: sha((app / 'app' / (name + '.py')).read_bytes())
                 for name in ('g7_protocol', 'g7_fields', 'g7_device')}
     (app / 'app/desktop_pins.py').write_text(
         '# SPDX-License-Identifier: GPL-2.0-only\n'
         f'PAYLOAD = {payload!r}\nLOADER = {loader!r}\nEIGHT_ACCESS = {access!r}\n'
+        f'EIGHT_USB = {usb!r}\n'
         f'G7_PINS = {profiles!r}\n')
     return {'mode': 'desktop', 'targets': ['cachyos', 'garuda'], 'arch': 'x86_64',
             'driver': REVIEW.version, 'driver_sha256': REVIEW.digest, 'source': REVIEW.source_commit,

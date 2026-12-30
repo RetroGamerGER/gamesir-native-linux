@@ -59,10 +59,12 @@ class CompactModel(QObject):
         self.task = self.read = None
         self.cancelled = threading.Event()
         self.sample = EMPTY
+        self.connection_epoch = 0
         self.pose = GyroPose()
         self.gyro_since = 0.
         self.axes = []
-        self.live = CalibrationLive(calibration, parent=self, allow_open=self.allow_calibration)
+        self.live = CalibrationLive(calibration, parent=self,
+                                    allow_open=lambda: not self.setup.job and self.allow_calibration())
         self.live.changed.connect(self.sync)
         self.timer = QTimer(self)
         self.timer.setInterval(33)
@@ -167,6 +169,9 @@ class CompactModel(QObject):
                 return  # The worker finished this read before the user centered.
             self.update_pose(value, stamp)
         if value != self.sample:
+            if any(value.get(key) != self.sample.get(key) for key in
+                   ('connected', 'pid', 'port', 'instance', 'error', 'selection_available')):
+                self.connection_epoch += 1
             self.sample = value
             self.changed.emit()
         self._profiles.observe()
@@ -211,7 +216,7 @@ class CompactModel(QObject):
         eligible = (sample.get('selection_available') is True if sample['error'] == 'multiple'
                     else sample.get('pid') in NATIVE_PIDS
                     and (sample['connected'] or sample['error'] == 'permission'))
-        return bool(self.panel() and not self.setup.job and not self.live.inUse
+        return bool(self.panel() and not self.setup.busy() and not self.live.inUse
                     and (self.dialog in ('', 'calibrate') or from_settings and self.dialog == 'settings')
                     and not self.task
                     and data.get('tmr') and self.live.factory
@@ -434,7 +439,7 @@ class CompactModel(QObject):
                     appVersion=APP_VERSION, remoteApp=self.remote_app, bundled=TARGET,
                     installed=token(data.get('installed')), paused=paused, steam=steam, gamescope=gamescope,
                     distro={'garuda': 'Garuda', 'cachyos': 'CachyOS'}.get(data.get('distribution'), ''),
-                    busy=bool(self.setup.job or self.live.session_active or self.task), blocked=self.live.blocked,
+                    busy=bool(self.setup.busy() or self.live.session_active or self.task), blocked=self.live.blocked,
                     status=status, hint=hint, managerPhase=phase, receiverDetail=detail,
                     returnState=manager.get('return_state', '') if phase in ('paused', 'blocked') else '',
                     checkOnly=check_only, canTest=phase in ('', 'active') and not paused and not unknown_only,
@@ -453,8 +458,8 @@ class CompactModel(QObject):
     @Slot(str, int)
     def openSection(self, section, number):
         """Dashboard reads never select an active profile. All edits need review."""
-        if (self.reserved() or not self.panel() or self.setup.job or self.live.blocked
-                or type(number) is not int):
+        if (self.reserved() or not self.panel() or self.live.blocked
+                or type(number) is not int or self.setup.defer(self.openSection, section, number)):
             return
         info = self.profiles.view
         if section in ('bank', 'reload'):
@@ -478,7 +483,8 @@ class CompactModel(QObject):
 
     def _action(self, name, section='', number=0):
         eight = name == 'updates' and self.eight_panel() and self.setup.eight.allowed()
-        if self.reserved() or not (eight or self.panel()) or self.setup.job or self.live.blocked:
+        if (self.reserved() or not (eight or self.panel()) or self.live.blocked
+                or self.setup.defer(self._action, name, section, number)):
             return
         info = self.view
         if name == 'recover':
@@ -593,7 +599,8 @@ class CompactModel(QObject):
 
     @Slot()
     def openFeedback(self):
-        if self.setup.closed or self.reserved() or self.setup.job or not self.view['feedback']:
+        if (self.setup.closed or self.reserved() or not self.view['feedback']
+                or self.setup.defer(self.openFeedback)):
             return
         self.feedback_failed = ''
         self.task = Task(open_feedback, self.feedbackComplete)

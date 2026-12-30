@@ -28,10 +28,12 @@ _PAIRS = (
     ('Nioh 3', '10c7', '10c8'), ('Aimlabs', '10c5', '10c6'),
     ('Royal2', '1032', '1033'), ('Championship', '10b7', '10b9'),
     ('Black', '1034', '1035'), ('White', '0913', '0914'),
+    ('Phantom Blade Zero', '0927', '0928'),
 )
 WIRED = frozenset(a for _, a, b in _PAIRS)
 RECEIVERS = frozenset(b for _, a, b in _PAIRS)
-PREVIEW = frozenset({'0928'})  # Deadband #29 owner trace. No paired PID inferred.
+PHANTOM = frozenset(('0927', '0928'))
+PREVIEW = frozenset()
 _NAMES = {pid: name for name, a, b in _PAIRS for pid in (a, b)}
 _UNVERIFIED = frozenset('10c9 10ca 10cb 10cc 10cd 10ce 10fb 10fc 10fd 10fe'.split())
 
@@ -65,6 +67,25 @@ def _instance(device, pid):
     return hashlib.sha256(value.encode()).hexdigest(), devnum
 
 
+def _phantom_layout(device):
+    """Only the XInput + vendor HID configuration. Leave both drivers bound."""
+    interfaces = [device / f'{device.name}:1.{i}' for i in (0, 1)]
+    _require(_text(device / 'bConfigurationValue') == '1' and
+             sorted(device.glob(device.name + ':*')) == interfaces, 'unverified')
+    expected = (
+        ('xpad', (0, 0, 0xff, 0x5d, 1), [(2, 3, 32), (0x82, 3, 32)]),
+        ('usbhid', (1, 0, 3, 0, 0), [(4, 3, 64), (0x84, 3, 64)]),
+    )
+    for interface, (driver, identity, endpoints) in zip(interfaces, expected):
+        fields = ('bInterfaceNumber', 'bAlternateSetting', 'bInterfaceClass',
+                  'bInterfaceSubClass', 'bInterfaceProtocol')
+        ep_fields = ('bEndpointAddress', 'bmAttributes', 'wMaxPacketSize')
+        _require((interface / 'driver').readlink().name == driver and
+                 tuple(int(_text(interface / key), 16) for key in fields) == identity and
+                 sorted(tuple(int(_text(ep / k), 16) for k in ep_fields)
+                        for ep in interface.glob('ep_*')) == endpoints, 'unverified')
+
+
 def _candidate(device):
     if not PORT.fullmatch(device.name) or _text(device / 'idVendor').lower() != '3537':
         return None
@@ -75,7 +96,7 @@ def _candidate(device):
     if name:
         kind = 'wired' if pid in WIRED else 'receiver'
     elif pid in PREVIEW:
-        name, kind = 'Phantom Blade Zero?', 'preview'
+        kind = 'preview'
     elif pid == '10b8':
         kind = 'fallback'
     elif pid == '0575':
@@ -96,6 +117,8 @@ def _candidate(device):
                 return None
         kind = 'unverified'
     try:
+        if pid in PHANTOM:
+            _phantom_layout(device)
         instance, number = _instance(device, pid)
     except (OSError, ValueError, EightError):
         instance, number, kind = '', 0, 'unverified'
@@ -336,7 +359,12 @@ class Session:
         return self._last is not None and time.monotonic() - self._stamp < .30
 
     def _ready(self):
+        opening = self._fd is None
         self._open()
+        if opening and self.info['pid'] in PHANTOM:
+            # Both measured links started reporting after this read. Discard
+            # its reply and verify the active profile in the normal request.
+            self._send(b'\x0f\x0b')
         self._keep_alive()
         self._drain()
         until = time.monotonic() + .35

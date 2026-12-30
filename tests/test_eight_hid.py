@@ -20,6 +20,21 @@ import eight_hid as h
 DESCRIPTOR = bytes.fromhex('06 00 ff 09 01 a1 01 75 08 95 3f '
                            '85 0f 91 02 85 10 81 02 85 12 81 02 c0')
 
+# The 36 profile 1 and lighting fields read from both Phantom Blade Zero
+# connections on 2026-12-30. No raw input, serial numbers or host metadata.
+PHANTOM_PROFILE = {
+    32: '4b', 33: '4b', 46: '02', 48: '00',
+    178: '01110000', 183: '00', 347: '01120000', 352: '00',
+    516: '00000000', 521: '00', 685: '00000000', 690: '00',
+    855: '0032', 857: '03b6', 872: '00' * 10, 887: '0032', 889: '03b6', 904: '00' * 10,
+    919: '0032', 921: '03e8', 928: '00' * 12, 955: '0032', 957: '03e8', 964: '00' * 12,
+    988: '00', 1015: '00', 1021: '02',
+}
+PHANTOM_LIGHTS = {
+    0: '01', 1: '64', 161: '0a', 162: '01', 163: '64',
+    12: '000064', 16: '000064', 20: '000064', 24: '000064',
+}
+
 
 def telemetry():
     data = bytearray(64)
@@ -132,6 +147,23 @@ class Rig(unittest.TestCase):
         (interface / 'driver').symlink_to(self.root / 'usbhid')
         for field, value in [('bInterfaceClass', '03'), ('bInterfaceNumber', '01'), ('bAlternateSetting', ' 0')]:
             (interface / field).write_text(value)
+        if pid in ('0927', '0928'):
+            xpad = usb / (port + ':1.0')
+            xpad.mkdir()
+            (xpad / 'driver').symlink_to(self.root / 'xpad')
+            for path, number, klass, sub, proto, ep, size in (
+                    (xpad, '00', 'ff', '5d', '01', 2, '0020'),
+                    (interface, '01', '03', '00', '00', 4, '0040')):
+                for field, value in [('bInterfaceClass', klass), ('bInterfaceNumber', number),
+                                     ('bAlternateSetting', ' 0'), ('bInterfaceSubClass', sub),
+                                     ('bInterfaceProtocol', proto)]:
+                    (path / field).write_text(value)
+                for address in (ep, 0x80 + ep):
+                    endpoint = path / f'ep_{address:02x}'
+                    endpoint.mkdir()
+                    (endpoint / 'bEndpointAddress').write_text(f'{address:02x}')
+                    (endpoint / 'bmAttributes').write_text('03')
+                    (endpoint / 'wMaxPacketSize').write_text(size)
         hid = interface / ('0003:3537:' + pid.upper() + '.0001')
         raw = hid / 'hidraw' / 'hidraw2'
         raw.mkdir(parents=True)
@@ -189,14 +221,16 @@ class Rig(unittest.TestCase):
 class Inventory(Rig):
     def test_profile_pairs(self):
         pairs = (('10c7', '10c8'), ('10c5', '10c6'), ('1032', '1033'), ('10b7', '10b9'),
-                 ('1034', '1035'), ('0913', '0914'))
+                 ('1034', '1035'), ('0913', '0914'), ('0927', '0928'))
         self.assertEqual(h.WIRED, {k for k, _ in pairs})
         self.assertEqual(h.RECEIVERS, {k for _, k in pairs})
         self.assertEqual(h.WIRED & h.RECEIVERS, set())
+        self.assertEqual(h.PHANTOM, {'0927', '0928'})
+        self.assertFalse(h.PREVIEW & (h.WIRED | h.RECEIVERS))
 
     def test_inventory_ignores_standard_models_and_ambiguous_names(self):
         self.assertIsNone(h.scan())
-        for number, pid in enumerate('100a 109c 0924 106b 105e 1004 0575 0927'.split(), 1):
+        for number, pid in enumerate('100a 109c 0924 106b 105e 1004 0575 0926'.split(), 1):
             self.create(pid, f'3-{number}', name='GameSir-Cyclone 2' if pid == '0575' else 'GameSir G7 Pro')
         self.assertIsNone(h.scan())
         u = self.create('10cc', '3-11')
@@ -218,22 +252,38 @@ class Inventory(Rig):
                 u.rename(self.root / f'gone-{i}')
         self.assertFalse(self.opens or self.writes)
 
-    def test_only_explicit_phantom_identity_can_use_preview(self):
-        u = self.create('0928')
-        s = self.session()
-        self.assertEqual(s.info['kind'], 'preview')
-        self.assertTrue(s.sample()['connected'])
-        self.assertEqual(s.profile(), 1)
-        self.assertEqual(s.read(1, 46, 1), b'\x02')
-        for fn, args in ((s.select, (3,)), (s.write, (1, 46, b'\x05')), (s.pulse, ('right',))):
-            with self.assertRaisesRegex(h.EightError, 'unverified'):
-                fn(*args)
-        self.assertEqual(set(x[1] for x in self.writes), {242, 11, 4})
-        u.rename(self.root / 'gone')
+    def test_name_alone_does_not_authorize_an_unknown_pid(self):
         for name in ('GameSir-G7 Pro 8K', 'GameSir Phantom Blade Zero', 'PHANTOM-BLADE 0'):
-            device = self.create('0927', name=name)
+            device = self.create('ffff', name=name)
             self.assertEqual(h.scan()['kind'], 'unverified')
+            self.assertFalse(self.session().sample()['connected'])
             device.rename(self.root / name)
+        self.assertFalse(self.opens or self.writes)
+
+    def test_phantom_incomplete_or_wrong_layout_is_diagnostic_only(self):
+        for pid in ('0927', '0928'):
+            usb = self.create(pid)
+            for suffix, value in [('0/bInterfaceNumber', '01'), ('0/bInterfaceClass', '03'),
+                                  ('0/bInterfaceSubClass', '47'), ('0/bInterfaceProtocol', 'd0'),
+                                  ('0/ep_02/wMaxPacketSize', '0040'), ('0/ep_82/bmAttributes', '02'),
+                                  ('1/bInterfaceProtocol', '01'), ('1/bInterfaceClass', 'ff'),
+                                  ('1/bAlternateSetting', '1'), ('1/ep_04/bEndpointAddress', '02'),
+                                  ('1/ep_84/wMaxPacketSize', '0020')]:
+                with self.subTest(pid=pid, field=suffix):
+                    field = usb / ('3-2.1:1.' + suffix)
+                    original = field.read_text()
+                    field.write_text(value)
+                    s = self.session()
+                    self.assertEqual((s.info['kind'], s.info['instance']), ('unverified', ''))
+                    self.assertFalse(s.sample()['connected'])
+                    field.write_text(original)
+            (usb / '3-2.1:1.2').mkdir()
+            self.assertEqual(h.scan()['kind'], 'unverified')
+            (usb / '3-2.1:1.2').rmdir()
+            (usb / '3-2.1:1.0/driver').unlink()
+            self.assertEqual(h.scan()['kind'], 'unverified')
+            usb.rename(self.root / pid)
+        self.assertFalse(self.opens or self.writes)
 
     def test_multiple_and_dock(self):
         self.create('0575', '3-1', 'Gamepad')
@@ -246,7 +296,7 @@ class Inventory(Rig):
 
 
 class Session(Rig):
-    def test_all_twelve_active_identities_and_zero_accidental_changes(self):
+    def test_all_fourteen_active_identities_and_zero_accidental_changes(self):
         for pid in sorted(h.WIRED | h.RECEIVERS):
             with self.subTest(pid=pid):
                 source = self.create(pid)
@@ -257,6 +307,77 @@ class Session(Rig):
                 s.close()
                 source.rename(self.root / pid)
         self.assertEqual({x[1] for x in self.writes}, {242, 11})
+
+    def test_phantom_connections_replay_measured_fields_and_simulate_edits(self):
+        import eight_settings
+        for pid, kind, battery in (('0927', 'wired', 100), ('0928', 'receiver', 91)):
+            with self.subTest(pid=pid):
+                source = self.create(pid)
+                self.register = {(bank, addr): bytes.fromhex(value)
+                                 for bank, items in ((1, PHANTOM_PROFILE), (32, PHANTOM_LIGHTS))
+                                 for addr, value in items.items()}
+                self.writes.clear()
+                s = self.session()
+                self.assertEqual((s.info['name'], s.info['kind']), ('Phantom Blade Zero', kind))
+                self.message[36] = battery
+                self.message[30] = 16 if pid == '0927' else 0
+                snapshot = eight_settings.load(s)
+                self.assertEqual(snapshot.raw, self.register)
+                self.assertEqual(len(snapshot.raw), 36)
+                self.assertEqual((snapshot['profile'], snapshot['bits'], snapshot['rate']), (1, 12, 1000))
+                self.assertEqual((snapshot['vib_left'], snapshot['vib_right']), (75, 75))
+                self.assertEqual((snapshot['left_min'], snapshot['lt_max'], snapshot['gyro']), (5, 95, 0))
+                sample = s.sample()
+                self.assertEqual((sample['battery'], sample['charging']), (battery, pid == '0927'))
+                self.assertEqual(self.writes[0], b'\x0f\x0b' + bytes(62))
+                self.assertEqual({x[1] for x in self.writes}, {242, 11, 4})
+                # Only reads above were captured on hardware. Everything below
+                # changes the simulated register image / fake USB session only.
+                for level in (74, 75):
+                    self.assertEqual(eight_settings.apply(s, s.info, snapshot, {'vib_left': level},
+                                                         self.root / 'backups'), 'saved')
+                    snapshot = eight_settings.load(s)
+                    self.assertEqual(snapshot['vib_left'], level)
+                self.assertTrue(s.select(4))
+                self.assertTrue(s.select(1))
+                for side, levels in (('left', (102, 0)), ('right', (0, 102))):
+                    self.assertTrue(s.pulse(side))
+                    self.assertEqual(self.writes[-2][:6], bytes((15, 32, 102, 85, *levels)))
+                    self.assertEqual(self.writes[-1], bytes((15, 32, 102, 85)) + bytes(60))
+                    self.advance(.1)
+                self.assertEqual(eight_settings.apply(s, s.info, snapshot, {'rate': 8000},
+                                                     self.root / 'backups'), 'reconnect')
+                self.assertEqual(self.writes[-1][:7], bytes((15, 3, 1, 0, 46, 1, 5)))
+                (source / 'devnum').write_text('23')
+                with self.assertRaisesRegex(h.EightError, 'changed'):
+                    s.pulse('left')
+                s.close()
+                self.queue.clear()
+                fresh = self.session()
+                self.assertEqual(eight_settings.load(fresh)['rate'], 8000)
+                fresh.close()
+                source.rename(self.root / pid)
+
+    def test_phantom_profile_read_starts_stream_but_cannot_replace_live_check(self):
+        self.create('0928')
+        s = self.session()
+        self.online = False
+        self.assertEqual(s.sample()['error'], 'offline')
+        self.assertEqual([x[1] for x in self.writes], [11, 242])
+        self.assertFalse(any(x[1] in (3, 7, 32) for x in self.writes))
+
+    def test_phantom_descriptor_and_layout_checked_before_mutation(self):
+        source = self.create('0927', desc=DESCRIPTOR[:-4])
+        s = self.session()
+        self.assertEqual(s.sample()['error'], 'unverified')
+        self.assertFalse(self.writes or self.opens)
+        (source / '3-2.1:1.1/0003:3537:0927.0001/report_descriptor').write_bytes(DESCRIPTOR)
+        self.assertTrue(s.sample()['connected'])
+        (source / '3-2.1:1.0/ep_82/bmAttributes').write_text('02')
+        for method, args in ((s.pulse, ('left',)), (s.write, (1, 46, [2])), (s.select, (2,))):
+            with self.assertRaisesRegex(h.EightError, 'changed'):
+                method(*args)
+        self.assertFalse(any(x[1] in (3, 7, 32) for x in self.writes))
 
     def test_8000_reports_per_second_over_a_bounded_hidraw_queue(self):
         # 8,000 reports arrive every second. As in Linux hidraw, discard

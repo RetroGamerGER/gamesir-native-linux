@@ -191,6 +191,14 @@ def token(value):
     return value if isinstance(value, str) and TOKEN.fullmatch(value) else ''
 
 
+def _dashboard_plan(data):
+    # execute() omits the optional USB diagnostics added by inspect().
+    # A nonempty device hint still invalidates the click. The 8K access
+    # rule by itself has no bearing on the regular controller.
+    return {key: value for key, value in data.items()
+            if key != 'eight_rule' and (key not in ('eight', 'unknown_usb') or value)}
+
+
 def packages(values):
     if not isinstance(values, (tuple, list)) or not all(token(name) for name in values):
         return ''
@@ -208,6 +216,7 @@ class DesktopJob(QRunnable):
         self.controller = controller
         self.action = action
         self.fingerprint = fingerprint
+        self.pending = None
         self.signals = JobSignals()
 
     def run(self):
@@ -393,6 +402,21 @@ class DesktopModel(QObject):
         return bool(self.update_phase or self.eight and self.eight.visible
                     or self.compact and self.compact.reserved())
 
+    def busy(self):
+        # A passive dashboard poll is not a transaction. Keep first-run checks,
+        # authorizations and an already accepted click exclusive.
+        return bool(self.job and (self.job.action or self.job.pending or self.auto_install
+                                  or not self.compact or not self.compact.panel()))
+
+    def defer(self, callback, *args):
+        """Serialize a single dashboard click behind an inspection, never a write."""
+        if not self.job:
+            return False
+        if not self.busy():
+            self.job.pending = (self.compact.connection_epoch, callback, args)
+            self.changed.emit()
+        return True
+
     def auxiliary(self, action):
         if (self.closed or self.job or self.review or self.reserved()
                 or action not in ACTIONS or action in ('install', 'repair', 'remove')
@@ -459,6 +483,8 @@ class DesktopModel(QObject):
     @Slot(object)
     def receive(self, result):
         action = self.job.action if self.job else ''
+        pending = self.job.pending if self.job and not action else None
+        unchanged = pending and _dashboard_plan(self.snapshot) == _dashboard_plan(result)
         if ((action in ('steam_on', 'steam_off', 'gamescope_on', 'gamescope_off')
              or action == 'repair' and self.snapshot.get('upgrade_steam'))
                 and result.get('state') in ('active', 'ready', 'missing', 'waiting', 'paused')):
@@ -486,11 +512,18 @@ class DesktopModel(QObject):
                 self.begin('repair')
                 return
         self.changed.emit()
+        # Re-enter the original guarded slot, not the backend. A different
+        # plan, a reconnect or a competing operation invalidates the click.
+        if unchanged and not self.job and not self.reserved() and self.compact.panel():
+            epoch, callback, args = pending
+            if epoch == self.compact.connection_epoch:
+                callback(*args)
         self.schedule()
 
     @Slot(str)
     def request(self, action):
-        if self.job or self.review or self.reserved() or action not in self.actions():
+        if (self.review or self.reserved() or action not in self.actions()
+                or self.defer(self.request, action)):
             return
         if action == 'install':
             # The first page itself displays the complete first-install plan.
@@ -653,7 +686,7 @@ class DesktopModel(QObject):
                 diagnostics.append(STEPS[data['step']][language])
         return {
             'upgrading': upgrading, 'fromVersion': installed, 'toVersion': version,
-            'state': state, 'step': self.step, 'busy': bool(self.job), 'working': working, 'review': review,
+            'state': state, 'step': self.step, 'busy': self.busy(), 'working': working, 'review': review,
             'warning': warning, 'title': title, 'body': body, 'status': status, 'note': note,
             'facts': facts, 'details': '  ·  '.join(diagnostics),
             'canInstall': 'install' in allowed, 'canRepair': 'repair' in allowed,

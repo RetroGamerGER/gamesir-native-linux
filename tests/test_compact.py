@@ -143,6 +143,132 @@ class Compact(unittest.TestCase):
             QTest.qWait(8)
         QTest.qWait(20)
 
+    def slow_poll(self, result):
+        started, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        def inspect():
+            started.set()
+            if not release.wait(5):
+                raise TimeoutError
+            return result
+
+        self.controller.inspect = inspect
+        self.assertEqual(self.model.timer.interval(), 5000)
+        self.model.timer.start(0)
+        self.wait(started.is_set)
+        return release
+
+    def test_passive_poll_keeps_dashboard_enabled_and_honors_one_real_click(self):
+        self.open()
+        self.wait(lambda: self.panel.view['connected'])
+        button = self.window.findChild(QObject, 'compactInputs')
+        sections = self.panel.profiles.view['availableSections']
+        self.assertIn('sticks', sections)
+        release = self.slow_poll(dict(self.controller.initial))
+        self.assertFalse(self.panel.view['busy'] or self.model.view['busy'])
+        self.assertTrue(button.isEnabled() and self.panel.view['canCalibrate'])
+        self.assertEqual(self.panel.profiles.view['availableSections'], sections)
+        self.assertFalse(self.panel.live.open())
+        self.calibrate.assert_not_called()
+        point = button.mapToScene(QPointF(button.width()/2, button.height()/2)).toPoint()
+        QTest.mouseClick(self.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
+        self.assertTrue(self.panel.view['busy'] and self.model.view['busy'])
+        self.panel.action('calibrate')
+        self.model.request('remove')
+        self.assertFalse(self.model.review or self.panel.dialog)
+        self.reader.sample.return_value = dict(self.reader.sample.return_value, lx=.5)
+        self.wait(lambda: self.panel.view['lx'] == .5)
+        release.set()
+        self.wait(lambda: self.panel.dialog == 'inputs')
+        self.assertFalse(self.controller.writes or self.calibrate.called or self.model.review)
+
+    def test_profile_buttons_and_rate_stay_available_during_passive_poll(self):
+        manager = dict(phase='active', paused=False, pid='109c', driver='gs_native', remaining=0)
+        self.reader.sample.return_value = dict(self.reader.sample.return_value, instance='a'*64)
+        self.open(fixture('ready', manager=manager, actions=['pause']))
+        api = self.panel.profiles
+        api.native = Mock(return_value=(dict(bank=1, current=1), dict(rate=500, left_min=5)))
+        self.wait(lambda: api.view['dashboardSave'])
+        release = self.slow_poll(dict(self.controller.initial))
+        self.assertTrue(api.view['dashboardRead'] and api.view['dashboardSave'])
+        self.panel.openSection('bank', 2)
+        api.native.assert_called_once()
+        self.panel.openSection('bank', 3)
+        release.set()
+        self.wait(lambda: api.native.call_count == 2 and not api.busy)
+        self.assertEqual(api.native.call_args.args[1], 2)
+        self.assertFalse(self.controller.writes)
+
+    def test_poll_rejects_pending_action_on_new_plan_or_live_replacement(self):
+        initial = fixture('ready', actions=['pause'])
+        self.open(initial)
+        self.wait(lambda: self.panel.view['connected'])
+        release = self.slow_poll(dict(initial, fingerprint='b'*64))
+        self.panel.action('pause')
+        release.set()
+        self.wait(lambda: self.model.job is None)
+        self.assertEqual(self.model.snapshot['fingerprint'], 'b'*64)
+        self.assertFalse(self.controller.writes)
+        release = self.slow_poll(dict(self.model.snapshot))
+        self.panel.action('pause')
+        self.reader.sample.return_value = dict(self.reader.sample.return_value, instance='c'*64)
+        self.wait(lambda: self.panel.sample.get('instance') == 'c'*64)
+        release.set()
+        self.wait(lambda: self.model.job is None)
+        self.assertFalse(self.controller.writes)
+        release = self.slow_poll(fixture('busy', error='package_database_locked'))
+        self.panel.action('pause')
+        release.set()
+        self.wait(lambda: self.model.job is None)
+        self.assertEqual(self.model.view['state'], 'busy')
+        self.assertFalse(self.panel.panel() or self.controller.writes)
+
+    def test_poll_honors_pause_once_when_only_empty_diagnostics_appear(self):
+        self.open(fixture('ready', actions=['pause']))
+        self.wait(lambda: self.panel.view['connected'])
+        self.assertFalse(self.model.auto_install)
+        release = self.slow_poll(dict(self.controller.initial, eight=None, eight_rule=True, unknown_usb=()))
+        self.panel.action('pause')
+        self.panel.action('pause')
+        self.assertFalse(self.controller.writes)
+        release.set()
+        self.wait(lambda: not self.model.job)
+        self.assertEqual([w[:2] for w in self.controller.writes], [('pause', 'a' * 64)])
+
+    def test_poll_defers_review_without_confirmation_and_locks_real_transaction(self):
+        self.open()
+        self.wait(lambda: self.panel.view['connected'])
+        release = self.slow_poll(dict(self.controller.initial))
+        self.model.request('repair')
+        self.model.request('remove')
+        self.assertFalse(self.controller.writes or self.model.review)
+        release.set()
+        self.wait(lambda: self.model.review == 'repair')
+        self.assertFalse(self.controller.writes)
+        self.controller.proceed.clear()
+        self.addCleanup(self.controller.proceed.set)
+        self.model.confirm()
+        self.wait(lambda: self.model.step == 'building')
+        self.assertTrue(self.model.view['working'] and self.model.view['busy'] and self.panel.view['busy'])
+        self.panel.action('inputs')
+        self.model.request('remove')
+        self.model.refresh()
+        self.controller.proceed.set()
+        self.wait(lambda: not self.model.job)
+        self.assertEqual([w[0] for w in self.controller.writes], ['repair'])
+        self.assertFalse(self.model.review or self.panel.dialog)
+
+    def test_closing_drops_pending_click(self):
+        self.open(fixture('ready', actions=['pause']))
+        self.wait(lambda: self.panel.view['connected'])
+        release = self.slow_poll(self.controller.initial)
+        self.panel.action('pause')
+        self.model.stopPolling()
+        release.set()
+        self.wait(lambda: self.model.job is None)
+        self.assertFalse(self.controller.writes)
+
     def test_new_app_handoff_does_not_repeat_network_or_reinstall_same_driver(self):
         updater = Mock()
         self.open(fixture('ready', installed=TARGET), updater=updater, forwarded=True)

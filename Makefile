@@ -34,6 +34,7 @@ test-control-center:
 	$(PYTHON) -B tests/test_eight_hid.py
 	$(PYTHON) -B tests/test_eight_settings.py
 	$(PYTHON) -B tests/test_eight_access.py
+	$(PYTHON) -B tests/test_eight_usb.py
 	$(PYTHON) -B tests/test_g7_fields.py
 	$(PYTHON) -B tests/test_g7_protocol.py
 	$(PYTHON) -B tests/test_g7_device.py

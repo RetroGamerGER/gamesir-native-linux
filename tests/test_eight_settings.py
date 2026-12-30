@@ -75,9 +75,9 @@ class Settings(unittest.TestCase):
     def save(self, **edits):
         return cfg.apply(self.pad, self.pad.info, self.snap, edits, self.directory)
 
-    def test_six_pairs_all_profiles_and_global_settings(self):
+    def test_seven_pairs_all_profiles_and_global_settings(self):
         for cable, dongle in (('10c7','10c8'), ('10c5','10c6'), ('1032','1033'),
-                              ('10b7','10b9'), ('1034','1035'), ('0913','0914')):
+                              ('10b7','10b9'), ('1034','1035'), ('0913','0914'), ('0927','0928')):
             for kind, pid in (('wired', cable), ('receiver', dongle)):
                 for bank in range(1, 5):
                     with self.subTest(pid=pid, bank=bank):
@@ -93,7 +93,8 @@ class Settings(unittest.TestCase):
 
     def test_unknown_preview_idle_fallback_and_mismatched_are_never_probed(self):
         for pid, kind in (('0575','idle'), ('10b8','fallback'), ('10cc','receiver'),
-                          ('109c','receiver'), ('1035','wired'), ('0928','preview')):
+                          ('109c','receiver'), ('1035','wired'), ('0928','preview'),
+                          ('0928','wired'), ('0927','receiver')):
             pad = Pad(pid, kind)
             with self.assertRaisesRegex(EightError, 'unverified'):
                 cfg.load(pad)

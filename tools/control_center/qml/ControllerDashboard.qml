@@ -291,8 +291,17 @@ Rectangle {
                         font.weight: Font.DemiBold; wrapMode: Text.Wrap
                     }
                     Action8 {
+                        objectName: "eightSetup"
+                        visible: !screen.nativeMode && !!screen.info.canSetup && (!screen.info.canRead || !!screen.info.needsAccess)
+                        enabled: visible && !screen.working
+                        highlight: true
+                        text: screen.t("USB einrichten", "Set up USB")
+                        onClicked: screen.editor.begin("phantom")
+                    }
+                    Action8 {
                         objectName: "eightConnect"
                         visible: !screen.nativeMode && !screen.live && (screen.info.canRead || screen.info.canGrant)
+                            && !(screen.info.canSetup && screen.info.needsAccess)
                         enabled: !screen.working
                         highlight: true
                         text: screen.info.canGrant ? screen.t("Zugriff erlauben", "Allow access")
@@ -602,6 +611,13 @@ Rectangle {
                 symbol: "wrench"
                 text: screen.t("Treiber verwalten", "Manage driver")
                 onClicked: driverPanel.item.open()
+            }
+            Action8 {
+                objectName: "eightSetupFooter"
+                visible: !screen.nativeMode && !!screen.info.canSetup && !!screen.info.canRead && !screen.info.needsAccess
+                enabled: visible && !screen.working
+                text: screen.t("USB einrichten", "Set up USB")
+                onClicked: screen.editor.begin("phantom")
             }
             Action8 {
                 objectName: "eightRevoke"

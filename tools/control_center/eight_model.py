@@ -9,7 +9,7 @@ from PySide6.QtGui import QGuiApplication
 from compact import EMPTY, Task
 from compact_catalog import APP_VERSION
 from desktop_inputs import unrecognized_usb
-from eight_hid import EightError, Session, scan
+from eight_hid import PHANTOM, EightError, Session, scan
 import eight_access
 import eight_settings
 
@@ -28,6 +28,13 @@ def inventory():
     return device
 
 
+def supports_setup(info):
+    # 10b8 is shared. Only offer the explicitly labelled option, never
+    # infer an edition, open that HID channel or change modes here.
+    return (info.get('pid') in PHANTOM and info.get('kind') in ('wired', 'receiver', 'unverified')
+            or info.get('pid') == '10b8' and info.get('kind') == 'fallback' and bool(info.get('instance')))
+
+
 class Channel:
     """All accesses serialized by EightModel.pool. Retain the verified snapshot privately."""
 
@@ -36,6 +43,7 @@ class Channel:
         self.session = self.snapshot = None
         self.rate = None
         self.next_scan = 0.
+        self.usb = ''
 
     def close(self):
         if self.session:
@@ -65,6 +73,12 @@ class Channel:
         return 'loaded'
 
     def _command(self, info, action, arg):
+        if action == 'phantom':
+            if not supports_setup(info):
+                raise EightError('unverified')
+            self.close()
+            self.access.authorize(True, setup=True)
+            return 'configured'
         if action in ('grant', 'revoke'):
             self.close()
             if action == 'grant' and info.get('kind') not in ('receiver', 'wired', 'preview'):
@@ -109,7 +123,8 @@ class Channel:
         sample, message = EMPTY, ''
         try:
             now = time.monotonic()
-            if action or now >= self.next_scan:
+            refresh = action or now >= self.next_scan
+            if refresh:
                 self.next_scan = now + .55
                 current = self.discover() or {}
                 if info != current:
@@ -130,6 +145,9 @@ class Channel:
         except Exception:
             self.close()
             message = 'uncertain' if action in ('profile', 'save') else 'protocol'
+        if refresh:
+            status = getattr(self.access, 'usb_status', lambda: 'missing')()
+            self.usb = status if isinstance(status, str) else 'missing'
         return info, sample, dict(self.snapshot or {}), message, self.access.installed()
 
 
@@ -137,6 +155,10 @@ _NOTES = {
     'load': ('Profil wird gelesen …', 'Reading profile …'),
     'profile': ('Profil wird gewechselt …', 'Switching profiles …'),
     'save': ('Einstellungen werden geprüft …', 'Checking settings …'),
+    'phantom': ('USB wird eingerichtet …', 'Setting up USB …'),
+    'configured': ('USB-Kompatibilität eingerichtet.', 'USB compatibility enabled.'),
+    'usb_conflict': ('Vorhandene USB-Konfiguration prüfen. Keine fremden Einträge überschrieben.',
+                     'Check existing USB configuration. No third-party entries overwritten.'),
     'grant': ('Systemfreigabe ausstehend …', 'Waiting for system approval …'),
     'revoke': ('Systemfreigabe ausstehend …', 'Waiting for system approval …'),
     'pulse': ('Vibrationsimpuls', 'Vibration pulse'),
@@ -157,7 +179,8 @@ _NOTES = {
                    'Access denied. Reconnect USB after granting access.'),
     'granted': ('Zugriff eingerichtet. USB-Stecker neu einstecken.', 'Access enabled. Reconnect USB.'),
     'revoked': ('Regel entfernt. USB-Stecker neu einstecken.', 'Rule removed. Reconnect USB.'),
-    'access_failed': ('Zugriffsregel konnte nicht geändert werden.', 'Could not change the access rule.'),
+    'access_failed': ('Einrichtung fehlgeschlagen. USB-Konfiguration prüfen.',
+                      'Setup failed. Check USB configuration.'),
     'cancelled': ('Freigabe abgebrochen.', 'Authorization cancelled.'),
     'invalid': ('Einstellung ungültig. Abfragerate separat ändern.', 'Invalid setting. Change polling rate separately.'),
     'backup': ('Sicherung fehlgeschlagen. Keine Änderung.', 'Backup failed. Nothing changed.'),
@@ -187,6 +210,7 @@ class EightModel(QObject):
         # Short in-memory sample history, not a kernel USB event trace.
         self.observed = deque(maxlen=8)
         self.rule = self.visible = self.manual_native = False
+        self.usb = ''
         self.action = self.note = ''
         self.task = self.queued = None
         self.pool = QThreadPool(self)
@@ -199,6 +223,7 @@ class EightModel(QObject):
         info = result.get('eight')
         self.info = info or {}
         self.rule = bool(result.get('eight_rule'))
+        self.usb = ''
         # Do not displace a native session/error or interpret a sleeping
         # standard receiver as a configurable 8K.
         manager = result.get('manager') or {}
@@ -260,8 +285,9 @@ class EightModel(QObject):
         if not self.task or self.sender() is not self.task.signals or self.setup.closed:
             return
         self.task = None
-        previous = self.info, self.sample, self.settings, self.note, self.rule
+        previous = self.info, self.sample, self.settings, self.note, self.rule, self.usb
         self.info, self.sample, self.settings, note, self.rule = value or ({}, EMPTY, {}, 'protocol', False)
+        self.usb = self.channel.usb
         self.observe()
         if note:
             self.note = '' if note == 'reset' else note
@@ -273,7 +299,7 @@ class EightModel(QObject):
                 self.start(action, arg)
                 return
             self.note = 'changed'
-        changed = self.action or previous != (self.info, self.sample, self.settings, self.note, self.rule)
+        changed = self.action or previous != (self.info, self.sample, self.settings, self.note, self.rule, self.usb)
         self.action = ''
         if changed:
             self.changed.emit()
@@ -313,6 +339,11 @@ class EightModel(QObject):
     def pulse(self, side):
         if self.info.get('kind') in ('receiver', 'wired') and self.sample['connected']:
             self.request('pulse', side)
+
+    @Slot()
+    def setupUsb(self):
+        if self.view['canSetup']:
+            self.request('phantom')
 
     @Slot()
     def grant(self):
@@ -372,8 +403,28 @@ class EightModel(QObject):
             }.get(kind, (tr('Zuordnung offen', 'Unverified ID'),
                          tr('Nur Diagnose. USB-Daten kopieren und Edition melden.',
                             'Diagnostics only. Copy USB details and report your edition.')))
+        ready = self.usb == 'ready'
+        setup = supports_setup(self.info) and self.usb in ('missing', 'repair')
+        if self.info.get('pid') in PHANTOM and can:
+            hint = '' if live else tr('Eingaben und Profil auslesen.', 'Read inputs and profile.')
         if self.note == 'permission':
             hint = ''
+        if supports_setup(self.info):
+            if self.usb == 'conflict':
+                hint = tr('Eigene USB-Regeln prüfen. Die App ersetzt keine fremden Dateien.',
+                          'Check USB rules. The app preserves third-party files.')
+            elif kind == 'fallback':
+                if ready:
+                    hint = tr('Für XInput Ansicht + Menü gleichzeitig 2 Sekunden halten, dann loslassen.',
+                              'For XInput, hold View + Menu together for 2 seconds, then release.')
+                elif setup:
+                    hint = tr('Phantom Blade Zero? Erst USB einrichten. Für XInput danach Ansicht + Menü 2 Sekunden halten.',
+                              'Phantom Blade Zero? Set up USB first. Then hold View + Menu for 2 seconds for XInput.')
+            elif self.note == 'configured' or (kind == 'unverified' and ready):
+                hint = tr('Kabel oder Empfänger neu einstecken. Im HID-Modus Ansicht + Menü 2 Sekunden halten.',
+                          'Reconnect the cable or receiver. In HID mode hold View + Menu for 2 seconds.')
+            elif not live and setup:
+                hint = tr('USB einmalig für Kabel und Funk einrichten.', 'Set up USB once for wired and wireless use.')
         message = _NOTES.get(self.action or self.note, ('', ''))[0 if de else 1]
         return dict(self.sample, visible=self.visible, available=bool(self.info or self.rule), de=de,
                     pid=self.info.get('pid', ''), name=self.info.get('name', ''), kind=kind,
@@ -381,5 +432,6 @@ class EightModel(QObject):
                     status=status, hint=hint, message=message, busy=bool(self.action), canRead=can,
                     canSave=kind in ('receiver', 'wired') and live and bool(self.settings),
                     charging=self.sample.get('charging', False), settings=self.settings,
-                    canGrant=can and not self.rule and self.note == 'permission',
-                    canSwitch=True, canRevoke=self.rule, version=APP_VERSION)
+                    canSetup=setup, usbReady=ready, needsAccess=self.note == 'permission',
+                    canGrant=can and not setup and not self.rule and self.note == 'permission',
+                    canSwitch=True, canRevoke=self.rule or self.usb in ('repair', 'ready'), version=APP_VERSION)

@@ -170,7 +170,8 @@ def prepare(previous, sources, lock_file, current, destination, *, desktop_sourc
         shutil.copyfile(ROOT / 'docs/COMPACT_REBUILD.md', project / 'COMPACT_REBUILD.md')
         readme = kit / 'REBUILD.md'
         text = readme.read_text().replace('project/review-tools/scripts/', 'project/review-tools/')
-        readme.write_text(text + '\nFor the compact desktop build start with project/COMPACT_REBUILD.md.\n')
+        hint = 'For the compact desktop build start with project/COMPACT_REBUILD.md.'
+        readme.write_text(text if hint in text else text + '\n' + hint + '\n')
     platforms = 'CachyOS and Garuda desktops' if desktop else 'Garuda'
     notices = ('# Third-party notices and corresponding sources\n\n'
         'Project-owned sources: GPL-2.0-only; existing UAPI exception retained.\n'
