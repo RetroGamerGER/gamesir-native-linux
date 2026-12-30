@@ -331,7 +331,8 @@ static int gs8_handoff(struct device_driver *stock, void *data)
 	if (strcmp(stock->name, direct ? "usbhid" : "xpad"))
 		return 0;
 	/* Generic HID cannot decode the extended report after closing.
-	 * Require controller power-off before removal, never claim a return. */
+	 * Require controller power-off before removal, never claim a return.
+	 */
 	if (claim->release && direct)
 		return -EOPNOTSUPP;
 	if (!try_module_get(stock->owner))
@@ -783,9 +784,9 @@ static void gs8_disconnect(struct usb_interface *intf)
 	struct gs8 *g = usb_get_intfdata(intf);
 
 	usb_set_intfdata(intf, NULL);
-	if (g->direct)
+	if (g->direct) {
 		gs8_stop_direct(g);
-	else {
+	} else {
 		gs8_pause(g);
 		gs8_feed_stop(&g->feed);
 	}

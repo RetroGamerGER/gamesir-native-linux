@@ -7,7 +7,8 @@
 #define GS8_RECEIVER_H
 
 /* Check both HID children before detaching IF0. Compare with the
- * measured unmodified descriptors, including all report IDs. */
+ * measured unmodified descriptors, including all report IDs.
+ */
 struct gs8_expected {
 	unsigned int index, matches;
 };
@@ -124,8 +125,9 @@ static void gs8_complete_direct(struct urb *urb)
 			    ++g->invalid >= 8)) {
 		goto fail;
 	}
-	/* A short acknowledgement or a different report never refreshes
-	 * the watchdog and is never interpreted as an input sample. */
+	/* A short acknowledgment or a different report never refreshes
+	 * the watchdog and is never interpreted as an input sample.
+	 */
 	ret = usb_submit_urb(urb, GFP_ATOMIC);
 	if (!ret)
 		goto out;
@@ -173,7 +175,8 @@ static int gs8_start_direct(struct gs8 *g)
 		ret = usb_interrupt_msg(usb, usb_sndintpipe(usb, 2), g->tx_data,
 					GS8_DIRECT_START_SIZE, &done, 250);
 		/* If a transfer times out after the firmware accepted it,
-		 * trust verified reports over the completion status. */
+		 * trust verified reports over the completion status.
+		 */
 		if (!wait_for_completion_timeout(&g->first, msecs_to_jiffies(950)))
 			ret = ret ?: -ETIMEDOUT;
 	}
@@ -183,7 +186,8 @@ checked:
 	spin_unlock_irqrestore(&g->rx_lock, flags);
 	if (ret) {
 		gs8_stop_direct(g);
-		dev_warn(&g->intf->dev, "10b8 input unavailable (%d), power-cycle the controller\n", ret);
+		dev_warn(&g->intf->dev,
+			 "10b8 input unavailable (%d), power-cycle the controller\n", ret);
 	}
 	return ret;
 }
