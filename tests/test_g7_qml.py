@@ -22,8 +22,9 @@ ApplicationWindow {
 
 
 def values():
-    cfg = dict(rate=1000, left_bits=11, right_bits=10, lt_hair=2, rt_hair=0,
-               vib_left=60, vib_right=90, vib_lt=70, vib_rt=50, dock_brightness=35,
+    cfg = dict(rate=1000, stick_bits=11, left_raw=0, right_raw=1, lt_hair=2, rt_hair=0,
+               dpad_swap=1, dpad_lock=0, x_as_a=0, aim_invert_y=1, aim_invert_yaw=0, tilt_invert_x=0,
+               vib_lt_mode=1, vib_rt_mode=2, vib_left=60, vib_right=90, vib_lt=70, vib_rt=50, dock_brightness=35,
                dock_auto=1, sleep=10, l4=0, r4=1, l5=31, r5=32, gyro=0)
     for axis in ('left', 'right', 'lt', 'rt'):
         for field, value in dict(min=5, max=90, anti_min=1, anti_max=99, curve=0).items():
@@ -182,10 +183,15 @@ class G7SettingsTests(unittest.TestCase):
                 if group == 'paddles':
                     self.assertIn('Keine' if de else 'Unassigned', self.item('Choice_l4').property('currentText'))
                     self.assertEqual(self.item('Choice_l5').property('currentText'), 'L5')
+                if group == 'gyro':
+                    self.assertEqual(self.item('Choice_aim_invert_y').property('currentText'), 'Ein' if de else 'On')
+                if group == 'vibration':
+                    self.assertEqual(self.item('Choice_vib_rt_mode').property('currentText'), 'Synchronisieren' if de else 'Sync')
                 if group == 'triggers':
                     self.assertEqual(self.item('Choice_lt_hair').property('currentText'), 'Fest' if de else 'Fixed')
                 if group == 'sticks':
-                    self.assertEqual(self.item('Choice_left_bits').property('currentText'), '11 bit')
+                    self.assertEqual(self.item('Choice_right_raw').property('currentText'), 'Rohdaten' if de else 'Raw')
+                    self.assertEqual(self.item('Choice_stick_bits').property('currentText'), '11 bit')
                 if group == 'dock':
                     self.assertEqual(self.item('Slider_sleep').property('from'), 1)
                 self.click('Cancel')

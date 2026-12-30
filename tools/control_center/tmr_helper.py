@@ -49,16 +49,17 @@ class Session:
             if len({r['port'] for r in self.targets}) != len(self.targets):
                 raise TmrFailure('duplicate_targets')
             return {'targets':[dict(row) for row in self.targets], 'view':None}
-        if action == 'select':
+        if action in ('select', 'selectTriggers'):
+            triggers = action == 'selectTriggers'
             if self.adapter is not None or self.targets is None or value['target'] not in self.targets:
                 raise TmrFailure('target_not_offered')
-            self.channel = NativeChannel(self.manager, value['target'], clock=self.clock)
+            self.channel = NativeChannel(self.manager, value['target'], clock=self.clock, triggers=triggers)
             selected = self.channel.probe_target()
             # Explicit display convention: raw byte Y is treated as downward,
             # while the accepted plot uses positive Y upward (unvalidated live).
             # It does not change calibration math, kernel axes or stored values.
             self.adapter = ControllerCalibration(PositionPolicy('raw',(1,-1,1,-1)),
-                         channel=self.channel, clock=self.clock, allow_continuity=True)
+                         channel=self.channel, clock=self.clock, allow_continuity=True, triggers=triggers)
             if not self.adapter.open(selected):
                 self.close(explicit=False)
                 raise TmrFailure('acquisition_failed')

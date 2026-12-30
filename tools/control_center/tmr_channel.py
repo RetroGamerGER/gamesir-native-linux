@@ -47,8 +47,11 @@ class ManagerSocket:
 
 
 class NativeChannel:
-    def __init__(self, call, selection, *, clock=time.monotonic):
+    def __init__(self, call, selection, *, clock=time.monotonic, triggers=False):
         self.call, self.selection, self.clock = call, target(selection), clock
+        if triggers and self.selection['pid'] != 0x105e:
+            raise TmrFailure('invalid_target')
+        self.triggers = triggers
         self.status = self.key = self.lease = None
         self.generation = None
         self.last_number = 0
@@ -78,7 +81,7 @@ class NativeChannel:
                 or type(value['report']) is not str or len(value['report']) != 128):
             raise TmrFailure('native_identity_or_stream')
         try:
-            decode_telemetry(bytes.fromhex(value['report']))
+            decode_telemetry(bytes.fromhex(value['report']), triggers=self.triggers)
         except ValueError as error:
             raise TmrFailure('invalid_e0') from error
         if (value['report_number'] < self.last_number or value['host_monotonic_ns'] < self.last_time
@@ -131,12 +134,26 @@ class NativeChannel:
         return self._lease()
 
     def send_message(self, lease, message):
-        actions = [name for name in ('Start','Finish','Exit') if calibration_message(name) == message]
+        allowed = ('StartTriggers', 'Finish') if self.triggers else ('Start', 'Finish', 'Exit')
+        actions = [name for name in allowed if calibration_message(name) == message]
         if len(actions) != 1 or lease.key != self.key or lease.token != self.token or self.returned:
             raise TmrFailure('unsupported_command')
+        before = self.last_number
         self._status(self._request(actions[0], lease=self.token), leased=True)
-        if self.status['phase'] != {'Start':2, 'Finish':3, 'Exit':4}[actions[0]]:
+        if self.status['phase'] != {'Start':2, 'StartTriggers':2, 'Finish':3, 'Exit':4}[actions[0]]:
             raise TmrFailure('command_phase')
+        if self.triggers and actions[0] == 'Finish':
+            # Successful OUT alone does not confirm completion. Require a
+            # newer idle report on this same live lease.
+            deadline = self.clock() + .6
+            for _ in range(25):
+                if self.status['phase'] != 3 or self.clock() > deadline:
+                    break
+                if self.last_number > before and bytes.fromhex(self.status['report'])[30:32] == bytes(2):
+                    return True
+                time.sleep(.025)
+                self.inspect(lease)
+            raise TmrFailure('trigger_completion_unconfirmed')
         return True
 
     def report(self):

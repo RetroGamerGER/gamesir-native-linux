@@ -12,6 +12,8 @@ import g7_device as device
 from g7_protocol import ProfileError
 
 TEXT = {
+    'shift': ('Shift ist aktiv. Verlasse die Shift-Ebene und wähle „Neu lesen“.',
+              'Shift is active. Leave Shift mode and choose Read again.'),
     'paused': ('Zum Bearbeiten den GameSir-Treiber über „Fortsetzen“ aktivieren.',
                'Choose Resume to activate the GameSir driver for editing.'),
     'busy': ('Der Treiber ist beschäftigt. Bitte das Profil später erneut lesen.',
@@ -258,6 +260,8 @@ class Profiles(QObject):
             tools.update(gyro='gyro', triggers='inputs', sticks='inputs', paddles='paddles')
         if p.allow_calibration(from_settings=True):
             tools['sticks'] = 'calibrate'
+        if p.allow_trigger_calibration(from_settings=True):
+            tools['triggers'] = 'calibrateTriggers'
         if main['canVibrate']:
             tools['vibration'] = 'vibration'
         return tools
@@ -266,17 +270,17 @@ class Profiles(QObject):
         """Only decoded settings, never defaults for missing fields."""
         keys = self.settings.keys()
         groups = []
-        if any(k.startswith(('left_', 'right_')) for k in keys):
+        if 'stick_bits' in keys or any(k.startswith(('left_', 'right_')) for k in keys):
             groups.append('sticks')
         if any(k.startswith(('lt_', 'rt_')) for k in keys):
             groups.append('triggers')
-        if keys & g7_fields.PADDLES.keys():
+        if keys & (g7_fields.PADDLES.keys() | {'dpad_swap', 'dpad_lock', 'x_as_a'}):
             groups.append('paddles')
         if any(k.startswith('vib_') for k in keys):
             groups.append('vibration')
         if keys & {'dock_brightness', 'dock_auto', 'sleep'}:
             groups.append('dock')
-        if 'gyro' in keys:
+        if keys & {'gyro', 'aim_invert_y', 'aim_invert_yaw', 'tilt_invert_x'}:
             groups.append('gyro')
         return groups
 
@@ -312,7 +316,13 @@ class Profiles(QObject):
         else:
             hint = tr('Kabelbetrieb · Spiele und andere Controller-Apps schließen.',
                       'Wired access · Close games and other controller apps.')
-        return dict(de=de, visible=self.visible, busy=self.busy, canRead=can, canSave=can and bool(self.snapshot),
+        fw = self.snapshot.get('firmware') if (ready or not native) else None
+        firmware = ''
+        if fw:
+            firmware = 'Firmware · Controller ' + fw['controller']
+            if 'receiver' in fw:
+                firmware += tr(' · Empfänger ', ' · Receiver ') + fw['receiver']
+        return dict(de=de, firmware=firmware, visible=self.visible, busy=self.busy, canRead=can, canSave=can and bool(self.snapshot),
                     dashboardRead=dashboard, dashboardSave=save, tools=tools, profileSections=groups,
                     availableSections=sorted(set(groups).union(tools)), problem=self.note in TEXT,
                     section=self.section, choice=self.choice,

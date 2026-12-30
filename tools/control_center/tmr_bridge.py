@@ -48,7 +48,7 @@ class CalibrationWorker(QThread):
                 if self.stop_requested.is_set():
                     break
                 reply = client.call(action, **fields)
-                selected = selected or action == 'select'
+                selected = selected or action in ('select', 'selectTriggers')
                 self.result.emit(self.generation, reply)
                 if action == 'cancel' or reply.get('view') and not reply['view']['running']:
                     return
@@ -73,6 +73,7 @@ class CalibrationLive(QObject):
         super().__init__(parent)
         self.factory = factory
         self.allow_open = allow_open
+        self.triggers = False
         self.worker = None
         self.generation = 0
         self.busy = False
@@ -110,18 +111,19 @@ class CalibrationLive(QObject):
 
     @Property('QVariantMap', notify=changed)
     def view(self):
-        value = dict(self.state, busy=self.busy)
+        value = dict(self.state, busy=self.busy, triggers=self.triggers)
         value['targets'] = [_target_display(row) for row in self.state['targets']]
         value['canStart'] = value['canStart'] and not self.busy
         value['canFinish'] = value['canFinish'] and not self.busy
         return value
 
     @Slot(result=bool)
-    def open(self):
+    def open(self, *, triggers=False):
         if self.inUse or not self.allow_open():
             return False
         self.generation += 1
         self.closed = False
+        self.triggers = triggers
         self.inflight, self.pending = 'list', None
         self.state = Calibration().snapshot()
         self.state.update(phase='authorizing', simulated=False, targets=[],
@@ -153,7 +155,8 @@ class CalibrationLive(QObject):
             self.blocked = True  # Uncertain submission/return: no reopen/replay.
             self.timer.stop()
         elif 'targets' in reply:
-            self.state.update(phase='selecting',targets=reply['targets'])
+            targets = [row for row in reply['targets'] if not self.triggers or row['pid'] == 0x105e]
+            self.state.update(phase='selecting', targets=targets)
         elif reply.get('view') is not None:
             targets = self.state['targets']
             self.state = dict(reply['view'], simulated=False,targets=targets)
@@ -194,7 +197,7 @@ class CalibrationLive(QObject):
     @Slot(int)
     def select(self, index):
         if self.state['phase'] == 'selecting' and 0 <= index < len(self.state['targets']):
-            self.submit('select', {'target':self.state['targets'][index]})
+            self.submit('selectTriggers' if self.triggers else 'select', {'target':self.state['targets'][index]})
 
     @Slot()
     def poll(self):

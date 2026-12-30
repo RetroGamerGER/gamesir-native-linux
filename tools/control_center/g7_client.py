@@ -88,14 +88,15 @@ def _call(request):
     if set(value) == {'error'}:
         code = value['error']
         if code not in ('busy', 'timeout', 'invalid', 'offline', 'changed', 'uncertain', 'permission',
-                        'multiple', 'unsupported', 'protocol', 'service'):
+                        'multiple', 'unsupported', 'protocol', 'service', 'shift'):
             code = 'uncertain' if 'changes' in request else 'protocol'
         raise ProfileError(code)
     return value
 
 
 def _snapshot(result, bank):
-    _require(type(result) is dict and set(result) == {'bank', 'current', 'generation', 'original'})
+    keys = {'bank', 'current', 'generation', 'original'}
+    _require(type(result) is dict and result.keys() in (keys, keys | {'firmware'}))
     _require(type(result['generation']) is str and TOKEN.fullmatch(result['generation']))
     blobs = result['original']
     _require(type(blobs) is list and len(blobs) == 2 and
@@ -123,13 +124,25 @@ def execute(info, bank, previous, changes):
         g7_access.backup(info, previous)
         request.update(original=source['original'], current=source['current'], generation=source['generation'],
                        changes={k: int(v) for k, v in changes.items()})
-    result = _call(request)
+        result = _call(request)
+    else:
+        # Older daemons reject this optional key at parse time, before
+        # opening a device. Negotiate only on reads, never on a save.
+        try:
+            result = _call(dict(request, firmware=True))
+        except ProfileError as exc:
+            if str(exc) != 'invalid':
+                raise
+            _require(_status(info) == daemon, 'changed')
+            result = _call(request)
     try:
         _require(_status(info) == daemon, 'changed')
         settings = _snapshot(result, bank)
         if changes:
             _require(result['current'] == previous['current'] and
                      all(settings.get(k) == v for k, v in changes.items()), 'uncertain')
+            if 'firmware' in previous:
+                result.setdefault('firmware', previous['firmware'])
         return dict(result, daemon=daemon), settings
     except (OSError, ValueError, ProfileError):
         raise ProfileError('uncertain' if changes else 'changed') from None

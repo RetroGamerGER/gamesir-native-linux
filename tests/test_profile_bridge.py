@@ -104,10 +104,13 @@ class Bridge(unittest.TestCase):
             with self.subTest(pid=pid), self.connection(pid):
                 before, old = self.call()
                 self.assertEqual((before['bank'], before['current']), (3, 3))
+                self.assertEqual(before['firmware'], dict(controller='6.3.9', receiver='6.1.5'))
                 self.assertFalse(self.hw.writes)
                 edits = dict(vib_left=55, right_min=8, rt_curve=2)
                 after, new = self.call(3, before, edits)
                 self.assertNotEqual(before['generation'], after['generation'])
+                self.assertEqual(before['firmware'], after['firmware'])
+                self.assertEqual([c[0] for c in self.hw.calls].count(profile_native.FIRMWARE), 1)
                 self.assertNotEqual(old['vib_left'], new['vib_left'])
                 self.assertEqual({k:new[k] for k in edits}, edits)
                 backup, = self.root.rglob(f'last-{pid}-p3.json')
@@ -132,6 +135,21 @@ class Bridge(unittest.TestCase):
             with self.assertRaisesRegex(ProfileError, 'changed'):
                 self.call(3, before, dict(vib_left=55))
             self.assertFalse(self.hw.writes)
+
+    def test_shift_and_missing_version_are_independent(self):
+        with self.connection('105e'):
+            self.hw.current = 5
+            with self.assertRaisesRegex(ProfileError, 'shift'):
+                self.call()
+            self.assertIsNone(self.server.snapshot)
+            self.hw.current = 3
+            self.hw.firmware_error = errno.ETIMEDOUT
+            before, _ = self.call()
+            self.assertNotIn('firmware', before)
+            self.assertFalse(self.hw.writes)
+            _, new = self.call(3, before, dict(vib_lt_mode=1))
+            self.assertEqual(new['vib_lt_mode'], 1)
+            self.assertEqual(len(self.hw.writes), 1)
 
     def test_lost_reply_after_write_stops_and_never_resends(self):
         with self.connection():

@@ -20,7 +20,8 @@ class ProviderMessage:
 
 def calibration_message(operation):
     """Closed set of internal provider messages; never add header/sequence/padding."""
-    payloads = {'Start': b'\xfe\x00\x03', 'Finish': b'\xfe\x01\x00',
+    payloads = {'StartTriggers': b'\xfe\x00\x0c',
+                'Start': b'\xfe\x00\x03', 'Finish': b'\xfe\x01\x00',
                 'Exit': b'\xfe\x02\x00'}
     if type(operation) is not str or operation not in payloads:
         raise ValueError('Unknown calibration operation')
@@ -36,16 +37,23 @@ class Telemetry:
     wire_sequence: int  # An opaque wrapping byte, NOT a host monotonic counter.
 
 
-def decode_telemetry(report):
+def decode_telemetry(report, *, triggers=False):
     """Strict existing full E0 report, plus the statically traced status bytes."""
     if (type(report) is not bytes or len(report) != 64 or report[0] != 0x10
             or report[1] != 0 or report[3:5] != b'\x3c\xe0'):
         raise InvalidTelemetry('Unsupported or incomplete telemetry layout')
-    if report[30] & ~3 or report[31] & ~3:
+    active, done = report[30:32]
+    if triggers:
+        # Distinct target on the measured 105e. Normalize only for the two
+        # progress indicators; never accept stick bits in a trigger run.
+        if active not in (0, 12) or done & ~active:
+            raise InvalidTelemetry('Foreign trigger calibration status')
+        active, done = active >> 2, done >> 2
+    elif active & ~3 or done & ~3:
         # Do not silently adopt trigger/motion calibration or unknown flag bits.
         raise InvalidTelemetry('Non-stick calibration fields present')
     return Telemetry(tuple(report[5:9]), tuple(report[51:55]),
-                     report[30], report[31], report[2])
+                     active, done, report[2])
 
 
 @dataclass(frozen=True)

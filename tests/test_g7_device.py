@@ -324,6 +324,7 @@ class Interface(Isolated):
         self.assertEqual(self.owner, 'xpad')
         self.sys.close.assert_called_once_with(self.fd)
         self.exchange.assert_called_once()
+        self.assertIs(self.exchange.call_args.args[1]['firmware'], True)
 
     def test_rebound_driver_does_not_need_second_probe(self):
         self.failure = 'auto'
@@ -431,7 +432,9 @@ class Interface(Isolated):
 
     def test_invalid_packet_and_timeout_limits(self):
         self.set_owner('usbfs')
-        for packet in (bytes(64), bytes([15, 0, 1, 0xFF]) + bytes(60), b'\x0f'):
+        for packet in (bytes(64), bytes([15, 0, 1, 0xFF]) + bytes(60), b'\x0f',
+                       bytes.fromhex('0f 00 00 01 09'), bytes.fromhex('0f 00 01 01 07'),
+                       bytes.fromhex('0f 01 01 01 09'), bytes.fromhex('0f 00 01 01 09 00')):
             with self.assertRaises(ProfileError):
                 self.transport.write(packet)
         for timeout in (0, 501):
@@ -441,6 +444,20 @@ class Interface(Isolated):
         with self.assertRaisesRegex(ProfileError, 'timeout'):
             self.transport.read(200)
         self.assertFalse(self.operations)
+
+    def test_exact_five_byte_wired_version_request(self):
+        self.set_owner('usbfs')
+        def capture(fd, op, header, *args):
+            if op != usb._TRANSFER:
+                return self.call(fd, op, header, *args)
+            self.assertEqual(struct.unpack('=III4xQ', header)[:3], (2, 5, 350))
+            return 5 if not self.failure else 4
+        self.ioctl.side_effect = capture
+        query = bytes.fromhex('0f 00 01 01 09')
+        self.assertEqual(self.transport.write(query), 5)
+        self.failure = 'short'
+        with self.assertRaisesRegex(ProfileError, 'uncertain'):
+            self.transport.write(query)
 
     def test_read_timeout_disconnected_and_invalid_lengths(self):
         self.set_owner('usbfs')

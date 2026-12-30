@@ -13,6 +13,7 @@ from unittest.mock import patch, Mock
 from test_g7_fields import sample_blobs
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/service'))
 import profile_native as native
+import g7_fields
 from g7_protocol import ProfileError
 
 
@@ -25,6 +26,8 @@ class Controller:
         self.profiles = {b: sample_blobs()[0] for b in (1, 2, 3, 4)}
         self.profiles[32] = sample_blobs()[1]
         self.write_error = 0
+        self.firmware = '06390615'.encode('utf-16-le')
+        self.firmware_error = 0
 
     def ioctl(self, fd, number, packet, mutable):
         assert fd == 55 and number == 0xc068477d and len(packet) == 104 and mutable
@@ -44,6 +47,11 @@ class Controller:
         elif op == 2:
             assert 0 < n <= 55 and 0 <= addr <= len(self.profiles[bank]) - n
             data = self.profiles[bank][addr:addr+n]
+        elif op == 4:
+            assert not bank and not addr and n == 16
+            if self.firmware_error:
+                raise OSError(self.firmware_error, 'firmware query failed')
+            data = self.firmware
         else:
             assert op == 3 and 0 < n <= 55 and addr % 256 + n <= 256
             if addr == 0x100:
@@ -109,13 +117,67 @@ class Native(unittest.TestCase):
         result, epoch = self.call(dict(bank=1))
         changes = dict(vib_left=55, right_min=8, rt_max=91, left_anti_max=97, l4=9, sleep=16, rt_curve=2)
         after, final = self.call(dict(result, changes=changes), epoch)
-        values = native.g7_fields.decode(*map(bytes.fromhex, after['original']))
+        values = g7_fields.decode(*map(bytes.fromhex, after['original']))
         self.assertEqual(final, epoch)
         self.assertEqual(after['current'], 3)
         self.assertEqual({k:values[k] for k in changes}, changes)
         self.assertEqual(sum(v[2]==256 for v in self.hw.writes), 2)
         self.assertTrue(all(original[b] == self.hw.profiles[b] for b in (2,3,4)))
         self.assertGreaterEqual(self.host.profile_guard.call_count, len(self.hw.writes) + 6)
+
+    def test_versions_only_after_opted_in_read(self):
+        baseline, epoch = self.call(dict(bank=0))
+        self.assertNotIn('firmware', baseline)
+        self.assertNotIn(native.FIRMWARE, [c[0] for c in self.hw.calls])
+        for digits, expected in (('06390615', dict(controller='6.3.9', receiver='6.1.5')),
+                                 ('0628', dict(controller='6.2.8')),
+                                 ('12340901', dict(controller='12.3.4', receiver='9.0.1')),
+                                 ('0628x607', None), ('0628060', None), ('0000', None)):
+            self.hw.firmware = digits.encode('utf-16-le')
+            self.hw.calls.clear()
+            reply, current = self.call(dict(bank=0, firmware=True))
+            self.assertEqual(current, epoch)
+            self.assertEqual(reply.pop('firmware', None), expected)
+            self.assertEqual(reply, baseline)
+            self.assertEqual([x[0] for x in self.hw.calls].count(native.FIRMWARE), 1)
+            self.assertEqual(self.hw.calls[-1][:4], (native.FIRMWARE, 0, 0, 16))
+            self.assertFalse(self.hw.writes)
+
+    def test_optional_version_error_is_distinct_from_stale_or_cancelled(self):
+        for error in (errno.ETIMEDOUT, errno.ENOTTY, errno.EOPNOTSUPP, errno.EINVAL, errno.EPROTO):
+            self.hw.firmware_error = error
+            result, _ = self.call(dict(bank=1, firmware=True))
+            self.assertNotIn('firmware', result)
+            self.assertEqual(result['bank'], 1)
+        for error in (errno.ENODEV, errno.ESTALE, errno.EIO):
+            self.hw.firmware_error = error
+            with self.assertRaisesRegex(ProfileError, 'changed'):
+                self.call(dict(bank=1, firmware=True))
+        self.hw.firmware_error = 0
+        self.hw.calls.clear()
+        with self.assertRaisesRegex(ProfileError, 'changed'):
+            self.call(dict(bank=1, firmware=True),
+                      cancel=lambda: self.hw.calls and self.hw.calls[-1][0] == native.FIRMWARE)
+        self.assertFalse(self.hw.writes)
+
+    def test_shift_before_any_write_or_optional_query(self):
+        previous, epoch = self.call(dict(bank=1))
+        self.hw.current = 5
+        for q in (dict(bank=0, firmware=True), dict(bank=1), dict(previous, changes={'vib_left': 55})):
+            self.hw.calls.clear()
+            with self.assertRaisesRegex(ProfileError, 'shift'):
+                self.call(q, epoch)
+            self.assertEqual([c[0] for c in self.hw.calls], [native.EPOCH, native.CURRENT])
+
+    def test_invalid_new_record_never_reaches_ioctl(self):
+        session = self.api(55, self.hw.tokens, lambda writing: None, self.hw.ioctl)
+        for address, data in ((36, b'\x03'), (37, b'\xff'), (43, b'\x01\x00'), (44, b'\x00'),
+                              (82, b'\x00'), (136, b'\x01\x08'), (136, b'\x00\x09'),
+                              (317, b'\x02'), (349, b'\x02'), (45, b'\x02'), (435, b'\x02'),
+                              (436, b'\x02'), (468, b'\x02'), (248, bytes(10))):
+            with self.assertRaisesRegex(ProfileError, 'invalid'):
+                session.write(1, address, data)
+        self.assertFalse(self.hw.calls)
 
     def test_snapshot_for_a_different_active_profile_or_epoch_never_written(self):
         previous, epoch = self.call(dict(bank=1))

@@ -22,20 +22,45 @@ Popup {
     readonly property bool stopped: ["cancelled", "lost", "error"].includes(v.phase)
     readonly property int step: done || v.phase === "ready_to_finish" ? 3 :
         ["measuring", "preparing"].includes(v.phase) ? 2 : 1
-    readonly property bool showPlots: step !== 1 && !done
+    readonly property bool triggers: !!v.triggers
+    readonly property bool showProgress: step !== 1 && !done
+    readonly property bool showPlots: showProgress && !triggers
+    readonly property string releaseTriggers: de ? "LT und RT loslassen" : "Release LT and RT"
+    readonly property string reconnect: de
+        ? "Schalte den Controller aus und wieder ein. Prüfe danach beide Trigger."
+        : "Turn the controller off and on again, then check both triggers."
     readonly property string heading: ({
         authorizing: de ? "Systemfreigabe abwarten" : "Waiting for authorization",
         selecting: texts.cal_step_1,
-        ready: de ? "Beide Sticks loslassen" : "Release both sticks",
+        ready: triggers ? releaseTriggers : de ? "Beide Sticks loslassen" : "Release both sticks",
         preparing: de ? "Vorbereitung" : "Preparing",
-        measuring: de ? "Beide Sticks im Kreis bewegen" : "Move both sticks in circles",
-        ready_to_finish: de ? "Beide Sticks loslassen" : "Release both sticks",
-        completed: texts.cal_live_state_completed,
+        measuring: triggers ? (de ? "LT und RT ganz durchdrücken" : "Fully press LT and RT")
+            : de ? "Beide Sticks im Kreis bewegen" : "Move both sticks in circles",
+        ready_to_finish: triggers ? releaseTriggers : de ? "Beide Sticks loslassen" : "Release both sticks",
+        completed: triggers ? (de ? "Kalibriermodus beendet" : "Calibration mode ended") : texts.cal_live_state_completed,
         lost: texts.cal_state_lost,
         error: texts.cal_state_error,
         cancelled: texts.cal_state_cancelled
     })[v.phase] || texts.cal_title
-    readonly property string instruction: ({
+    readonly property string instruction: triggers ? ({
+        authorizing: texts.cal_live_state_authorizing,
+        selecting: !v.targets.length ? texts.cal_no_targets : de
+            ? "Schließe Spiele und andere Controller-Apps. Stelle beide Trigger auf den langen Weg. Beim Abschließen können neue Werte im Controller gespeichert werden."
+            : "Close games and other controller apps. Set both triggers to full travel. Finishing may save new values on the controller.",
+        ready: de ? "Lass beide Trigger während des Countdowns los. Nach einem Abbruch musst du den Controller aus- und wieder einschalten."
+            : "Leave both triggers released during the countdown. If you cancel, turn the controller off and on again.",
+        preparing: (de ? "Trigger nicht berühren. Noch " : "Do not touch the triggers. Starting in ") + v.countdown + " s",
+        measuring: de ? "Drücke jeden Trigger einzeln bis zum Anschlag und lass ihn ganz los. Wiederhole das, bis beide bereit sind. Du hast 60 Sekunden."
+            : "Press each trigger fully, one at a time, then release it completely. Repeat until both are ready. You have 60 seconds.",
+        ready_to_finish: de ? "Beide Trigger sind bereit. Lass sie los und bestätige den Abschluss."
+            : "Both triggers are ready. Release them, then finish calibration.",
+        completed: de ? "Der Controller meldet das Ende der Kalibrierung. Prüfe jetzt im Eingabetest, ob LT und RT jeweils 0 bis 100 % erreichen."
+            : "The controller reports that calibration has ended. Use the input test to check that LT and RT each reach 0 and 100%.",
+        lost: reconnect,
+        error: (v.reason === "trigger_timeout" ? (de ? "Die Zeit ist abgelaufen. " : "Time ran out. ")
+            : (de ? "Abschluss nicht bestätigt. " : "Completion unconfirmed. ")) + reconnect,
+        cancelled: reconnect
+    })[v.phase] || "" : ({
         authorizing: texts.cal_live_state_authorizing,
         selecting: v.targets.length ? texts.cal_live_intro : texts.cal_no_targets,
         ready: texts.cal_state_ready,
@@ -109,7 +134,8 @@ Popup {
             y: Math.max(15, Math.round((scroll.availableHeight - implicitHeight) / 2))
             spacing: 13
             Line {
-                text: wizard.stopped ? wizard.texts.cal_live_badge
+                text: wizard.triggers ? (wizard.de ? "Trigger-Kalibrierung · Testphase" : "Trigger calibration · Experimental")
+                    : wizard.stopped ? wizard.texts.cal_live_badge
                     : (wizard.de ? "Stick-Kalibrierung · Schritt " + wizard.step + " von 3"
                                  : "Stick calibration · Step " + wizard.step + " of 3")
                 font.pixelSize: 13; font.weight: Font.DemiBold; color: wizard.accent
@@ -146,6 +172,31 @@ Popup {
                 readonly property var notice: wizard.v.targets[choices.currentIndex]?.notice
                 visible: wizard.choosing && !!notice
                 text: notice ? wizard.texts[notice] : ""
+            }
+            Rectangle {
+                objectName: "calibrationTriggerProgress"
+                visible: wizard.triggers && wizard.showProgress
+                Layout.fillWidth: true
+                implicitHeight: 72
+                color: wizard.flat; border.color: wizard.edge; radius: 14
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    Repeater {
+                        model: 2
+                        Text {
+                            required property int index
+                            readonly property bool ready: wizard.v.sticks[index].ready
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: (index === 0 ? "LT" : "RT") + " · " + (ready
+                                ? (wizard.de ? "Bereit" : "Ready") : (wizard.de ? "Wartet" : "Waiting"))
+                            color: ready ? wizard.accent : wizard.muted
+                            font.pixelSize: 16
+                            font.weight: Font.DemiBold
+                        }
+                    }
+                }
             }
             Rectangle {
                 objectName: "calibrationPlots"
@@ -207,7 +258,7 @@ Popup {
                 }
                 ControlButton {
                     objectName: "calibrationFinish"
-                    visible: wizard.showPlots
+                    visible: wizard.showProgress
                     Layout.alignment: Qt.AlignHCenter
                     text: wizard.texts.cal_finish
                     enabled: wizard.v.canFinish

@@ -319,7 +319,7 @@ class Compact(unittest.TestCase):
         updater = Mock()
         updater.run.side_effect = ['local', 'cancelled']
         self.update.return_value = ({'app': {'version': FUTURE},
-                                     'driver': {'version': '0.1.0.alpha3-44'}}, b'future')
+                                     'driver': {'version': '0.1.0.alpha3-45'}}, b'future')
         self.open(updater=updater)
         self.model.setAutomaticUpdates(False)
         self.panel.action('updates')
@@ -353,7 +353,7 @@ class Compact(unittest.TestCase):
     def test_unverified_or_wrong_version_never_prompts(self):
         self.open(fixture('repair', installed=PREVIOUS, auto_update=False))
         self.assertFalse(self.controller.writes)
-        for changes in (dict(installed=TARGET), dict(installed='0.1.0.alpha3-44'),
+        for changes in (dict(installed=TARGET), dict(installed='0.1.0.alpha3-45'),
                         dict(installed='0.1.0.alpha3-20.2'), dict(distribution='arch'),
                         dict(error='host_changed'), dict(actions=[]), dict(fingerprint='')):
             self.model.auto_install = True
@@ -410,7 +410,7 @@ class Compact(unittest.TestCase):
         self.assertFalse(self.model.view['canInstall'])
 
     def test_newer_is_read_only_even_with_bogus_actions(self):
-        self.open(fixture('newer', installed='0.1.0.alpha3-44', tmr=True, actions=['remove', 'repair', 'pause']))
+        self.open(fixture('newer', installed='0.1.0.alpha3-45', tmr=True, actions=['remove', 'repair', 'pause']))
         self.wait(lambda: self.panel.view['connected'])
         for action in ('calibrate', 'vibration', 'pause', 'resume', 'steam', 'gamescope'):
             self.panel.action(action)
@@ -604,13 +604,27 @@ class Compact(unittest.TestCase):
     def test_zzz_calibration_uses_explicit_target_and_no_automatic_submission(self):
         self.check_calibration('105e', 'GameSir G7 Pro ZZZ')
 
+    def test_zzz_trigger_calibration_is_explicit_and_never_uses_stick_plots(self):
+        self.check_calibration('105e', 'GameSir G7 Pro ZZZ', triggers=True)
+
+    def test_trigger_entry_rejects_unproven_receiver_or_offline_controller(self):
+        self.open()
+        self.wait(lambda: self.panel.view['canCalibrate'])
+        self.assertFalse(self.panel.view['canCalibrateTriggers'])
+        self.panel.action('calibrateTriggers')
+        self.reader.sample.return_value = dict(EMPTY, pid='105e', error='offline')
+        self.wait(lambda: self.panel.sample['pid'] == '105e')
+        self.assertFalse(self.panel.view['canCalibrateTriggers'])
+        self.panel.action('calibrateTriggers')
+        self.assertFalse(self.panel.dialog or self.calibrate.called or self.controller.writes)
+
     def test_sunset_calibration_uses_explicit_target_and_no_automatic_submission(self):
         self.check_calibration('0924', 'GameSir G7 Pro Sunset BLVD')
 
     def test_wuchang_calibration_labels_the_experimental_target(self):
         self.check_calibration('10a8', 'GameSir G7 Pro Wuchang Fallen Feathers')
 
-    def check_calibration(self, pid, label):
+    def check_calibration(self, pid, label, *, triggers=False):
         self.reader.sample.return_value = dict(self.reader.sample.return_value, pid=pid)
         target = {'pid': int(pid, 16), 'port': '1-1', 'port_token': 11, 'instance_token': 22}
         view = Calibration().snapshot()
@@ -618,8 +632,9 @@ class Compact(unittest.TestCase):
         def call(op, **fields):
             calls.append(op)
             if op == 'list':
-                return {'targets': [target]}
-            if op == 'select':
+                other = dict(target, pid=0x109c, port='2-1')
+                return {'targets': [other, target] if triggers else [target]}
+            if op == ('selectTriggers' if triggers else 'select'):
                 self.assertEqual(fields, {'target': target})
                 view.update(phase='ready', running=True, canStart=True)
             elif op == 'prepare':
@@ -637,8 +652,12 @@ class Compact(unittest.TestCase):
         self.assertFalse(bridge.open())
         self.model.cancel()
         self.wait(lambda: self.panel.view['canCalibrate'])
-        self.panel.action('calibrate')
+        if triggers:
+            self.assertTrue(self.panel.view['canCalibrateTriggers'])
+        self.panel.action('calibrateTriggers' if triggers else 'calibrate')
         self.wait(lambda: bridge.view['phase'] == 'selecting')
+        self.assertEqual(bridge.view['triggers'], triggers)
+        self.assertEqual(len(bridge.view['targets']), 1)
         self.assertEqual(calls, ['list'])
         choices = self.window.findChild(QObject, 'calibrationTarget')
         self.assertEqual(choices.property('currentText'), label + ' · USB 1-1')
@@ -655,6 +674,9 @@ class Compact(unittest.TestCase):
         bridge.finish()
         bridge.start()
         self.wait(lambda: bridge.view['canFinish'])
+        self.assertEqual(self.window.findChild(QObject, 'calibrationPlots').isVisible(), not triggers)
+        self.assertEqual(self.window.findChild(QObject, 'calibrationTriggerProgress').isVisible(), triggers)
+        self.assertTrue(self.window.findChild(QObject, 'calibrationFinish').isVisible())
         bridge.finish()
         bridge.finish()
         self.wait(lambda: not bridge.inUse and bridge.view['phase'] == 'completed')

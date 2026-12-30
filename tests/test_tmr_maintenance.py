@@ -51,8 +51,8 @@ class Backend:
                                lease_deadline_ns=int((self.host.now + 2) * 1e9))
         if operation == 'renew':
             self.status['lease_deadline_ns'] = int((self.host.now + 2) * 1e9)
-        if operation in ('Start', 'Finish', 'Exit'):
-            self.status['phase'] = {'Start': 2, 'Finish': 3, 'Exit': 4}[operation]
+        if operation in ('Start', 'StartTriggers', 'Finish', 'Exit'):
+            self.status['phase'] = {'Start': 2, 'StartTriggers': 2, 'Finish': 3, 'Exit': 4}[operation]
 
     def close(self):
         self.closed += 1
@@ -164,6 +164,23 @@ class ManagerTmr(unittest.TestCase):
         self.assertEqual(self.backend.calls, ['acquire', 'Start', 'Finish', 'release'])
         self.assertEqual(self.backend.closed, 1)
         self.assertFalse(self.host.calls)
+
+    def test_trigger_start_requires_the_captured_receiver(self):
+        self.acquire()
+        with self.assertRaisesRegex(Exception, 'not supported'):
+            self.request('StartTriggers')
+        self.assertEqual(self.backend.calls, ['acquire', 'release'])
+
+    def test_trigger_lease_rejects_stick_readiness_and_exit(self):
+        for command in ('Finish', 'Exit'):
+            with self.subTest(command=command):
+                self.family('105e')
+                self.acquire()
+                self.request('StartTriggers')
+                self.backend.status.update(report=report(3, 3))
+                with self.assertRaisesRegex(Exception, 'not ready|unverified'):
+                    self.request(command)
+                self.assertEqual(self.backend.calls, ['acquire', 'StartTriggers', 'release'])
 
     def test_exit_and_release_have_no_implicit_finish(self):
         self.acquire()
@@ -473,6 +490,33 @@ int main(void) {
     }
     assert(gs_tmr_packet(p,1,GSN_TMR_ACQUIRE)==-EINVAL);
     assert(gs_tmr_packet(p,1,GSN_TMR_RENEW)==-EINVAL);
+    for (unsigned mode=0;mode<5;mode++) {
+        t=(struct gs_tmr){0};
+        d[30]=d[31]=0;
+        gs_tmr_receive(&t,d,64,100);
+        assert(!gs_tmr_command(&t,GSN_TMR_ACQUIRE,1,9,100));
+        assert(gs_tmr_command(&t,GSN_TMR_START_TRIGGERS,1,9,100)==1);
+        assert(gs_tmr_command(&t,GSN_TMR_EXIT,1,9,100)==-EOPNOTSUPP);
+        d[30]=12; d[31]=4;
+        gs_tmr_receive(&t,d,64,101);
+        assert(gs_tmr_command(&t,GSN_TMR_FINISH,1,9,101)==-EAGAIN);
+        if (mode<3) {
+            d[30]=mode==0?3:12; d[31]=mode==1?13:mode==2?16:3;
+            gs_tmr_receive(&t,d,64,102);
+            assert(t.error==-EPROTO && t.phase==5);
+        } else if (mode==3) {
+            assert(!gs_tmr_command(&t,GSN_TMR_RELEASE,1,9,102));
+            assert(!t.held && t.error==-ECANCELED);
+        } else {
+            d[31]=12; gs_tmr_receive(&t,d,64,102);
+            assert(gs_tmr_command(&t,GSN_TMR_FINISH,1,9,102)==1);
+            assert(gs_tmr_command(&t,GSN_TMR_FINISH,1,9,102)==-EINVAL);
+            d[30]=d[31]=0; gs_tmr_receive(&t,d,64,103);
+            assert(!gs_tmr_command(&t,GSN_TMR_RELEASE,1,9,103));
+            gs_tmr_close(&t);
+            assert(!t.held && !t.target && !t.phase && !t.error);
+        }
+    }
     puts("PASS: TMR shared C boundaries; synthetic wire candidate only");
 }
 ''')

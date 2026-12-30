@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/control_center'))
 import g7_fields
-from g7_protocol import exchange
+from g7_protocol import exchange, firmware_versions
 from test_g7_fields import sample_blobs
 from g7_protocol import Protocol, ProfileError
 
@@ -30,6 +30,7 @@ class Link:
         self.reg = {n: bytearray((i + n) % 256 for i in range(511 if n == 32 else 480))
                     for n in (1, 2, 3, 4, 32)}
         self.current = 3
+        self.firmware = '0639'.encode('utf-16-le')
         self.telemetry = PAD
         self.reply = self.respond
 
@@ -37,11 +38,16 @@ class Link:
         self.now += delta
 
     def write(self, packet):
-        assert len(packet) == 64 and packet[:2] == b'\x0f\x00' and packet[2] != 0
+        assert packet[:2] == b'\x0f\x00' and packet[2] != 0
+        assert len(packet) == 64 or packet[3:] == b'\x01\x09'
         self.tx.append((self.now, packet))
         return self.reply(packet)
 
     def respond(self, packet):
+        if packet[3:] == b'\x01\x09':
+            if self.firmware is not None:
+                self.queue.append(vendor(b'\x0a' + self.firmware))
+            return 5
         if packet[3] == 2:
             assert packet[4:] == b'\xf2' + bytes(59)
             return
@@ -117,6 +123,33 @@ class ProtocolTests(unittest.TestCase):
         self.assertGreater(len(self.link.commands(2)), 3)
         self.assertFalse(self.link.commands(60))
 
+    def test_exact_firmware_query_and_decimal_encoding(self):
+        self.p.start()
+        self.assertEqual(self.p.firmware(), {'controller': '6.3.9'})
+        self.assertEqual(self.link.commands(1), [bytes.fromhex('0f 00 04 01 09')])
+        self.assertEqual(firmware_versions('06280607'.encode('utf-16-le')),
+                         dict(controller='6.2.8', receiver='6.0.7'))
+        self.assertEqual(firmware_versions('06390615'.encode('utf-16-le') + bytes(43)),
+                         dict(controller='6.3.9', receiver='6.1.5'))
+        for data in (b'', bytes(16), bytes(59), None, '0639'.encode('utf-16-le'),
+                     b'0639' + bytes(12), b'0\x016\0' + bytes(12),
+                     '063906x5'.encode('utf-16-le'), '06390615'.encode('utf-16-le') + bytes(42) + b'\x01'):
+            self.assertIsNone(firmware_versions(data))
+
+    def test_fixed_pair_writes_and_bounded_curve_presets(self):
+        self.p.start()
+        for addr, data in ((43, b'\x01'), (43, b'\x00\x01'), (43, b'\x02\x02'),
+                           (45, b'\x02'), (136, b'\x01\x08'), (136, b'\x00\x09'),
+                           (82, b'\x03'), (0x164, bytes.fromhex('0064000039408080c6bf')),
+                           (0xf8, bytes.fromhex('006400002a407180b8bf')),
+                           (0xf8, bytes.fromhex('02640000284c8080d7b3'))):
+            with self.assertRaisesRegex(ProfileError, 'unsupported'):
+                self.p.write(1, addr, data)
+        self.assertFalse(self.link.commands(60))
+        for addr, data in ((43, b'\x01\x01'), (136, b'\x01\x09'), (43, bytes(2)), (136, bytes(2))):
+            self.p.write(1, addr, data)
+            self.assertEqual(self.link.commands(60)[-1][5:11], bytes((1, 0, addr, 2)) + data)
+
     def test_only_live_vendor_input_admits_session(self):
         for sample in (None, vendor([0xe0]), vendor((6, 0)), XINPUT, b'\x12' + bytes(63)):
             with self.subTest(sample=sample):
@@ -140,7 +173,7 @@ class ProtocolTests(unittest.TestCase):
             self.setUp()
             self.p.start()
             self.link.current = n
-            with self.assertRaisesRegex(ProfileError, 'protocol'):
+            with self.assertRaisesRegex(ProfileError, 'shift' if n == 5 else 'protocol'):
                 self.p.profile()
 
     def test_stale_and_interleaved_replies(self):
@@ -308,7 +341,7 @@ class TransactionTests(unittest.TestCase):
 
     def test_save_selected_bank_without_changing_active_profile(self):
         other = self.link.reg[4].copy()
-        edits = dict(l4=0, r5=9, vib_rt=70, left_bits=8, right_min=8, rt_curve=1,
+        edits = dict(l4=0, r5=9, vib_rt=70, stick_bits=8, right_min=8, rt_curve=1,
                      rt_anti_max=97, gyro=2, sleep=25, dock_brightness=35)
         result = self.exchange(dict(self.loaded, changes=edits))
         self.assertEqual((result['current'], self.link.current), (4, 4))
@@ -318,6 +351,24 @@ class TransactionTests(unittest.TestCase):
         self.assertEqual({k: fields[k] for k in edits}, edits)
         self.assertFalse(self.link.commands(7))
         self.assertLess(self.link.now, 6.)
+
+    def test_firmware_is_last_optional_read_and_never_part_of_a_save(self):
+        for data, expected in ((None, None), (b'bad', None), ('0628'.encode('utf-16-le'), {'controller': '6.2.8'})):
+            self.link.firmware = data
+            result = self.exchange(dict(bank=2, firmware=True))
+            self.assertEqual(self.link.tx[-1][1][3:], b'\x01\x09')
+            self.assertEqual(result.pop('firmware', None), expected)
+            self.assertEqual(result, self.loaded)
+        self.assertFalse(self.link.commands(60))
+        self.exchange(dict(self.loaded, firmware=True, changes={'vib_lt_mode': 1}))
+        self.assertEqual(len([p for p in self.link.commands(1) if p[4] == 9]), 3)
+
+    def test_shift_blocks_save_without_bank_switch(self):
+        self.link.current = 5
+        with self.assertRaisesRegex(ProfileError, 'shift'):
+            self.exchange(dict(self.loaded, changes={'vib_right': 98}))
+        self.assertFalse(self.link.commands(60))
+        self.assertFalse(self.link.commands(7))
 
     def test_report_rate_round_trip_uses_standard_encoding(self):
         result = self.exchange(dict(self.loaded, changes={'rate': 500}))

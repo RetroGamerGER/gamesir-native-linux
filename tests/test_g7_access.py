@@ -42,6 +42,16 @@ class Access(unittest.TestCase):
         self.child = self.enterContext(patch.object(subprocess, 'run', return_value=SimpleNamespace(
             returncode=0, stdout=json.dumps(snap()).encode())))
 
+    def test_firmware_is_optional_and_data_only(self):
+        for fw in (dict(controller='6.3.9'), dict(controller='6.2.8', receiver='6.1.5'),
+                   dict(controller='99.8.7', receiver='1.0.1')):
+            self.assertEqual(a.decode(dict(snap(), firmware=fw)), a.decode(snap()))
+        for fw in (None, {}, dict(controller='0.0.0'), dict(receiver='6.1.5'), 'text',
+                   dict(controller='6.3.9', receiver=123), dict(controller='6.3.9', html='a'),
+                   dict(controller='6.3.9 '), dict(controller='1.2.345')):
+            with self.assertRaisesRegex(ProfileError, 'protocol'):
+                a.decode(dict(snap(), firmware=fw))
+
     def test_explicit_read_without_prompt_when_access_already_available(self):
         result, values = a.execute(self.info, 2, None, None)
         self.assertEqual(result, snap())

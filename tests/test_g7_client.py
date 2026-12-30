@@ -60,7 +60,7 @@ class NativeClient(unittest.TestCase):
             snapshot, settings = self.read()
             self.assertEqual(snapshot, self.before)
             self.assertEqual(settings['rate'], 1000)
-            expected = dict(version=1, instance='a'*64, pid=pid, daemon=1234, bank=0)
+            expected = dict(version=1, instance='a'*64, pid=pid, daemon=1234, bank=0, firmware=True)
             packet, = self.sock.sendall.call_args.args
             self.assertEqual(json.loads(packet), expected)
             self.assertTrue(packet.endswith(b'\n'))
@@ -76,6 +76,17 @@ class NativeClient(unittest.TestCase):
         snapshot, _ = self.read(2)
         self.assertEqual((snapshot['current'], snapshot['bank']), (4,2))
         self.assertEqual(json.loads(self.sock.sendall.call_args.args[0])['bank'], 2)
+
+    def test_old_read_schema_only_negotiated_on_invalid_without_write_replay(self):
+        self.sock.recv.side_effect = [wire(dict(error='invalid')), wire(reply()), wire(dict(error='invalid'))]
+        self.assertEqual(self.read()[0], self.before)
+        first, legacy = [json.loads(c.args[0]) for c in self.sock.sendall.call_args_list]
+        self.assertIs(first.pop('firmware'), True)
+        self.assertEqual(first, legacy)
+        with self.assertRaisesRegex(ProfileError, 'invalid'):
+            self.write()
+        self.assertEqual(self.sock.sendall.call_count, 3)
+        self.assertNotIn('firmware', json.loads(self.sock.sendall.call_args.args[0]))
 
     def test_wrong_service_or_daemon_before_send(self):
         for uid, pid in ((1000,1234),(0,2345)):
@@ -131,7 +142,7 @@ class NativeClient(unittest.TestCase):
             self.read()
         self.factory.assert_not_called()
         self.checked.side_effect = None
-        for code in ('busy','offline','changed','multiple','unsupported','permission'):
+        for code in ('busy','offline','changed','multiple','unsupported','permission','shift'):
             self.sock.recv.return_value = wire(dict(error=code))
             with self.assertRaisesRegex(ProfileError,code):
                 self.read()

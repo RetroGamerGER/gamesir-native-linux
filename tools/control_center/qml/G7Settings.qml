@@ -57,7 +57,7 @@ Popup {
     function title(kind) {
         return ({
             sticks: "Sticks", triggers: t("Trigger", "Triggers"), vibration: "Vibration",
-            paddles: t("Zusatztasten", "Extra buttons"), dock: t("Ladestation", "Dock"),
+            paddles: t("Tasten & Steuerkreuz", "Buttons & D-pad"), dock: t("Ladestation", "Dock"),
             gyro: t("Gyro-Ziel", "Gyro target"), rate: t("Abfragerate ändern?", "Change polling rate?"),
             read: t("Profil %1 lesen?", "Read profile %1?").arg(target)
         })[kind] || t("Controller-Einstellungen", "Controller settings")
@@ -73,6 +73,9 @@ Popup {
         }
         const toggle = [t("Aus","Off"), t("Ein","On")]
         if (kind === "sticks" || kind === "triggers") {
+            if (kind === "sticks")
+                add("stick_bits", t("Stick-Auflösung","Stick resolution"), [8,9,10,11,12],
+                    ["8 bit","9 bit","10 bit","11 bit","12 bit"])
             for (const axis of (kind === "sticks" ? ["left","right"] : ["lt","rt"])) {
                 const label = (axis === "left" ? t("Links", "Left")
                     : axis === "right" ? t("Rechts", "Right") : axis.toUpperCase()) + " · "
@@ -84,10 +87,12 @@ Popup {
                         add(high, label + suffix + " max.")
                     }
                 }
-                add(axis + "_curve", label + t("Kurve", "Curve"), [0,1,2], ["Linear", t("Konkav","Concave"),t("S-Kurve","S-curve")])
+                add(axis + "_curve", label + t("Kurve", "Curve"), [0,1,2,3,4],
+                    ["Linear", t("Konkav","Concave"), t("S-Kurve","S-curve"),
+                     t("Linear (Variante)", "Linear (variant)"), t("S-Kurve (alt)", "S-curve (legacy)")])
                 if (kind === "sticks") {
-                    add(axis + "_bits", label + t("Auflösung","Resolution"), [8,9,10,11,12],
-                        ["8 bit","9 bit","10 bit","11 bit","12 bit"])
+                    add(axis + "_raw", label + t("Modus","Mode"), [0,1],
+                        [t("Kreis","Circular"), t("Rohdaten","Raw")])
                     add(axis + "_invert_x", label + t("X umkehren","Invert X"), [0,1], toggle)
                     add(axis + "_invert_y", label + t("Y umkehren","Invert Y"), [0,1], toggle)
                     add(axis + "_sensitivity", label + t("Empfindlichkeit","Sensitivity"))
@@ -101,14 +106,23 @@ Popup {
                 add(key, key.toUpperCase(), [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,31,32],
                     [t("Keine Belegung","Unassigned"),"↑","↓","←","→","LB","RB","L3","R3","A","B","X","Y",
                      "Home","View","Menu","Share","L4","R4","LT","RT","L5","R5"])
+            add("x_as_a", t("X als A verwenden", "Use X as A"), [0,1], toggle)
+            add("dpad_swap", t("Linken Stick und Steuerkreuz tauschen", "Swap left stick and D-pad"), [0,1], toggle)
+            add("dpad_lock", t("Diagonalen sperren", "Block diagonals"), [0,1], toggle)
         } else if (kind === "gyro") {
             add("gyro", t("Gyro-Ziel","Gyro target"), [0,1,2],
                 [t("Aus","Off"),t("Linker Stick","Left stick"),t("Rechter Stick","Right stick")])
+            add("aim_invert_y", t("Zielen · Y umkehren", "Aim · Invert Y"), [0,1], toggle)
+            add("aim_invert_yaw", t("Zielen · Drehung umkehren", "Aim · Invert yaw"), [0,1], toggle)
+            add("tilt_invert_x", t("Neigung · X umkehren", "Tilt · Invert X"), [0,1], toggle)
         } else if (kind === "vibration") {
             add("vib_left", t("Linker Griff","Left grip"))
             add("vib_right", t("Rechter Griff","Right grip"))
             add("vib_lt", "LT")
             add("vib_rt", "RT")
+            for (const side of ["lt", "rt"])
+                add("vib_" + side + "_mode", side.toUpperCase() + t(" · Modus", " · Mode"), [0,1,2],
+                    [t("Aus","Off"), t("Erzwingen","Force"), t("Synchronisieren","Sync")])
         } else if (kind === "dock") {
             add("dock_auto", t("Dock-Automatik","Dock auto"), [0,1], toggle)
             add("dock_brightness", t("Dock-Helligkeit","Dock brightness"))
@@ -140,8 +154,8 @@ Popup {
             return t("Diese Belegung gilt direkt im Controller. Steam Input hat eigene Einstellungen pro Spiel.",
                      "These assignments are stored on your controller. Steam Input has its own settings per game.")
         if (group === "gyro")
-            return t("Der Controller überträgt Bewegung auf den gewählten Stick.",
-                     "The controller maps motion to the selected stick.")
+            return t("Diese Einstellungen gelten für die Stick-Belegung im Controller. Der Bewegungssensor für Steam und Eden bleibt unverändert.",
+                     "These settings affect motion mapped to a stick. The motion sensor for Steam and Eden stays unchanged.")
         if (group === "dock")
             return t("Änderungen an der Ladestation und am Ruhemodus gelten für alle Profile.",
                      "Dock and sleep settings apply to all profiles.")
@@ -323,6 +337,13 @@ Popup {
                     color: screen.accent; font.weight: Font.DemiBold
                 }
                 Label7 {
+                    objectName: "g7Firmware"
+                    width: parent.width
+                    text: screen.overview ? screen.info.firmware || "" : ""
+                    visible: !!text
+                    color: screen.muted
+                }
+                Label7 {
                     objectName: "g7Hint"
                     visible: !!text
                     width: parent.width
@@ -336,6 +357,7 @@ Popup {
                     width: parent.width
                     enabled: visible && screen.available && !form.dirty
                     text: ({
+                        calibrateTriggers: screen.t("Trigger kalibrieren", "Calibrate triggers"),
                         calibrate: screen.t("Sticks kalibrieren", "Calibrate sticks"),
                         inputs: screen.t("Eingaben testen", "Test inputs"),
                         gyro: screen.t("Bewegung mit 3D-Würfel testen", "Test motion with 3D cube"),

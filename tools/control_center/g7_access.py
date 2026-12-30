@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -74,6 +75,11 @@ def decode(snapshot):
     device.require(type(snapshot) is dict and type(snapshot.get('bank')) is int
                    and 1 <= snapshot['bank'] <= 4 and type(snapshot.get('current')) is int
                    and 1 <= snapshot['current'] <= 4 and len(snapshot.get('original', [])) == 2, 'protocol')
+    if 'firmware' in snapshot:
+        versions = snapshot['firmware']
+        device.require(type(versions) is dict and versions.keys() in ({'controller'}, {'controller', 'receiver'})
+                       and all(type(v) is str and re.fullmatch(r'(?:0|[1-9][0-9]?)\.[0-9]\.[0-9]', v)
+                               and v != '0.0.0' for v in versions.values()), 'protocol')
     return g7_fields.decode(*[bytes.fromhex(x) for x in snapshot['original']])
 
 
@@ -118,6 +124,8 @@ def execute(info, bank, previous, changes):
     else:
         result = authorize(request)
     device.require(result['bank'] == bank, 'protocol')
+    if changes and 'firmware' in previous:
+        result = dict(result, firmware=previous['firmware'])
     settings = decode(result)
     if changes:
         device.require(all(settings.get(k) == v for k,v in changes.items()), 'uncertain')

@@ -67,7 +67,8 @@ class MemoryPort:
 
 
 class Calibration:
-    def __init__(self, port=None, *, clock=time.monotonic):
+    def __init__(self, port=None, *, clock=time.monotonic, triggers=False):
+        self.triggers = triggers
         self.port = port if port is not None else MemoryPort()
         self.clock = clock
         self.key = None
@@ -89,6 +90,7 @@ class Calibration:
             return None
         self.generation += 1
         self.key = RunKey(instance, self.generation)
+        self.trigger_timeout = self.trigger_ready = None
         self.phase, self.reason = 'ready', ''
         self.connected, self.started, self.seen_active = True, False, False
         self.last_sample_at, self.last_sequence = None, -1
@@ -144,12 +146,16 @@ class Calibration:
             return
         if not self._fresh():
             self.disconnect(key)
+        elif self.triggers and self.trigger_timeout is not None and self.clock() >= self.trigger_timeout:
+            self._end('error', 'trigger_timeout')
         elif self.phase == 'preparing' and self.clock() >= self.deadline:
             # Consume the delayed action before submission; duplicate timer calls
             # cannot start twice or start a later generation.
             self.phase, self.deadline = 'measuring', None
             if self._submit('Start'):
                 self.started = True
+                if self.triggers:
+                    self.trigger_timeout = self.clock() + 60  # UI bound, not a firmware timeout.
 
     @staticmethod
     def _valid(sample, now):
@@ -189,6 +195,16 @@ class Calibration:
             elif self.seen_active:
                 self._end('error', 'inactive')
                 return False
+            if self.triggers:
+                if sample.active == sample.done == 3:
+                    if self.trigger_ready is None:
+                        self.trigger_ready = sample.timestamp
+                    if sample.timestamp - self.trigger_ready >= .5:
+                        self.phase = 'ready_to_finish'
+                else:
+                    self.trigger_ready = None
+                    self.phase = 'measuring'
+                return True
             for index, (x, y) in enumerate((sample.left, sample.right)):
                 if math.hypot(x, y) >= 0.8:
                     sector = int((math.atan2(y, x) % math.tau) / math.tau * SECTORS) % SECTORS
@@ -203,6 +219,9 @@ class Calibration:
         if not self._fresh():
             self.disconnect(self.key)
             return False
+        if self.triggers and self.clock() >= self.trigger_timeout:
+            self._end('error', 'trigger_timeout')
+            return False
         self._end('completed')  # Consume exactly once, before a possible error.
         return self._submit('Finish')
 
@@ -214,7 +233,8 @@ class Calibration:
             self.disconnect(self.key)
             return True
         self._end('cancelled')
-        if exit_allowed:
+        # No trigger Exit was observed on the Windows transport.
+        if exit_allowed and not self.triggers:
             self._submit('Exit')
         return True
 

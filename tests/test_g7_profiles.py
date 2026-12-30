@@ -86,6 +86,39 @@ class Profiles(unittest.TestCase):
             QTest.qWait(8)
         QTest.qWait(20)
 
+    def test_firmware_is_shown_for_this_session_and_dropped_on_reload(self):
+        fw = dict(controller='6.3.9', receiver='6.1.5')
+        self.native.return_value = (dict(snap(4), firmware=fw), access.decode(snap(4)))
+        self.active('105e')
+        self.wait(lambda: self.api.note == 'loaded')
+        label = self.control('compactFirmware')
+        self.assertTrue(label.isVisible())
+        self.assertIn('Controller 6.3.9', label.property('text'))
+        self.assertIn('Empfänger 6.1.5', label.property('text'))
+        self.setup.setLanguage('en')
+        self.wait(lambda: 'Receiver 6.1.5' in label.property('text'))
+        self.native.return_value = (snap(4), access.decode(snap(4)))
+        self.panel.openSection('reload', 0)
+        self.wait(lambda: not self.api.busy)
+        self.assertFalse(label.isVisible())
+        self.assertTrue(self.api.view['dashboardSave'])
+
+    def test_shift_has_a_clear_status_and_no_save_or_automatic_retry(self):
+        self.native.side_effect = ProfileError('shift')
+        self.active('109c')
+        self.wait(lambda: self.api.note == 'shift')
+        self.assertIn('Shift', self.api.view['hint'])
+        self.assertTrue(self.api.view['dashboardRead'])
+        self.assertFalse(self.api.view['dashboardSave'])
+        self.api.save(dict(vib_rt_mode=2))
+        self.api.observe()
+        self.api.observe()
+        self.native.assert_called_once()
+        self.native.side_effect = None
+        self.panel.openSection('reload', 0)
+        self.wait(lambda: self.api.view['dashboardSave'])
+        self.assertEqual(self.native.call_count, 2)
+
     def test_prefetch_once_native_no_usb_or_pause(self):
         self.active('109c')
         self.wait(lambda: self.api.note == 'loaded')

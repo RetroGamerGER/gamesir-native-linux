@@ -175,7 +175,8 @@ class Interface:
     def _transfer(self, endpoint, data, timeout):
         buf = array.array('B', data)
         address, size = buf.buffer_info()
-        require(size == 64 and 0 < timeout <= 500)
+        require((size == 64 or endpoint == 2 and size == 5 and data[:2] == b'\x0f\x00'
+                 and data[2] and data[3:] == b'\x01\x09') and 0 < timeout <= 500)
         header = bytearray(struct.pack('=III4xQ', endpoint, size, timeout, address))
         n = fcntl.ioctl(self.fd, _TRANSFER, header, True)
         require(0 <= n <= size, 'protocol')
@@ -183,9 +184,11 @@ class Interface:
 
     def write(self, packet):
         self.guard()
-        require(len(packet) == 64 and packet[0] == 15 and packet[3] in (1, 2, 5, 0x3c), 'protocol')
-        require(len(self._transfer(2, packet, 350)) == 64, 'uncertain')
-        return 64
+        require((len(packet) == 64 and packet[0] == 15 and packet[3] in (1, 2, 5, 0x3c)) or
+                (len(packet) == 5 and packet[:2] == b'\x0f\x00' and packet[2]
+                 and packet[3:] == b'\x01\x09'), 'protocol')
+        require(len(self._transfer(2, packet, 350)) == len(packet), 'uncertain')
+        return len(packet)
 
     def read(self, timeout_ms):
         require(time.monotonic() < self.deadline, 'timeout')
@@ -207,7 +210,7 @@ class Interface:
             self.guard()
             protocol = Protocol(self)
             try:
-                return exchange(protocol, request)
+                return exchange(protocol, dict(request, firmware='changes' not in request))
             finally:
                 protocol.end()
         finally:

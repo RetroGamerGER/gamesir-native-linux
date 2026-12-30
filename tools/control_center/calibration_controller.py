@@ -119,7 +119,8 @@ class _Port:
         # must not become another Start/Finish/Exit attempt.
         self.state = 'failed'
         try:
-            accepted = a.channel.send_message(a.lease, calibration_message(intent.operation))
+            operation = 'StartTriggers' if a.triggers and intent.operation == 'Start' else intent.operation
+            accepted = a.channel.send_message(a.lease, calibration_message(operation))
         except Exception:
             a._problem('submission_failed')
             raise CalibrationFailure() from None
@@ -137,7 +138,8 @@ class ControllerCalibration:
     Inert on construction. The experimental root helper explicitly opts into
     fresh-E0 continuity; the default remains the stronger RF-identity contract.
     """
-    def __init__(self, positions, *, channel=None, clock=time.monotonic, allow_continuity=False):
+    def __init__(self, positions, *, channel=None, clock=time.monotonic, allow_continuity=False,
+                 triggers=False):
         if not isinstance(positions, PositionPolicy):
             raise ValueError('Choose an explicit position-mapping policy')
         self.positions = positions
@@ -153,7 +155,8 @@ class ControllerCalibration:
         self.release_attempted = False
         self.acquisition_uncertain = False
         self.port = _Port(self)
-        self.session = Calibration(self.port, clock=clock)
+        self.triggers = triggers
+        self.session = Calibration(self.port, clock=clock, triggers=triggers)
 
     def _problem(self, reason):
         if not self.problem:
@@ -175,7 +178,8 @@ class ControllerCalibration:
                          and CONTINUITY_CAPABILITIES <= lease.capabilities)))
 
     def open(self, target):
-        if (not isinstance(target, Target) or self.lease is not None or self.acquisition_uncertain
+        if (not isinstance(target, Target) or self.triggers and target.product != 0x105e
+                or self.lease is not None or self.acquisition_uncertain
                 or self.session.phase in ACTIVE_PHASES):
             return False
         key = self.session.open(target.instance)
@@ -281,7 +285,7 @@ class ControllerCalibration:
         if len(report.data) >= 5 and report.data[4] != 0xe0:
             return False  # Other vendor replies do not manufacture readiness.
         try:
-            telemetry = decode_telemetry(report.data)
+            telemetry = decode_telemetry(report.data, triggers=self.triggers)
             left, right = self.positions.positions(telemetry)
         except ValueError:
             self._problem('invalid_telemetry')

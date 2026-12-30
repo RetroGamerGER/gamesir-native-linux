@@ -118,6 +118,87 @@ class PathTests(unittest.TestCase):
         self.manager.entries[dev.port] = native_tests.service.Entry(dev, 'active', kernel_tokens=[11, 22])
         self.backend.status.update(pid=int(pid, 16))
 
+    def trigger_start(self):
+        self.use_variant('105e')
+        row = self.send('list')['targets'][0]
+        self.assertTrue(self.send('selectTriggers', target=row)['view']['canStart'])
+        self.send('prepare')
+        for _ in range(13):
+            self.packet(advance=.25)
+            self.send('poll')
+        self.assertEqual(self.backend.calls.count('StartTriggers'), 1)
+        self.assertNotIn('Start', self.backend.calls)
+
+    def trigger_ready(self):
+        self.trigger_start()
+        self.packet(12, 4, advance=.05)
+        view = self.send('poll')['view']
+        self.assertFalse(view['canFinish'])
+        self.assertEqual([x['ready'] for x in view['sticks']], [True, False])
+        for interval in (.1, .25, .24):
+            self.packet(12, 12, advance=interval)
+            self.assertFalse(self.send('poll')['view']['canFinish'])
+        self.packet(12, 12, advance=.02)
+        self.assertTrue(self.send('poll')['view']['canFinish'])
+
+    def test_trigger_finish_waits_for_a_new_idle_sample(self):
+        self.trigger_ready()
+        command = self.backend.command
+        def finish(operation, *args):
+            command(operation, *args)
+            if operation == 'Finish':
+                self.packet(0, 0, advance=.025)
+        self.backend.command = finish
+        result = self.send('finish')['view']
+        self.assertEqual(result['phase'], 'completed')
+        self.assertFalse(result['leaseHeld'])
+        self.assertEqual([c for c in self.backend.calls if c != 'renew'],
+                         ['acquire', 'StartTriggers', 'Finish', 'release'])
+
+    def test_trigger_finish_not_confirmed_is_terminal_without_replay(self):
+        self.trigger_ready()
+        with patch('tmr_channel.time.sleep'):
+            result = self.send('finish')['view']
+        self.assertEqual(result['phase'], 'error')
+        self.assertFalse(result['leaseHeld'])
+        self.assertEqual(self.backend.calls.count('Finish'), 1)
+        self.assertNotIn('Exit', self.backend.calls)
+
+    def test_trigger_missing_or_foreign_mask_rejects_finish(self):
+        self.trigger_ready()
+        self.packet(12, 4, advance=.02)
+        self.assertFalse(self.send('poll')['view']['canFinish'])
+        self.packet(3, 3, advance=.02)
+        self.assertFalse(self.send('poll')['view']['running'])
+        self.assertNotIn('Finish', self.backend.calls)
+        self.assertNotIn('Exit', self.backend.calls)
+
+    def test_trigger_timeout_drops_only_the_lease(self):
+        self.trigger_start()
+        for _ in range(240):
+            self.packet(12, 4, advance=.25)
+            view = self.send('poll')['view']
+            if not view['running']:
+                break
+        self.assertEqual(view['reason'], 'trigger_timeout')
+        self.assertFalse(view['leaseHeld'])
+        self.assertEqual([c for c in self.backend.calls if c != 'renew'],
+                         ['acquire', 'StartTriggers', 'release'])
+
+    def test_cancel_trigger_calibration_does_not_send_stick_exit(self):
+        self.trigger_start()
+        result = self.send('cancel')['view']
+        self.assertEqual(result['phase'], 'cancelled')
+        self.assertFalse(result['leaseHeld'])
+        self.assertEqual([c for c in self.backend.calls if c != 'renew'],
+                         ['acquire', 'StartTriggers', 'release'])
+
+    def test_trigger_request_for_wrong_model_refused_before_acquisition(self):
+        row = self.send('list')['targets'][0]
+        with self.assertRaises(TmrFailure):
+            self.send('selectTriggers', target=row)
+        self.host.open_tmr.assert_not_called()
+
     def test_dd2_helper_finishes_once_only_after_both_ready_flags(self):
         self.check_variant_finish('106b')
 

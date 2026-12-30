@@ -459,7 +459,8 @@ static int usb_control_msg(struct usb_device *d, unsigned pipe, u8 request, u8 t
 	}
 	return query_result;
 }
-enum profile_test { OFF, OK, EARLY, SILENT, NACK, SUSPEND, UNPLUG, BAD_CURRENT, GAP, FF, SHORT_OUT };
+enum profile_test { OFF, OK, EARLY, SILENT, NACK, SUSPEND, UNPLUG, BAD_CURRENT, GAP, FF, SHORT_OUT,
+	SHIFT_CURRENT, SINGLE_VERSION };
 static enum profile_test profile_test;
 static u8 profile_tx[64];
 static u8 (*profile_banks)[511]; /* Optional USB memory for check_profile_chain.py. */
@@ -484,9 +485,11 @@ static int usb_interrupt_msg(struct usb_device *d, unsigned ep, void *buf, int l
 	clock_us += 1000;
 	*actual = len;
 	const u8 *p = buf;
-	if (profile_test && len == 64 && p[0] == 0x0f && (p[4] == 3 || p[4] == 4 || p[4] == 11)) {
+	if (profile_test && p[0] == 0x0f &&
+	    ((len == 64 && (p[4] == 3 || p[4] == 4 || p[4] == 11)) || (len == 5 && p[4] == 9))) {
 		assert(old_g->profile_wait && old_g->profile_wait->armed);
-		memcpy(profile_tx, p, 64);
+		assert(p[1] == 0);
+		memcpy(profile_tx, p, len);
 		profile_sends++;
 		if (profile_banks && (p[4] == 3 || p[4] == 4)) {
 			unsigned addr = p[6] * 256 + p[7];
@@ -1956,7 +1959,19 @@ static void profile_reply(void)
 	if (profile_tx[4] == 11) {
 		assert(profile_tx[3] == 1);
 		d[4] = 12;
-		d[5] = profile_test == BAD_CURRENT ? 5 : 2;
+		d[5] = profile_test == BAD_CURRENT ? 6 : profile_test == SHIFT_CURRENT ? 5 : 2;
+	} else if (profile_tx[4] == 9) {
+		assert(profile_tx[3] == 1);
+		d[4] = 10;
+		for (unsigned i = 0; i < (profile_test == SINGLE_VERSION ? 4u : 8u); ++i)
+			d[5 + i * 2] = "06390615"[i];
+		/* Non-ASCII digits, high bytes or nonzero padding cannot complete a read. */
+		for (unsigned i = 5; i < sizeof(d); ++i) {
+			d[i] ^= 0x80;
+			profile_frame(d);
+			assert(!old_g->profile_wait->done.done);
+			d[i] ^= 0x80;
+		}
 	} else if (profile_tx[4] == 4) {
 		assert(profile_tx[3] == 5 && profile_tx[8] <= 55);
 		d[4] = 5;
@@ -2042,6 +2057,34 @@ static void profile_fields(void)
 	assert(!gsn_profile_byte(32, 0x20, 50));
 	assert(!gsn_profile_byte(32, 0x1f6, 2));
 	assert(gsn_profile_byte(32, 0x1f6, 1));
+	const unsigned boolean[] = {45, 317, 349, 435, 436, 468};
+	for (unsigned value = 0; value < 256; ++value) {
+		for (unsigned i = 0; i < ARRAY_SIZE(boolean); ++i)
+			assert(gsn_profile_byte(2, boolean[i], value) == (value <= 1));
+		assert(gsn_profile_byte(2, 36, value) == (value <= 2));
+		assert(gsn_profile_byte(2, 37, value) == (value <= 2));
+		assert(gsn_profile_byte(2, 50, value) == (value <= 4));
+		assert(!gsn_profile_byte(2, 82, value));
+	}
+	memset(prev.data, 0, sizeof(prev.data));
+	prev.length = q.length = 2;
+	for (unsigned pair = 0; pair <= 0xffff; ++pair) {
+		q.data[0] = pair >> 8;
+		q.data[1] = pair;
+		q.address = prev.address = 43;
+		assert(gsn_profile_write(&prev, &q, &unused) == (!pair || pair == 0x101));
+		q.address = prev.address = 136;
+		assert(gsn_profile_write(&prev, &q, &unused) == (!pair || pair == 0x109));
+	}
+	q.data[0] = q.data[1] = 0;
+	prev.data[1] = 9;
+	assert(!gsn_profile_write(&prev, &q, &unused)); /* Unknown old mapping. */
+	q.address = prev.address = 43;
+	assert(!gsn_profile_write(&prev, &q, &unused));
+	prev.length = q.length = 1;
+	assert(!gsn_profile_write(&prev, &q, &unused)); /* Incomplete pair. */
+	q.address = prev.address = 136;
+	assert(!gsn_profile_write(&prev, &q, &unused));
 }
 
 static unsigned profile_adapter_cases(void)
@@ -2078,8 +2121,24 @@ static unsigned profile_adapter_cases(void)
 			q.operation = GSN_PROFILE_CURRENT;
 			q.length = 1;
 			assert(!gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&q) && q.data[0] == 2);
-			q.operation = GSN_PROFILE_READ;
+			profile_test = SHIFT_CURRENT;
 			q.data[0] = 0;
+			assert(!gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&q) && q.data[0] == 5);
+			q.operation = GSN_PROFILE_FIRMWARE;
+			q.length = 16;
+			for (unsigned version = 0; version < 2; ++version) {
+				profile_test = version ? SINGLE_VERSION : OK;
+				memset(q.data, 0, sizeof(q.data));
+				assert(!gsn_ioctl(&old_fd, GSN_PROFILE, (unsigned long)&q));
+				assert(!memcmp(q.data, "0\0""6\0""3\0""9\0", 8));
+				if (version)
+					assert(!memchr_inv(q.data + 8, 0, 8));
+				else
+					assert(!memcmp(q.data + 8, "0\0""6\0""1\0""5\0", 8));
+			}
+			profile_test = OK;
+			q.operation = GSN_PROFILE_READ;
+			memset(q.data, 0, sizeof(q.data));
 			q.bank = 32;
 			q.length = 55;
 			q.address = 456;
@@ -2192,14 +2251,20 @@ static unsigned tmr_adapter_cases(void)
 			assert(gsn_ioctl(&old_fd, GSN_START_SESSION, 0) == -EBUSY);
 			assert(gsn_ioctl(&old_fd, GSN_STOP, 0) == -EBUSY);
 			assert(tx_count == before);
-			q.operation = GSN_TMR_START;
+			bool triggers = pids[model] == 0x105e && scenario_tmr == 9;
+			if (pids[model] != 0x105e) {
+				q.operation = GSN_TMR_START_TRIGGERS;
+				assert(gsn_ioctl(&old_fd, GSN_TMR_COMMAND, (unsigned long)&q) == -EOPNOTSUPP);
+				assert(tx_count == before);
+			}
+			q.operation = triggers ? GSN_TMR_START_TRIGGERS : GSN_TMR_START;
 			if (scenario_tmr == 1) fault_tx = (int)tx_count + 1;
 			int ret = gsn_ioctl(&old_fd, GSN_TMR_COMMAND, (unsigned long)&q);
 			assert(ret == (scenario_tmr == 1 ? -EPIPE : 0));
 			assert(tx_count == before + 1);
 			u8 expected[64];
-			assert(gs_tmr_packet(expected, old_g->sequence, q.operation) == 64);
-			assert(!memcmp(old_g->tx_buf, expected, 64));
+			assert(gs_tmr_packet(expected, old_g->sequence, q.operation) == (triggers ? 7 : 64));
+			assert(!memcmp(old_g->tx_buf, expected, triggers ? 7 : 64));
 			assert(gsn_ioctl(&old_fd, GSN_TMR_COMMAND, (unsigned long)&q) < 0);
 			assert(tx_count == before + 1); /* No replay even after partial/error. */
 			if (scenario_tmr != 1) {
@@ -2224,7 +2289,15 @@ static unsigned tmr_adapter_cases(void)
 					assert(gsn_ioctl(&old_fd, GSN_TMR_COMMAND, (unsigned long)&q) == -ESTALE);
 					q.generation--;
 				} else {
-					tmr_receive(3, 3);
+					if (triggers) {
+						tmr_receive(12, 4);
+						assert(gsn_ioctl(&old_fd, GSN_TMR_COMMAND, (unsigned long)&q) == -EAGAIN);
+						clock_us += 1000;
+						tmr_receive(12, 12);
+						clock_us += 510000;
+					} else {
+						tmr_receive(3, 3);
+					}
 					if (scenario_tmr == 7) q.operation = GSN_TMR_EXIT;
 					if (scenario_tmr == 8) { fault_tx = (int)tx_count + 1; short_tx = true; }
 					ret = gsn_ioctl(&old_fd, GSN_TMR_COMMAND, (unsigned long)&q);

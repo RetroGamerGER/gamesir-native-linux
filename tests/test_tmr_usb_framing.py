@@ -30,12 +30,17 @@ int main(int argc, char **argv) {
     gs_u8 out[64], before[64];
     (void)argv;
     if (argc == 2) {
-        unsigned invalid[] = {0, 1, 5, 6, 7, 255, UINT_MAX};
+        unsigned invalid[] = {0, 1, 5, 6, 8, 255, UINT_MAX};
         memset(before, 0xa5, 64);
         for (unsigned n=0;n<sizeof(invalid)/sizeof(invalid[0]);n++) {
             memcpy(out, before, 64);
             assert(gs_tmr_packet(out, 1, invalid[n]) == -EINVAL);
             assert(!memcmp(out, before, 64));
+        }
+        for (unsigned sequence=0;sequence<256;sequence++) {
+            const gs_u8 expected[] = {15, 0, sequence, 3, 254, 0, 12};
+            assert(gs_tmr_packet(out, sequence, GSN_TMR_START_TRIGGERS) == 7);
+            assert(!memcmp(out, expected, sizeof(expected)));
         }
         return 0;
     }

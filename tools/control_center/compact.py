@@ -223,6 +223,12 @@ class CompactModel(QObject):
                     and data['state'] in ('active', 'ready', 'waiting', 'missing')
                     and eligible and self.session_matches())
 
+    def allow_trigger_calibration(self, *, from_settings=False):
+        # Only the standard G7 Pro ZZZ receiver has a captured trigger run.
+        return bool(self.sample.get('pid') == '105e' and self.sample.get('connected')
+                    and self.setup.snapshot.get('installed') == TARGET
+                    and self.allow_calibration(from_settings=from_settings))
+
     def session_matches(self):
         phase = self.manager_phase()
         if not phase:
@@ -447,6 +453,7 @@ class CompactModel(QObject):
                                      and phase in ('active', 'paused', 'idle', '') and not self.live.blocked
                                      and not unknown_only and (pid or cable or connected or paused or sample.get('error') == 'multiple')),
                     canCalibrate=self.allow_calibration(),
+                    canCalibrateTriggers=self.allow_trigger_calibration(),
                     canVibrate=bool(connected and sample.get('pid') in NATIVE_PIDS
                                     and self.vibrate and state not in ('repair', 'newer', 'paused')),
                     canSteam=('steam_off' if steam else 'steam_on') in actions and not self.live.blocked,
@@ -501,6 +508,11 @@ class CompactModel(QObject):
                 name += '_off' if self.setup.snapshot.get(name) else '_on'
             self.setup.auxiliary(name)
             return
+        triggers = name == 'calibrateTriggers'
+        if triggers:
+            if not self.allow_trigger_calibration():
+                return
+            name = 'calibrate'
         if name == 'settings' and not info['canSettings']:
             return
         if name not in ('calibrate', 'inputs', 'gyro', 'paddles', 'vibration', 'updates', 'settings'):
@@ -517,7 +529,7 @@ class CompactModel(QObject):
             self.profiles.begin(section, number)
         if name == 'gyro':
             self.centerGyro()
-        if name == 'calibrate' and not self.live.open():
+        if name == 'calibrate' and not (self.live.open(triggers=True) if triggers else self.live.open()):
             self.dismiss()
             return
         if name == 'updates':

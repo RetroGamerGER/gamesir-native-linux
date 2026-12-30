@@ -65,11 +65,13 @@ def request(data):
     value = decode(data)
     if (type(value.get('schema')) is not int or value['schema'] != 1
             or not uint(value.get('id')) or type(value.get('action')) is not str
-            or value['action'] not in ('list', 'select', 'poll', 'prepare', 'finish', 'cancel')):
+            or value['action'] not in ('list', 'select', 'selectTriggers', 'poll', 'prepare', 'finish', 'cancel')):
         raise TmrFailure('invalid_request')
-    fields = {'schema', 'id', 'action'} | ({'target'} if value['action'] == 'select' else set())
+    fields = {'schema', 'id', 'action'} | ({'target'} if value['action'] in ('select', 'selectTriggers') else set())
     if value.keys() != fields:
         raise TmrFailure('invalid_fields')
     if 'target' in value:
         target(value['target'])
+        if value['action'] == 'selectTriggers' and value['target']['pid'] != 0x105e:
+            raise TmrFailure('invalid_target')
     return value

@@ -116,10 +116,12 @@ class Request(unittest.TestCase):
             for bank in range(5):
                 value = dict(self.q,pid=pid,bank=bank)
                 self.assertEqual(api.parse(wire(value)),value)
+                self.assertEqual(api.parse(wire(dict(value, firmware=True))), dict(value, firmware=True))
         self.assertEqual(api.parse(wire(self.save)), self.save)
 
     def test_reject_arbitrary_commands_and_invalid_edits(self):
         for req in (dict(self.q,daemon=os.getpid()+1),dict(self.q,pid='100a'),dict(self.q,pid='0924'),
+                    dict(self.q,firmware=1),dict(self.q,firmware=False),dict(self.save,firmware=True),
                     dict(self.q,version=True),dict(self.q,bank=5),dict(self.q,bank=True),
                     dict(self.q,instance='abc'),dict(self.q,op='release'),dict(self.q,uid=1000),
                     dict(self.q,changes={}),dict(self.save,bank=0),dict(self.save,current=True),

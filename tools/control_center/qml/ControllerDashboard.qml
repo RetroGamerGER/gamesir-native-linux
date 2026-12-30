@@ -65,6 +65,8 @@ Rectangle {
             return nativeMode && info.canCalibrate ? t("Kurven & Kalibrierung", "Curves & calibration")
                                                     : t("Auflösung & Kurven", "Resolution & curves")
         case "triggers":
+            if (nativeMode && info.canCalibrateTriggers)
+                return fields ? t("Kurven & Kalibrierung", "Curves & calibration") : t("Kalibrieren", "Calibrate")
             return nativeMode && !fields ? t("Eingaben testen", "Test inputs") : t("Totzonen & Kurven", "Deadzones & curves")
         case "paddles":
             return nativeMode ? (fields ? t("Controller & PC", "Controller & PC") : t("PC-Belegung", "PC mapping"))
@@ -301,7 +303,7 @@ Rectangle {
                         objectName: screen.prefix + "Firmware"
                         visible: !!text
                         width: parent.width
-                        text: screen.nativeMode || !screen.live ? "" : screen.info.firmware || ""
+                        text: !screen.live ? "" : (screen.nativeMode ? screen.profile.firmware : screen.info.firmware) || ""
                         color: screen.muted; font.pixelSize: 12; wrapMode: Text.Wrap
                     }
                     Copy8 {
@@ -454,7 +456,7 @@ Rectangle {
                     required property int index
                     objectName: screen.prefix + "Edit" + modelData
                     readonly property string heading: screen.nativeMode
-                        ? ["Sticks", screen.t("Trigger", "Triggers"), screen.t("Zusatztasten", "Extra buttons"),
+                        ? ["Sticks", screen.t("Trigger", "Triggers"), screen.t("Tasten", "Buttons"),
                            "Vibration", screen.t("Ladestation", "Dock"), "Gyro"][index]
                         : screen.editor ? screen.editor.titleFor(modelData) : ""
                     height: 78

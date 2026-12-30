@@ -26,7 +26,7 @@ def build(destination):
         place = '    cp -a usr "$pkgdir/"'
         if template.count('pkgrel=8\n') != 1 or template.count(place) != 1:
             raise ValueError('Unexpected helper build recipe')
-        recipe.write_text(template.replace('pkgrel=8\n', 'pkgrel=9\n').replace(place, place + """
+        recipe.write_text(template.replace('pkgrel=8\n', 'pkgrel=10\n').replace(place, place + """
     install -d "$pkgdir/usr/lib/modprobe.d"
     printf '%s\\n' 'options gs_native experimental_tmr=1' > "$pkgdir/usr/lib/modprobe.d/92-gamesir-native-tmr.conf"
 """))
@@ -34,7 +34,7 @@ def build(destination):
                    BUILDDIR=str(pkg), PKGDEST=str(pkg), SRCDEST=str(pkg), LOGDEST=str(pkg), LC_ALL='C.UTF-8')
         subprocess.run(['/usr/bin/makepkg', '--cleanbuild', '--nosign', '--nodeps'], cwd=pkg, env=env,
                        stdin=subprocess.DEVNULL, timeout=120, check=True)
-        data = sanitize((pkg / 'gamesir-native-tmr-helper-0.1.0.alpha1-9-any.pkg.tar.zst').read_bytes())
+        data = sanitize((pkg / 'gamesir-native-tmr-helper-0.1.0.alpha1-10-any.pkg.tar.zst').read_bytes())
         directory.mkdir(parents=True, exist_ok=True)
         with (directory / 'tmr.pkg.tar.gz').open('xb') as f:
             f.write(data)

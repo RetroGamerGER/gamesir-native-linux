@@ -43,7 +43,7 @@ class DesktopHelper(unittest.TestCase):
         self.etc.write_text(tmr.OPTION + '\n')
         with self.fixture():
             for old in ('0.1.0.alpha1-2', '0.1.0.alpha1-3','0.1.0.alpha1-4','0.1.0.alpha1-5',
-                        '0.1.0.alpha1-6','0.1.0.alpha1-7'):
+                        '0.1.0.alpha1-6','0.1.0.alpha1-7','0.1.0.alpha1-8','0.1.0.alpha1-9'):
                 self.assertFalse(tmr.helper_installed({tmr.TMR: old}))
 
     def test_pins_match_exact_calibration_protocol(self):
@@ -97,11 +97,11 @@ class DesktopHelper(unittest.TestCase):
             self.assertIsNone(tmr.override_enabled())
             self.assertFalse(tmr.helper_installed(self.previous))
             self.etc.write_text('# leave me alone\noptions gs_native receiver_wait=1 experimental_tmr=y\n')
-            self.assertTrue(tmr.helper_installed(self.previous))
+            self.assertFalse(tmr.helper_installed(self.previous))
             self.assertTrue(tmr.helper_installed(self.current))
             self.vendor.unlink()
             self.assertFalse(tmr.helper_installed(self.current))
-            self.assertTrue(tmr.helper_installed(self.previous))
+            self.assertFalse(tmr.helper_installed(self.previous))
             self.vendor.write_text(tmr.OPTION)
             for value in ('# ' + tmr.OPTION, tmr.OPTION + '\noptions gs_native experimental_tmr=0', ''):
                 self.etc.write_text(value)
