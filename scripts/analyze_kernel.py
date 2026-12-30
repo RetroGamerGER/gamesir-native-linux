@@ -17,6 +17,20 @@ BUILD = ROOT / "build/kernel"
 REPORT = ROOT / "build/results"
 
 
+def compiler_args(saved, source):
+    """Keep only the compile step, never replay Kbuild's linker or objtool."""
+    tokens = shlex.split(saved)
+    if ";" in tokens:
+        # A single-object module may combine Clang, LTO and objtool in
+        # one savedcmd. Only analyze a complete, matching translation unit.
+        tokens = tokens[:tokens.index(";")]
+    if (len(tokens) < 5 or Path(tokens[0]).name != "clang" or
+            tokens[-4:] != ["-c", "-o", source.stem + ".o", str(source)] or
+            any(t in ("-c", "-o", "&&", "||", "|") for t in tokens[:-4])):
+        raise ValueError(f"Unexpected Clang compilation for {source}")
+    return [t for t in tokens[:-4] if not t.startswith("-Wp,-MMD")] + [str(source)]
+
+
 def analyze(source_root, build):
     headers = Path("/lib/modules") / platform.release() / "build"
     if kernel_family(headers) != 'clang':
@@ -35,20 +49,7 @@ def analyze(source_root, build):
         name = path.stem
         cmdfile = build / f".{name}.o.cmd"
         line = next(line for line in cmdfile.read_text().splitlines() if line.startswith("savedcmd_"))
-        tokens = shlex.split(line.split(" := ", 1)[1])
-        assert Path(tokens[0]).name == "clang" and ";" not in tokens
-        command = []
-        skip = False
-        for token in tokens:
-            if skip:
-                skip = False
-                continue
-            if token == "-o":
-                skip = True
-                continue
-            if token == "-c" or token.startswith("-Wp,-MMD"):
-                continue
-            command.append(token)
+        command = compiler_args(line.split(" := ", 1)[1], source_root / path)
         output = BUILD / f"{name}-analysis.plist"
         output.unlink(missing_ok=True)
         command += ["--analyze", "-Xanalyzer", "-analyzer-output=plist",

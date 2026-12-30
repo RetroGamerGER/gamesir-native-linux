@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Exercises an unmodified DKMS feed header with synthetic kernel primitives.
+ * No PySide, GUI process, HID devices, USB transactions or app-side injection.
+ * A virtual clock tests the deadline logic, not actual locking or scheduling.
+ */
+#include <assert.h>
+#include <linux/input-event-codes.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef int16_t s16;
+typedef int32_t s32;
+typedef bool spinlock_t;
+struct work_struct { int dummy; };
+struct delayed_work { struct work_struct work; };
+struct input_dev { int values[6]; unsigned reports; bool pad; };
+static unsigned long jiffies, timer;
+#define ARRAY_SIZE(a) ((int)(sizeof(a) / sizeof((a)[0])))
+#define BIT(b) (1u << (b))
+#define DEFINE_SPINLOCK(name) spinlock_t name
+#define spin_lock(l) do { assert(!*(l)); *(l) = true; } while (0)
+#define spin_unlock(l) do { assert(*(l)); *(l) = false; } while (0)
+#define spin_lock_irqsave(l,f) do { f = 1; spin_lock(l); } while (0)
+#define spin_unlock_irqrestore(l,f) do { assert(f == 1); spin_unlock(l); } while (0)
+#define container_of(p,t,m) ((t *)((char *)(p) - offsetof(t,m)))
+#define to_delayed_work(p) container_of(p,struct delayed_work,work)
+#define msecs_to_jiffies(ms) (ms)
+#define time_after_eq(a,b) ((long)((a)-(b))>=0)
+#define mod_delayed_work(wq,w,t) do { (void)(w); timer = jiffies+(t); } while (0)
+#define DIV_ROUND_CLOSEST(a,b) (((a) + ((a)<0 ? -(b)/2 : (b)/2))/(b))
+static int memchr_inv(const u8 *p,u8 value,size_t n)
+{
+    while (n--) if (*p++ != value) return 1;
+    return 0;
+}
+static u16 get_unaligned_le16(const u8 *p) {return (u16)(p[0] | p[1]<<8);}
+static void put(u8 *p, int value) {p[0] = (u8)value; p[1] = (u8)((u16)value>>8);}
+static void input_report_abs(struct input_dev *d, unsigned key, int value)
+{
+    assert(!d->pad && key <= ABS_RZ);
+    d->values[key]=value;
+}
+static void input_report_key(struct input_dev *d, unsigned key, int value)
+{
+    assert(d->pad && (key == KEY_RECORD || (key >= BTN_TRIGGER_HAPPY1 && key <= BTN_TRIGGER_HAPPY5)));
+    d->values[key==KEY_RECORD ? 5 : key-BTN_TRIGGER_HAPPY1]=value;
+}
+static void input_sync(struct input_dev *d) { d->reports++; }
+#include "gs8_feed.h"
+static void send_report(struct gs8_feed *s,const u8 *d,int n)
+{
+    spin_lock(&gs8_stream_lock);
+    gs8_accept(s,d,n);
+    spin_unlock(&gs8_stream_lock);
+    assert(!*s->rx_lock);
+}
+static void silent(const struct gs8_feed *s)
+{
+    assert(!s->live && !s->keys && !*s->rx_lock && !gs8_stream_lock);
+    for(int i=0;i<6;i++) assert(!s->pad->values[i] && !s->sensor->values[i]);
+}
+static void fixture(unsigned pid, unsigned step)
+{
+    const bool phantom = pid == 0x0927 || pid == 0x0928;
+    struct input_dev sensor={0},pad={.pad=true};
+    spinlock_t rx=false;
+    bool published=false,reading=true;
+    struct gs8_feed s={.pad=&pad,.sensor=&sensor,.rx_lock=&rx,.reading=&reading,.published=&published};
+    u8 data[64]={0x12,128,128,128,128,8};
+    unsigned retry=0, primes=0;
+    u16 tick=65000;
+    jiffies=0;
+    for(int n=0;n<40;n++){
+        const u8 cmd=gs8_command(phantom,false,&retry);
+        assert(cmd==0xf2 || (phantom && cmd==0x0b));
+        if(!n) assert(cmd==(phantom?0x0b:0xf2));
+        if(cmd==0x0b) primes++;
+    }
+    assert(phantom ? primes>1 && primes<12 : primes==0);
+    assert(gs8_command(phantom,true,&retry)==0xf2 && !retry);
+    put(data+10,tick);
+    put(data+13,16384);put(data+15,-8192);put(data+17,4096);
+    put(data+19,-8192);put(data+21,8192);put(data+23,2048);
+    send_report(&s,data,64);silent(&s);
+    s.enabled=true;send_report(&s,data,64);silent(&s);
+    published=true;reading=false;send_report(&s,data,64);silent(&s);
+    reading=true;
+    for(unsigned mask=0;mask<=0xffff;mask++){
+        data[60]=(u8)mask;data[63]=(u8)(mask>>8);
+        tick=(u16)(tick+step);put(data+10,tick);
+        jiffies+=step==864 ? 4 : 8;
+        send_report(&s,data,64);
+        assert(s.live && timer==jiffies+200 && timer==s.deadline);
+        assert(sensor.reports==mask+1);
+        assert(sensor.values[ABS_RX]==1000000 && sensor.values[ABS_RY]==-500000 && sensor.values[ABS_RZ]==250000);
+        assert(sensor.values[ABS_X]==-8192 && sensor.values[ABS_Y]==8192 && sensor.values[ABS_Z]==2048);
+        assert(pad.values[0]==!!(mask&8) && pad.values[1]==!!(mask&16));
+        assert(pad.values[2]==!!(mask&256) && pad.values[3]==!!(mask&512));
+        assert(pad.values[4]==!!(mask&32) && pad.values[5]==!!(mask&2));
+    }
+    /* A duplicate packet cannot hold down buttons indefinitely. */
+    const unsigned long due=timer;
+    jiffies=due-1;
+    send_report(&s,data,64);
+    assert(timer==due && sensor.reports==65536);
+    gs8_expire(&s.timeout.work);
+    assert(s.live && s.keys==63);
+    jiffies=due;
+    gs8_expire(&s.timeout.work); silent(&s);
+    /* Recover and reject out-of-range time jumps and malformed reports. */
+    put(data+10,1);send_report(&s,data,64);assert(s.live);
+    put(data+10,2461);send_report(&s,data,64);silent(&s);
+    put(data+10,3200);send_report(&s,data,64);assert(s.live);
+    data[0]=0x10;send_report(&s,data,64);silent(&s);
+    data[0]=0x12;send_report(&s,data,64);assert(s.live);
+    for(int n=-1;n<=65;n++)if(n!=64){send_report(&s,data,n);silent(&s);}
+    for(int idx=0;idx<2;idx++) {
+        const int offset=idx?25:12;
+        data[offset]=1;send_report(&s,data,64);silent(&s);data[offset]=0;
+    }
+    memset(data+19,0,6);send_report(&s,data,64);silent(&s);
+    put(data+21,8192);memset(data+1,0,4);send_report(&s,data,64);silent(&s);
+    memset(data+1,128,4);put(data+13,-32768);put(data+17,32767);
+    send_report(&s,data,64);assert(s.live && sensor.values[3]==-2000000 && sensor.values[5]==1999939);
+    gs8_silence(&s);silent(&s);s.enabled=false;
+    send_report(&s,data,64);silent(&s);s.enabled=true;
+    send_report(&s,data,64);assert(s.live && s.keys==63);
+    printf("%04x offline %s step=%u, 65536 masks, timeout/recovery, no GUI PASS\n",
+           pid,phantom?"Phantom":"experimental",step);
+}
+#include <errno.h>
+#define HID_INPUT_REPORT 0
+#define HID_REQ_SET_REPORT 9
+struct hid_field {
+	unsigned int report_size, report_count, report_offset, maxusage;
+	struct { unsigned int hid; } usage[1];
+	int value[63];
+};
+struct hid_report {
+	unsigned int type, id, maxfield, size;
+	struct hid_field *field[1];
+};
+struct hid_device {
+	void *data;
+	struct { void *parent; } dev;
+	unsigned int product;
+	struct { struct hid_report *report_id_hash[256]; } report_enum[2];
+};
+struct gs8_port {
+	struct hid_device *hid;
+	struct hid_report *output;
+	struct gs8_feed *feed;
+	struct delayed_work heartbeat;
+	unsigned int wakeup;
+	bool suspended, phantom;
+};
+struct fake_interface { int dev; };
+struct gs8_pair { struct fake_interface *if1; struct gs8_feed *feed; unsigned int pid; };
+static int opens, sent, cancelled;
+static bool gs8_links;
+#define mutex_lock spin_lock
+#define mutex_unlock spin_unlock
+#define cancel_delayed_work_sync(w) do { assert(!gs8_stream_lock); ++cancelled; } while (0)
+#define hid_get_drvdata(h) ((h)->data)
+static int hid_hw_open(struct hid_device *h) {assert(h && !opens); ++opens; return 0;}
+static void hid_hw_close(struct hid_device *h) {assert(h && opens==1); --opens;}
+static void hid_hw_request(struct hid_device *h,struct hid_report *r,int req)
+{
+	assert(h && req==9 && r->id==15 && !gs8_stream_lock);
+	assert(r->field[0]->value[0]==(sent%2 ? 0xf2 : 0x0b));
+	for(int i=1;i<63;i++) assert(!r->field[0]->value[i]);
+	++sent;
+}
+/* IMPLEMENTATION */
+
+static void lifecycle(void)
+{
+	struct fake_interface iface = {0}, other = {0};
+	struct input_dev sensor={0},pad={.pad=true};
+	spinlock_t rx=false;
+	bool ready=true;
+	struct gs8_feed s={.pad=&pad,.sensor=&sensor,.rx_lock=&rx,.reading=&ready,.published=&ready};
+	struct hid_field field={.report_size=8,.report_count=63,.maxusage=63,.usage={{0xff000001}}};
+	struct hid_report output={.type=1,.id=15,.maxfield=1,.size=504,.field={&field}};
+	struct hid_report input={.type=0,.id=18};
+	struct gs8_port p={.output=&output,.phantom=true};
+	struct hid_device hid={.data=&p,.product=0x0928,.dev={&other.dev}};
+	struct gs8_pair pair={.if1=&iface,.feed=&s,.pid=0x0928};
+	u8 d[64]={0x12,128,128,128,128,8,[22]=32,[60]=24,[63]=3};
+
+	p.hid=&hid;
+	hid.report_enum[1].report_id_hash[15]=&output;
+	assert(gs8_vendor(&hid,1,15)==&output);
+	field.report_count=62;
+	assert(!gs8_vendor(&hid,1,15));
+	field.report_count=63;
+	field.usage[0].hid=0x10001;
+	assert(!gs8_vendor(&hid,1,15));
+	field.usage[0].hid=0xff000001;
+	assert(gs8_link(&pair,&p)==-ENODEV && !opens);
+	hid.dev.parent=&iface.dev;
+	assert(!gs8_link(&pair,&p) && opens);
+	assert(gs8_link(&pair,&p)==-ENODEV && opens==1);
+	for(int i=0;i<32;i++){
+		gs8_heartbeat(&p.heartbeat.work);
+		gs8_heartbeat(&p.heartbeat.work);
+		assert(gs8_raw(&hid,&input,d,sizeof(d))==0);
+		assert(s.live && s.keys==15);
+		input.id=16;
+		assert(!gs8_raw(&hid,&input,d,1) && s.live);
+		input.id=18;
+		gs8_hid_pm(&hid,true);
+		silent(&s);
+		gs8_raw(&hid,&input,d,sizeof(d));
+		silent(&s);
+		s.paused=true; /* HID resumes before IF0. */
+		gs8_hid_pm(&hid,false);
+		gs8_heartbeat(&p.heartbeat.work);
+		assert(sent==2*i+2 && !s.enabled);
+		s.paused=false;
+		gs8_refresh(&p);
+	}
+	assert(cancelled==64);
+	gs8_unlink(&s);
+	assert(!opens && !p.feed && !s.port);
+	gs8_raw(&hid,&input,d,sizeof(d));
+	silent(&s);
+	puts("PASS: HID ownership, heartbeat, simultaneous buttons, suspend/resume and teardown");
+}
+
+int main(void)
+{
+    const unsigned products[][2]={{0x0927,0x0928},{0x1034,0x1035},{0x0913,0x0914},{0x1032,0x1033},
+                                  {0x10c5,0x10c6},{0x10c7,0x10c8},{0x10b7,0x10b9}};
+    for(int i=0;i<ARRAY_SIZE(products);i++){
+        fixture(products[i][0],864);
+        fixture(products[i][1],1728);
+    }
+    lifecycle();
+    return 0;
+}

@@ -51,14 +51,15 @@ static bool gs8_tick_ok(u16 previous, u16 now)
  */
 static u8 gs8_command(bool phantom, bool live, unsigned int *wakeup)
 {
-	if (live || !phantom)
+	if (live || !phantom) {
 		*wakeup = 0;
-	else if (!*wakeup) {
+		return 0xf2;
+	}
+	if (!*wakeup) {
 		*wakeup = 5;
 		return 0x0b;
-	} else {
-		--*wakeup;
 	}
+	--*wakeup;
 	return 0xf2;
 }
 
@@ -66,7 +67,7 @@ struct gs8_port;
 struct gs8_feed {
 	struct gs8_port *port;
 	struct input_dev *sensor, *pad;
-	spinlock_t *rx_lock;
+	spinlock_t *rx_lock; /* IF0 gamepad publication and button events */
 	const bool *published, *reading;
 	struct delayed_work timeout;
 	unsigned long deadline;

@@ -124,6 +124,9 @@ test-public-readme:
 	$(PYTHON) -B tests/test_public_readme.py
 
 test-alpha:
+	$(PYTHON) -IB experimental/gs8_motion/test_adapter.py
+	$(PYTHON) -B experimental/gs8_motion/test_manage.py
+	$(PYTHON) -IB experimental/gs8_motion/test_motion.py
 	$(PYTHON) -B scripts/sync_g7_receivers.py
 	$(PYTHON) -B tests/test_tmr_maintenance.py
 	$(PYTHON) -B tests/test_tmr_usb_framing.py

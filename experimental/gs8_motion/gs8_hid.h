@@ -8,7 +8,6 @@
 #define GS8_HID_H
 
 #include <linux/hid.h>
-#include <linux/version.h>
 
 struct gs8_port {
 	struct list_head node;
@@ -32,6 +31,7 @@ struct gs8_pair {
 	struct gs8_feed *feed;
 	unsigned int pid;
 };
+
 static LIST_HEAD(gs8_pairs);
 
 /* Enforce the exact vendor report format again in the kernel. */
@@ -312,7 +312,7 @@ static int gs8_hid_resume(struct hid_device *hid)
 
 static int gs8_hid_reset_resume(struct hid_device *hid)
 {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+#ifdef GS8_HAS_HID_INPUT_RESET
 	if (hid->claimed & HID_CLAIMED_INPUT)
 		hidinput_reset_resume(hid);
 #endif
@@ -320,12 +320,22 @@ static int gs8_hid_reset_resume(struct hid_device *hid)
 }
 
 /* No MODULE_DEVICE_TABLE. The checked service loads both halves together. */
-#define GS8_PAIR(a, b) { HID_USB_DEVICE(GS8_VENDOR, a) }, { HID_USB_DEVICE(GS8_VENDOR, b) }
 static const struct hid_device_id gs8_hid_ids[] = {
-	GS8_PAIR(0x0927, 0x0928), GS8_PAIR(0x0913, 0x0914),
-	GS8_PAIR(0x1032, 0x1033), GS8_PAIR(0x1034, 0x1035),
-	GS8_PAIR(0x10b7, 0x10b9), GS8_PAIR(0x10c5, 0x10c6),
-	GS8_PAIR(0x10c7, 0x10c8), {}
+	{ HID_USB_DEVICE(GS8_VENDOR, 0x0927) },
+	{ HID_USB_DEVICE(GS8_VENDOR, 0x0928) },
+	{ HID_USB_DEVICE(GS8_VENDOR, 0x0913) },
+	{ HID_USB_DEVICE(GS8_VENDOR, 0x0914) },
+	{ HID_USB_DEVICE(GS8_VENDOR, 0x1032) },
+	{ HID_USB_DEVICE(GS8_VENDOR, 0x1033) },
+	{ HID_USB_DEVICE(GS8_VENDOR, 0x1034) },
+	{ HID_USB_DEVICE(GS8_VENDOR, 0x1035) },
+	{ HID_USB_DEVICE(GS8_VENDOR, 0x10b7) },
+	{ HID_USB_DEVICE(GS8_VENDOR, 0x10b9) },
+	{ HID_USB_DEVICE(GS8_VENDOR, 0x10c5) },
+	{ HID_USB_DEVICE(GS8_VENDOR, 0x10c6) },
+	{ HID_USB_DEVICE(GS8_VENDOR, 0x10c7) },
+	{ HID_USB_DEVICE(GS8_VENDOR, 0x10c8) },
+	{}
 };
 
 static struct hid_driver gs8_hid_driver = {

@@ -31,7 +31,6 @@
 	.bInterfaceClass = USB_CLASS_VENDOR_SPEC, .bInterfaceSubClass = 0x5d, \
 	.bInterfaceProtocol = 1, .bInterfaceNumber = 0 }
 #define GS8_ANY_REVISION(p) GS8_DEVICE(p, 0x0000, 0xffff)
-#define GS8_EXACT_REVISION(p, v) GS8_DEVICE(p, v, v)
 
 static const struct usb_device_id gs8_ids[] = {
 	GS8_ANY_REVISION(0x10c7), GS8_ANY_REVISION(0x10c8), /* Nioh 3 */
@@ -40,8 +39,8 @@ static const struct usb_device_id gs8_ids[] = {
 	GS8_ANY_REVISION(0x10b7), GS8_ANY_REVISION(0x10b9), /* Championship */
 	GS8_ANY_REVISION(0x1034), GS8_ANY_REVISION(0x1035), /* Black */
 	GS8_ANY_REVISION(0x0913), GS8_ANY_REVISION(0x0914), /* White */
-	GS8_EXACT_REVISION(0x0927, 0x0229), /* Phantom Blade Zero cable */
-	GS8_EXACT_REVISION(0x0928, 0x0137), /* Phantom Blade Zero receiver */
+	GS8_DEVICE(0x0927, 0x0229, 0x0229), /* Phantom Blade Zero cable */
+	GS8_DEVICE(0x0928, 0x0137, 0x0137), /* Phantom Blade Zero receiver */
 	{}
 };
 

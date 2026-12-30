@@ -486,5 +486,20 @@ class KernelToolchainTests(unittest.TestCase):
         self.assertIn('Module declares unexpected automatic USB aliases', report['validation_errors'])
 
 
+class AnalyzeCommand(unittest.TestCase):
+    def test_single_object_module_analyzes_clang_only(self):
+        with patch.object(sys, 'path', [str(ROOT / 'scripts'), *sys.path]):
+            from analyze_kernel import compiler_args
+        source = Path('/build/kernel/gs8_motion.c')
+        saved = f'/usr/bin/clang -Wp,-MMD,./.gs8_motion.o.d -DMODULE -c -o gs8_motion.o {source}'
+        for suffix in ('', ' ; /usr/bin/ld.lld -m elf_x86_64 ; objtool --link gs8_motion.o'):
+            self.assertEqual(compiler_args(saved + suffix, source),
+                             ['/usr/bin/clang', '-DMODULE', str(source)])
+        for invalid in (saved.replace('clang', 'gcc'), saved.replace('motion.o', 'wrong.o'),
+                        saved.replace(' -c', ' ; -c'), saved.replace(str(source), '/other.c')):
+            with self.assertRaises(ValueError):
+                compiler_args(invalid, source)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

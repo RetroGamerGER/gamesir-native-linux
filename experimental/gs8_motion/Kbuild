@@ -2,3 +2,7 @@
 # Standalone opt-in test module. Never linked into gs_native.
 obj-m := gs8_motion.o
 ccflags-y += -Werror
+# The LTS HID core has no exported reset helper. Check the actual headers.
+ifneq ($(shell grep -w hidinput_reset_resume $(srctree)/include/linux/hid.h),)
+ccflags-y += -DGS8_HAS_HID_INPUT_RESET
+endif

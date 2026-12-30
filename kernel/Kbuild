@@ -2,3 +2,7 @@
 obj-m := gs_native.o gs8_motion.o
 gs_native-y := gs_native_usb.o gs_protocol.o gs_sensor.o gs_runtime.o gs_startup.o gs_hid.o
 ccflags-y += -Werror
+# The LTS HID core has no exported reset helper. Check the actual headers.
+ifneq ($(shell grep -w hidinput_reset_resume $(srctree)/include/linux/hid.h),)
+ccflags-y += -DGS8_HAS_HID_INPUT_RESET
+endif
