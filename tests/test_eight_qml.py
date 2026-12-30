@@ -53,7 +53,7 @@ class EightStub(QObject):
                          battery=81, charging=True, buttons=['A', 'L4', 'R5', 'Down'],
                          lx=.28, ly=-.52, rx=-.35, ry=.46, lt=.42, rt=1., settings=config,
                          message='', hint='USB 3537:1035 · 2,4 GHz', status='Verbunden · Testphase',
-                         version='0.1.0.alpha39')
+                         version='0.1.0.alpha40')
 
     def push(self, **data):
         self.data.update(data)
@@ -315,6 +315,22 @@ class EightDashboardTests(unittest.TestCase):
         self.api.push(linuxMotion=False, gyro=[0, 0, 0])
         self.assertFalse(status.isVisible())
         self.click('Cancel')
+        self.assertFalse(self.api.calls)
+
+    def test_autonomous_motion_is_separate_from_optional_hid_access(self):
+        self.api.push(pid='0928', connected=False, canSave=False, canRead=True, settings={},
+                      status='Gyro aktiv', linuxMotion=True, autonomous=True, canSwitch=True,
+                      motionHint='Linux-Gyro aktiv, auch bei geschlossener App.')
+        self.assertIn('geschlossener App', self.item('Hint').property('text'))
+        self.assertIn('Treiber', self.item('Switch').property('text'))
+        for language, button, note in (('De', 'Profil & Live-Test', 'selbstständig'),
+                                       ('En', 'Profile & live test', 'independently')):
+            self.click(language)
+            self.assertEqual(self.item('Connect').property('text'), button)
+            self.click('Connect')
+            self.assertIn(note, self.item('Explanation').property('text'))
+            self.assertNotIn('500 ms', self.item('Explanation').property('text'))
+            self.click('Cancel')
         self.assertFalse(self.api.calls)
 
     def test_grip_pulse_requires_current_live_identity(self):

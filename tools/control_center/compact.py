@@ -528,7 +528,7 @@ class CompactModel(QObject):
 
             def compare():
                 from package_alpm import version_compare
-                available = not eight and bool(installed) and version_compare(TARGET, installed) > 0
+                available = bool(installed) and version_compare(TARGET, installed) > 0
                 local = 'bundled' if available else ''
                 if self.update is None:
                     return 'offline', local, '', None

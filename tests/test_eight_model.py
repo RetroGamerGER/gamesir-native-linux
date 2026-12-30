@@ -11,6 +11,7 @@ from test_desktop_ui import Controller, fixture
 from test_eight_settings import Pad
 from compact import CompactModel, EMPTY
 from desktop_client import DesktopController
+from desktop_plan import TARGET
 from desktop_ui import create_desktop
 from eight_hid import EXPERIMENTAL_MOTION, WIRED
 from eight_model import EightModel, Channel, EightError, inventory
@@ -111,6 +112,64 @@ class Desktop8K(unittest.TestCase):
         self.assertEqual(self.eight.view['settings']['rate'], 1000)
         self.assertFalse(self.reader.sample.called)
         self.access.authorize.assert_not_called()
+
+    def test_driver_motion_visible_without_hid_connection_or_permission(self):
+        self.info.update(pid='0928', kind='receiver', name='Phantom Blade Zero',
+                         motionDriver=True, autonomous=True, motionRevision='0137')
+        self.access.usb_status.return_value = 'ready'
+        with patch('eight_model.motion_state') as state:
+            self.open('missing', installed=TARGET)
+            for value, de, en in (('live', 'auch bei geschlossener App', 'even with the app closed'),
+                                  ('waiting', 'wartet', 'waiting'), ('stopped', 'gestoppt', 'stopped'),
+                                  ('', 'nicht bestätigt', 'unconfirmed')):
+                with self.subTest(state=value):
+                    state.return_value = value
+                    self.eight.poll()
+                    self.wait(lambda: self.eight.task is None)
+                    self.assertFalse(self.eight.view['connected'])
+                    self.assertFalse(self.eight.view['canSave'])
+                    self.assertFalse(self.eight.view['canGyro'])
+                    self.assertEqual(self.eight.view['linuxMotion'], value == 'live')
+                    self.setup.setLanguage('de')
+                    self.assertIn(de, self.eight.view['motionHint'])
+                    self.setup.setLanguage('en')
+                    self.assertIn(en, self.eight.view['motionHint'])
+            self.factory.assert_not_called()
+            self.access.authorize.assert_not_called()
+            state.return_value = 'live'
+            self.factory.side_effect = EightError('permission')
+            self.eight.reload()
+            self.ready()
+            self.assertTrue(self.eight.view['needsAccess'])
+            self.assertTrue(self.eight.view['linuxMotion'])
+            self.info.clear()
+            self.channel.next_scan = 0
+            self.eight.poll()
+            self.wait(lambda: self.eight.task is None)
+            self.assertFalse(self.eight.view.get('linuxMotion'))
+            self.assertFalse(self.eight.view['motionHint'])
+            self.access.authorize.assert_not_called()
+
+    def test_driver_update_from_8k_is_visible_and_requires_review(self):
+        old = '0.1.0.alpha3-38'
+        self.open('repair', version=TARGET, installed=old, auto_update=True)
+        self.assertIn('-39', self.eight.view['motionHint'])
+        self.eight.updates()
+        self.wait(lambda: not self.setup.compact.task)
+        self.assertEqual(self.setup.compact.update_status, 'bundled')
+        line = self.engine.window.findChild(QObject, 'compactUpdateDriver')
+        self.assertIn(old, line.property('text'))
+        self.assertIn(TARGET, line.property('text'))
+        self.engine.window.findChild(QObject, 'compactDialog').close()
+        self.wait(lambda: self.eight.allowed())
+        self.engine.window.findChild(QObject, 'eightSwitch').click()
+        self.wait(lambda: not self.setup.job)
+        self.assertFalse(self.eight.visible)
+        self.assertIn('repair', self.setup.actions())
+        self.engine.window.findChild(QObject, 'compactManage').click()
+        self.engine.window.findChild(QObject, 'compactRepair').click()
+        self.wait(lambda: self.setup.review == 'repair')
+        self.assertFalse(self.driver.writes)
 
     def test_profile_save_and_rate_reconnect(self):
         self.open(distribution='garuda')

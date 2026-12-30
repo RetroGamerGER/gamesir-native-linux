@@ -36,7 +36,7 @@ class Handoff(unittest.TestCase):
         self.addCleanup(self.system.doCleanups)
         self.system.setUp()
         self.system.uid = 0
-        self.system.package()
+        self.system.package(VERSION)
         self.system.build()
         self.system.fields['UnitFileState'] = 'enabled'
         self.system.stub(rt, '_manager', self.request)
@@ -224,6 +224,8 @@ class Handoff(unittest.TestCase):
         host.unresolved_ownership = lambda **kw: bool(rt._saved()['leases'])
         host.native_bindings = lambda: list(rt.DRIVER.glob('*:*'))
         host.module_loaded = lambda: rt.MODULE.is_dir()
+        # This predecessor fixture has no separately installed 8K trial.
+        host.motion_loaded = lambda: False
         host.module_references = lambda: int(self.failure == 'reference')
         self.diagnostic = io.StringIO()
         with (patch.object(remove, 'Host', return_value=host), patch.object(sys, 'argv', ['hook', mode]),
@@ -239,7 +241,7 @@ class Handoff(unittest.TestCase):
         inode = self.interface.stat().st_ino
         previous_version = '0.1.0.alpha3-27' if self.native == '106b' else VERSION
         previous = rt.pre_change('repair', previous_version)
-        witness = rt.handover_snapshot(previous)
+        witness = rt.handover_snapshot(previous, previous_version)
         self.assertEqual(witness, (71, {PORT: old.token}))
         self.assertEqual(self.guard(), 0, self.diagnostic.getvalue())
         self.assertIsNone(self.host.scan()[PORT].driver)
@@ -247,6 +249,7 @@ class Handoff(unittest.TestCase):
         self.assertTrue(rt._saved()['paused'])
         if self.failure == 'different-device':
             (self.device / 'devnum').write_text('12')
+        self.system.unit(desktop.VERSION)
         result = rt.finish_change('repair', self.system.release, desktop.VERSION, self.system.steps.append,
                                   prior_paused=previous, replaced=True, warm=witness,
                                   previous_source='A' * 24 if previous_version != desktop.VERSION else None,

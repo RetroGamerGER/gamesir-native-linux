@@ -110,7 +110,7 @@ class MotionTests(unittest.TestCase):
             self.assertIsNone(imu.unpack(bad))
 
     def test_rollover_preserves_every_sample_and_ignores_duplicates(self):
-        stream = imu.Motion(None, False)
+        stream = imu.Motion()
         for i in range(5):
             stream.push(movement(65000 + 1728 * i), 3.)
         p = stream.take(3.)
@@ -126,7 +126,7 @@ class MotionTests(unittest.TestCase):
         self.assertEqual(stream.take(3.21), {})
 
     def test_gap_and_stalled_queue(self):
-        stream = imu.Motion(None, False)
+        stream = imu.Motion()
         stream.push(movement(2000), 0.)
         stream.take(0.)
         stream.push(movement(2864), .004)
@@ -144,39 +144,16 @@ class MotionTests(unittest.TestCase):
         self.assertGreaterEqual(p['motion'][0][0], 1.8)
         self.assertLessEqual(p['motion'][-1][0], 2.)
 
-    def test_feed_failures_never_stop_local_motion_or_retry_per_frame(self):
-        stream = imu.Motion(None, True)
-        with patch.object(imu, 'open_feed', side_effect=PermissionError) as op:
-            for i in range(8):
-                stream.push(movement(i*864), .004*i)
-                sample = stream.take(.004*i)
-                self.assertFalse(sample['linuxMotion'])
-                self.assertEqual(sample['gyro'][0], 1000)
-            op.assert_called_once()
-
-    def test_feed_close_and_short_write(self):
-        stream = imu.Motion(None, True)
-        with patch.object(imu, 'open_feed', return_value=33), patch.object(
-                imu, 'os', SimpleNamespace(write=lambda fd, data: 63, close=lambda fd: closed.append(fd))):
-            closed = []
-            stream.push(movement(1000), 2.)
-            self.assertFalse(stream.take(2.)['linuxMotion'])
-            stream.reset()
-            self.assertEqual(closed, [33])
-
-    def test_feed_never_follows_a_different_interface(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / '3-2:1.0').mkdir()
-            (root / '3-2:1.0/driver').symlink_to(root / 'gs8_motion')
-            (root / 'gs8-motion-3-2').mkdir()
-            (root / 'gs8-motion-3-2/device').symlink_to(root)
-            with patch.object(imu, 'MISC', root), patch.object(imu, 'DEV', root):
-                device = root / '3-2'
-                device.mkdir()
-                (root / '3-2:1.0').rename(device / '3-2:1.0')
-                with self.assertRaises(ValueError):
-                    imu.open_feed(device)
+    def test_local_motion_cannot_announce_linux_or_retain_raw_reports(self):
+        stream = imu.Motion()
+        stream.push(movement(1000), 2.)
+        self.assertNotIn(movement(1000), stream.pending[0])
+        sample = stream.take(2.)
+        self.assertEqual(sample['gyro'][0], 1000)
+        self.assertNotIn('linuxMotion', sample)
+        self.assertNotIn('linuxMotionState', sample)
+        self.assertFalse(hasattr(imu, 'open_feed'))
+        self.assertFalse(hasattr(stream, '_send'))
 
 
 class Nodes(dict):
@@ -429,18 +406,109 @@ class Session(Rig):
         owner.unlink()
         owner.symlink_to(self.root/'gs8_motion')
         self.assertEqual(old.sample()['error'], 'changed')
-        sent, closed = [], []
-        with patch.object(imu, 'open_feed', return_value=74), patch.object(
-                imu, 'os', SimpleNamespace(write=lambda fd, d: sent.append((fd, d)) or len(d),
-                                         close=lambda fd: closed.append(fd))):
-            fresh = self.session()
-            self.assertTrue(fresh.sample()['linuxMotion'])
-            self.assertEqual(sent, [(74, movement(1000))])
-            self.queue.append(movement(2728))
+        path = owner.with_name('motion_state')
+        path.write_text('live\n')
+        sent = list(self.writes)
+        fresh = self.session()
+        self.assertTrue(fresh.info['autonomous'])
+        self.assertEqual(h.motion_state(fresh.info), 'live')
+        self.queue.append(movement(1000))
+        self.assertTrue(fresh.sample()['linuxMotion'])
+        for i, state in enumerate(('waiting', 'stopped', 'live'), 1):
+            self.advance(.1)
+            path.write_text(state)
+            self.queue.append(movement(1000 + 1728 * i))
+            sample = fresh.sample()
+            self.assertEqual(h.scan(), fresh.info)
+            self.assertEqual(h.motion_state(fresh.info), state)
+            self.assertEqual(sample['linuxMotionState'], state)
+            self.assertEqual(sample['linuxMotion'], state == 'live')
+            self.assertTrue(sample['gyro'])
+        self.assertEqual(self.writes, sent)
+        (usb/'devnum').write_text('22')
+        self.assertEqual(h.motion_state(fresh.info), '')
+        self.assertEqual(fresh.sample()['error'], 'changed')
+        self.assertEqual(self.writes, sent)
+
+    def bind_motion(self, state='live'):
+        usb = self.create('0928')
+        (usb / 'bcdDevice').write_text('0137')
+        owner = usb / '3-2.1:1.0/driver'
+        owner.unlink()
+        owner.symlink_to(self.root/'gs8_motion')
+        path = owner.with_name('motion_state')
+        if state is not None:
+            path.write_text(state)
+        return path
+
+    def test_native_sampling_never_starts_an_extra_heartbeat_or_sends_sensor_data(self):
+        path = self.bind_motion()
+        info = h.scan()
+        self.assertEqual(h.motion_state(info), 'live')
+        self.assertFalse(self.writes or self.opens)
+        s = self.session()
+        for i in range(90):
+            self.advance(1 / 30)
+            self.queue.append(movement(2000 + i * 1728))
+            self.assertTrue(s.sample()['linuxMotion'])
+        self.assertFalse(self.writes)
+        self.assertEqual(s.profile(), 1)
+        self.assertEqual(s.read(1, 46, 1), b'\x02')
+        self.assertTrue(s.write(1, 46, b'\x05'))
+        self.assertTrue(s.pulse('left'))
+        self.assertEqual([x[1] for x in self.writes], [11, 4, 11, 3, 32, 32])
+        s.close()
+        self.assertEqual(h.motion_state(info), 'live')
+        self.assertEqual(path.read_text(), 'live')
+        self.assertEqual(len(self.opens), 1)
+        self.assertEqual(self.closed, [55])
+
+    def test_motion_status_rejects_malformed_unverified_and_missing_state(self):
+        path = self.bind_motion()
+        s = self.session()
+        for bad in ('Live', '1', 'true', 'live now', 'live\nstopped', 'x'*257):
+            path.write_text(bad)
+            self.assertEqual(h.motion_state(s.info), '')
+            self.queue.append(movement(1000))
+            sample = s.sample()
+            self.assertFalse(sample['linuxMotion'])
+            self.assertTrue(sample['gyro'])
+        path.unlink()
+        self.assertEqual(s.sample()['error'], 'changed')
+        self.assertEqual(h.motion_state(s.info), '')
+        path.symlink_to(self.root/'boot')
+        self.assertEqual(h.motion_state(s.info), '')
+        self.assertFalse(self.writes)
+
+    def test_motion_status_rejects_wrong_descriptor_and_stale_device(self):
+        path = self.bind_motion()
+        info = h.scan()
+        self.assertEqual(h.motion_state(info), 'live')
+        desc, = self.usb.glob('*/*:1.1/*/report_descriptor')
+        desc.write_bytes(DESCRIPTOR[:-4])
+        self.assertEqual(h.motion_state(info), '')
+        desc.write_bytes(DESCRIPTOR)
+        old = h._state
+        def replace_device(usb):
+            state = old(usb)
             (usb/'devnum').write_text('22')
-            self.assertEqual(fresh.sample()['error'], 'changed')
-            self.assertEqual(len(sent), 1)
-            self.assertEqual(closed, [74])
+            return state
+        with patch.object(h, '_state', side_effect=replace_device):
+            self.assertEqual(h.motion_state(info), '')
+        self.assertEqual(h.motion_state(h.scan()), 'live')
+        self.assertFalse(self.writes or self.opens)
+
+    def test_legacy_module_can_still_configure_but_never_claim_linux_motion(self):
+        path = self.bind_motion(None)
+        s = self.session()
+        self.message = movement(1000)
+        self.assertFalse(s.info['autonomous'])
+        self.assertEqual(h.motion_state(s.info), '')
+        self.assertFalse(s.sample()['linuxMotion'])
+        self.assertEqual([x[1] for x in self.writes], [11, 242])
+        self.assertTrue(s.profile())
+        path.write_text('live')
+        self.assertEqual(s.sample()['error'], 'changed')
 
     def test_experimental_revision_and_layout_guards_preserve_vendor_hid(self):
         usb = self.create('1035', layout=True)

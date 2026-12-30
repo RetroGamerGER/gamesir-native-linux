@@ -45,7 +45,9 @@ Popup {
             sticks: "Sticks", triggers: t("Trigger", "Triggers"), paddles: t("Zusatztasten", "Extra buttons"),
             vibration: "Vibration", light: t("Beleuchtung", "Lighting"),
             gyro: canGyro ? "Gyro" : t("Gyro-Ziel", "Gyro target"),
-            connect: t("8K verbinden?", "Connect 8K?"), grant: t("Zugriff erlauben?", "Allow access?"),
+            connect: info.autonomous ? t("Profil und Eingaben lesen?", "Read profile and inputs?")
+                                    : t("8K verbinden?", "Connect 8K?"),
+            grant: t("Zugriff erlauben?", "Allow access?"),
             phantom: t("Phantom Blade Zero einrichten?", "Set up Phantom Blade Zero?"),
             revoke: t("Zugriff entfernen?", "Remove access?"),
             rate: t("Abfragerate ändern?", "Change polling rate?"),
@@ -56,6 +58,9 @@ Popup {
     function explanation() {
         switch (group) {
         case "connect":
+            if (info.autonomous)
+                return t("Die App liest Profil und Eingaben für die Live-Anzeige. Der Treiber erfasst den Gyro selbstständig. Deine Einstellungen bleiben unverändert.",
+                         "The app reads your profile and inputs for the live display. The driver handles the gyro independently. Your settings stay unchanged.")
             return t("Die App sendet dem Controller alle 500 ms ein Signal und liest Eingaben und Einstellungen. Die 8K-Unterstützung ist experimentell. Es werden keine Profile geändert.",
                      "The app sends a signal to the controller every 500 ms and reads inputs and settings. 8K support is experimental. Profiles remain unchanged.")
         case "phantom":
@@ -88,8 +93,8 @@ Popup {
             if (canGyro)
                 return t("Drehe den Controller. Der Würfel reagiert unabhängig von der Stick-Zuordnung. „Zentrieren“ setzt nur die Ansicht zurück.",
                          "Turn the controller. The cube works independently of stick mapping. Recenter resets the view only.")
-            return t("Der Controller überträgt Bewegungen auf einen Stick. Das ist eine Einstellung im Controller, ohne separate Gyro-Achsen für Linux.",
-                     "The controller maps movement to a stick. This on-device setting provides no separate gyro axes for Linux.")
+            return t("Optional für Spiele ohne Gyro-Unterstützung. Die Stick-Zuordnung im Controller ist unabhängig vom Linux-Gyro.",
+                     "Optional for games without gyro support. Stick mapping on the controller is independent of the Linux gyro.")
         case "light":
             return t("Die Beleuchtung gilt für alle Profile. Farbton und Sättigung stellen den statischen Leuchtring ein.",
                      "Lighting applies to all profiles. Hue and saturation adjust the static light ring.")

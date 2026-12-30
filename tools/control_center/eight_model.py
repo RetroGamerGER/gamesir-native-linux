@@ -10,7 +10,8 @@ from PySide6.QtGui import QGuiApplication
 from compact import EMPTY, Task
 from compact_catalog import APP_VERSION
 from desktop_inputs import unrecognized_usb
-from eight_hid import EXPERIMENTAL_MOTION, PHANTOM, EightError, Session, scan
+from desktop_plan import TARGET
+from eight_hid import EXPERIMENTAL_MOTION, PHANTOM, EightError, Session, motion_state, scan
 from gyro_pose import GyroPose
 import eight_access
 import eight_settings
@@ -147,6 +148,11 @@ class Channel:
         except Exception:
             self.close()
             message = 'uncertain' if action in ('profile', 'save') else 'protocol'
+        if not self.session and info.get('autonomous'):
+            # Keep changing sensor status out of the USB identity and settings
+            # fingerprint. A live Linux sensor needs no open HID session here.
+            state = motion_state(info)
+            sample = dict(sample, linuxMotionState=state, linuxMotion=state == 'live')
         if refresh:
             status = getattr(self.access, 'usb_status', lambda: 'missing')()
             self.usb = status if isinstance(status, str) else 'missing'
@@ -508,11 +514,32 @@ class EightModel(QObject):
                           'Reconnect the cable or receiver. In HID mode hold View + Menu for 2 seconds.')
             elif not live and setup:
                 hint = tr('USB einmalig für Kabel und Funk einrichten.', 'Set up USB once for wired and wireless use.')
+        motion_hint = ''
+        if can and kind in ('wired', 'receiver'):
+            state = self.sample.get('linuxMotionState')
+            if state == 'live':
+                if not live:
+                    status = tr('Gyro aktiv', 'Gyro active')
+                motion_hint = tr('Linux-Gyro aktiv, auch bei geschlossener App.',
+                                 'Linux gyro active, even with the app closed.')
+            elif state == 'waiting':
+                motion_hint = tr('Der Treiber wartet auf Gyro-Daten.', 'Driver waiting for gyro data.')
+            elif state == 'stopped':
+                motion_hint = tr('Der Linux-Gyro ist gestoppt.', 'Linux gyro stopped.')
+            elif self.info.get('autonomous'):
+                motion_hint = tr('Linux-Gyro nicht bestätigt.', 'Linux gyro unconfirmed.')
+            elif self.setup.snapshot.get('installed') == TARGET or self.setup.snapshot.get('state') == 'newer':
+                motion_hint = tr('Linux-Gyro inaktiv. Treiber und USB-Verbindung prüfen.',
+                                 'Linux gyro inactive. Check the driver and USB connection.')
+            else:
+                motion_hint = tr('Gyro ohne App erfordert Treiber -39 oder neuer.',
+                                 'Gyro without the app requires driver -39 or later.')
         message = _NOTES.get(self.action or self.note, ('', ''))[0 if de else 1]
         return dict(self.sample, visible=self.visible, available=bool(self.info or self.rule), de=de,
                     pid=self.info.get('pid', ''), name=self.info.get('name', ''), kind=kind,
                     instance=self.info.get('instance', ''), port=self.info.get('port', ''),
                     status=status, hint=hint, message=message, busy=bool(self.action), canRead=can,
+                    motionHint=motion_hint, autonomous=bool(self.info.get('autonomous')),
                     canSave=kind in ('receiver', 'wired') and live and bool(self.settings),
                     canGyro=self.gyro_seen and live, experimentalMotion=experimental,
                     charging=self.sample.get('charging', False), settings=self.settings,

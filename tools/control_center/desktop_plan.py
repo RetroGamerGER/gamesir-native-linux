@@ -26,12 +26,13 @@ LOCAL_34 = '0.1.0.alpha3-34'
 PUBLIC_35 = '0.1.0.alpha3-35'
 PUBLIC_36 = '0.1.0.alpha3-36'
 PUBLIC_37 = '0.1.0.alpha3-37'
+PUBLIC_38 = '0.1.0.alpha3-38'
 BOOT_PREDECESSORS = (LEGACY, PREVIOUS)
-HANDOVER_PREDECESSORS = (PUBLIC_25, PUBLIC_26, LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31, PUBLIC_32, LOCAL_33, LOCAL_34, PUBLIC_35, PUBLIC_36, PUBLIC_37)
+HANDOVER_PREDECESSORS = (PUBLIC_25, PUBLIC_26, LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31, PUBLIC_32, LOCAL_33, LOCAL_34, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38)
 PREDECESSORS = (*BOOT_PREDECESSORS, *HANDOVER_PREDECESSORS)
-TARGET = '0.1.0.alpha3-38'
+TARGET = '0.1.0.alpha3-39'
 HANDOVER_VERSIONS = (*HANDOVER_PREDECESSORS, TARGET)
-SOURCE = '6d3ea3b757ba3d6fc77ef50c81a7b8c53e8746c7'
+SOURCE = 'c95627bf7d685758adebb27a76d1a134d1eea717'
 # Revision 25 introduced in-place handover for managed receivers.
 OLD_GUARDS = {
     'usr/lib/gamesir-native/prepare_remove.py': 'e0409e421cea644f1db05947cd16afbdd30bf4e51c2d141c6bc2d3d92f02547f',
@@ -40,7 +41,7 @@ OLD_GUARDS = {
 }
 HANDOVER_GUARDS = {**OLD_GUARDS, 'usr/lib/gamesir-native/prepare_remove.py':
                '00fe61b615a93b8df2ec132d782916aad2d417fefaea0e65c304296c1b195b5c'}
-GUARD_FILES = {**HANDOVER_GUARDS, 'usr/lib/gamesir-native/prepare_remove.py':
+PREVIOUS_GUARD_FILES = {**HANDOVER_GUARDS, 'usr/lib/gamesir-native/prepare_remove.py':
                '198088e0d3eaec00458e01f1b32ab3dce32229ff5fdbd3876119b4fcee515bff'}
 ACTIVATION_FILES = {
     'usr/lib/gamesir-native/activate_first_install.py': '8629bfdc89f34fc9c0cd28495703472cfa2b66754ffebb9aae47348f28f0d803',
@@ -51,11 +52,15 @@ GUARDS = {version: OLD_GUARDS for version in HISTORY}
 for version in BOOT_PREDECESSORS:
     GUARDS[version] = {**OLD_GUARDS, **ACTIVATION_FILES}
 for version in HANDOVER_PREDECESSORS:
-    guards = GUARD_FILES if version in (PUBLIC_35, PUBLIC_36, PUBLIC_37) else HANDOVER_GUARDS
+    guards = PREVIOUS_GUARD_FILES if version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38) else HANDOVER_GUARDS
     GUARDS[version] = {**guards, **ACTIVATION_FILES}
-GUARDS[TARGET] = {**GUARD_FILES, **ACTIVATION_FILES}
-REVIEW = Review('core', TARGET, 'cd9435c173dc110d30c51187a508c6f30ec900a033c17d94ec8084e43646fece',
-                2159738, SOURCE, 'vlocal-38', DEPENDENCIES, HISTORY, tuple(GUARD_FILES.items()))
+GUARD_FILES = {**PREVIOUS_GUARD_FILES, 'usr/lib/gamesir-native/prepare_remove.py':
+               'bd01be1eca0daf6d719aabf790c86078d6aff75355ea469bcdb39286ace66c52'}
+TARGET_ACTIVATION_FILES = {**ACTIVATION_FILES, 'usr/lib/gamesir-native/activate_first_install.py':
+                           'f5111632c2a7ff646775d6ba0ca183b30ed6b007e253891ab7fa98a584453297'}
+GUARDS[TARGET] = {**GUARD_FILES, **TARGET_ACTIVATION_FILES}
+REVIEW = Review('core', TARGET, '2b152b32c5b26f804b3ff1632fb3aa1e04f4458c19cf429179efbcbe65a988bf',
+                2545238, SOURCE, 'vlocal-39', DEPENDENCIES, HISTORY, tuple(GUARD_FILES.items()))
 CORE_ACTIONS = ('install', 'repair', 'remove')
 MANAGER_ACTIONS = ('pause', 'resume', 'recover')
 ACTIONS = (*CORE_ACTIONS, *MANAGER_ACTIONS, *INTEGRATIONS)
@@ -191,7 +196,7 @@ def plan(host, runtime, packages):
                 public['state'] in ('missing', 'waiting', 'active', 'ready', 'paused')):
             public['actions'].extend(MANAGER_ACTIONS)
             public['actions'].extend(packages.get('integrations', ()))
-        elif version in (PUBLIC_35, PUBLIC_36, PUBLIC_37) and public['auto_update']:
+        elif version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38) and public['auto_update']:
             # Only an explicit resume can clear a direct xpad pause before
             # updating. The UI and worker both check the existing receipt.
             public['actions'].append('resume')

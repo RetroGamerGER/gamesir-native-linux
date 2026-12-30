@@ -68,7 +68,7 @@ class Packaging(unittest.TestCase):
                 self.assertTrue((dest / 'entry.py').is_file())
 
     def test_assets_are_separate_from_driver_and_desktop_is_read_only(self):
-        self.assertEqual(package.version(), '0.1.0.alpha39')
+        self.assertEqual(package.version(), '0.1.0.alpha40')
         source = (package.ASSETS / 'gamesir-control-center.desktop').read_text()
         self.assertIn('Comment=Read-only GameSir Native Linux status (ALPHA)', source)
         self.assertIn('Comment[de]=GameSir Native Linux Statusanzeige (ALPHA, nur lesend)', source)

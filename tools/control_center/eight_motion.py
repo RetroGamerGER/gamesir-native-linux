@@ -3,13 +3,10 @@
 
 On the other six editions the same wire format and units are experimental.
 The session checks the explicit PID, firmware and USB layout before use.
-The display is independent of the optional kernel sensor feed. Never
+This decoder is display-only. The driver receives its own reports. Never
 synthesize movement from sticks or the profile's aim-assist setting.
 """
 from collections import deque
-import os
-from pathlib import Path
-import stat
 import struct
 
 # bcdDevice on the measured controller and on its receiver, respectively.
@@ -17,8 +14,6 @@ REVISIONS = {'0927': '0229', '0928': '0137'}
 CLOCK = 216000.0
 DPS = 2000.0 / 32768
 MAX_AGE = .20
-MISC = Path('/sys/class/misc')
-DEV = Path('/dev')
 
 
 def unpack(report):
@@ -30,53 +25,17 @@ def unpack(report):
     return clock, (x * DPS, y * DPS, z * DPS), (ax / 8192., ay / 8192., az / 8192.)
 
 
-def open_feed(device):
-    """Only the gs8_motion misc child of this precise USB interface."""
-    name = 'gs8-motion-' + device.name
-    interface = device / (device.name + ':1.0')
-    path = DEV / name
-    node = MISC / name
-    if ((interface / 'driver').readlink().name != 'gs8_motion'
-            or (node / 'device').resolve(strict=True) != interface.resolve(strict=True)):
-        raise ValueError('Different sensor instance')
-    stamp = node.stat()
-    before = path.lstat()
-    if (not stat.S_ISCHR(before.st_mode) or os.major(before.st_rdev) != 10
-            or before.st_uid != 0 or before.st_mode & 0o007
-            or (node / 'dev').read_text('ascii').strip() != f'10:{os.minor(before.st_rdev)}'):
-        raise ValueError('Invalid motion node')
-    fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW)
-    try:
-        if (not os.path.samestat(before, os.fstat(fd))
-                or not os.path.samestat(stamp, node.stat())):
-            raise ValueError('Motion node replaced')
-    except BaseException:
-        os.close(fd)
-        raise
-    return fd
-
-
 class Motion:
     """One HID session. Reconstruct sample spacing within a queued read."""
-    def __init__(self, device, bridge):
-        self.device = device
-        self.bridge = bridge
-        self.fd = None
+    def __init__(self):
         self.pending = deque(maxlen=64)
         self.reset()
 
     def reset(self):
-        if self.fd is not None:
-            try:
-                os.close(self.fd)
-            except OSError:
-                pass
-            self.fd = None
         self.pending.clear()
         self.tick = self.last = self.stamp = None
         self.recent = {}
         self.discontinuity = True
-        self.retry = 0.
 
     def push(self, report, stamp):
         sample = unpack(report)
@@ -97,27 +56,7 @@ class Motion:
             self.discontinuity = True
             delta = None
         self.tick, self.last = tick, stamp
-        self.pending.append((0. if delta is None else delta/CLOCK, gyro, accel, report))
-
-    def _send(self, frames, now):
-        if not self.bridge or now < self.retry:
-            return False
-        try:
-            if self.fd is None:
-                self.fd = open_feed(self.device)
-            for _, _, _, report in frames:
-                if os.write(self.fd, report) != 64:
-                    raise OSError('Incomplete motion frame')
-            return True
-        except (OSError, ValueError):
-            if self.fd is not None:
-                try:
-                    os.close(self.fd)
-                except OSError:
-                    pass
-                self.fd = None
-            self.retry = now + 1.
-            return False
+        self.pending.append((0. if delta is None else delta/CLOCK, gyro, accel))
 
     def take(self, now):
         if self.last is None or now - self.last > MAX_AGE:
@@ -140,7 +79,7 @@ class Motion:
             start = self.last - span
         motion = []
         stamp = start
-        for n, (dt, rates, _, _) in enumerate(frames):
+        for n, (dt, rates, _) in enumerate(frames):
             if n:
                 stamp += dt
             current = min(stamp, self.last)
@@ -149,8 +88,7 @@ class Motion:
         if not motion:
             return {}
         self.stamp = motion[-1][0]
-        self.recent = dict(gyro=list(motion[-1][1]), accel=list(frames[-1][2]),
-                           linuxMotion=self._send(frames[-len(motion):], now))
+        self.recent = dict(gyro=list(motion[-1][1]), accel=list(frames[-1][2]))
         result = dict(self.recent, motion=motion, motionReset=self.discontinuity)
         self.discontinuity = False
         return result

@@ -18,7 +18,7 @@ import time
 
 from artifacts import BackendError
 from desktop_plan import (HISTORY, LOCAL_27, LOCAL_29, LOCAL_33, LOCAL_34, PUBLIC_28, PUBLIC_30,
-                          PUBLIC_31, PUBLIC_32, PUBLIC_35, PUBLIC_36, PUBLIC_37, TARGET)
+                          PUBLIC_31, PUBLIC_32, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, TARGET)
 from desktop_tmr import INTEGRATIONS
 from g7_family import EXPERIMENTAL_PIDS, matches_experimental_receiver
 from package_host import ENV, MODINFO, checked_executable, command, protected, read
@@ -26,7 +26,8 @@ from package_host import ENV, MODINFO, checked_executable, command, protected, r
 
 UNIT = 'gamesir-native.service'
 VENDOR = Path('/usr/lib/systemd/system') / UNIT
-UNIT_SHA256 = '83a9c0f8f6dead298904e338ba5b45cc1bc1865ac1622229d4660c0d7db89238'
+UNIT_SHA256 = '1de964835057dcc5ce8e7b48a9f821f87c90d8ed5fd381df5fcf2a47e593098b'
+PREVIOUS_UNIT_SHA256 = '83a9c0f8f6dead298904e338ba5b45cc1bc1865ac1622229d4660c0d7db89238'
 SYSTEMCTL = '/usr/bin/systemctl'
 DKMS = '/usr/bin/dkms'
 MODULE = Path('/sys/module/gs_native')
@@ -60,7 +61,7 @@ def _target(kernel, version):
     return version.rsplit('-', 1)[0]
 
 
-def _service():
+def _service(version=None):
     raw = command([SYSTEMCTL, '--system', '--no-pager', 'show', '--all',
                    '--property=' + ','.join(PROPERTIES), UNIT], acceptable=(0, 4))
     state = {}
@@ -81,21 +82,36 @@ def _service():
                  and state['UnitFileState'] in ('enabled', 'disabled')
                  and (state['ActiveState'], state['SubState']) in
                  (('active', 'running'), ('inactive', 'dead'), ('failed', 'failed')))
-        _require(hashlib.sha256(protected(VENDOR).read_bytes()).hexdigest() == UNIT_SHA256)
+        # Version-neutral readers only inspect public manager status. Every
+        # transaction and runtime check pins the unit to its installed release.
+        digest = hashlib.sha256(protected(VENDOR).read_bytes()).hexdigest()
+        if version is None:
+            _require(digest in (UNIT_SHA256, PREVIOUS_UNIT_SHA256))
+        else:
+            _require((version == TARGET and digest == UNIT_SHA256) or
+                     (version in HISTORY and digest == PREVIOUS_UNIT_SHA256))
     return state
 
 
-def _module(kernel, base):
+def _module(kernel, base, version):
     """Match the running kernel, even when DKMS has other kernels registered."""
     expected = f'gamesir-native/{base}, {kernel}, x86_64: installed'
     status = command([DKMS, 'status', '-m', 'gamesir-native']).splitlines()
     if expected not in status:
         return None
     args = [MODINFO, '-k', kernel, '-F']
-    version = command([*args, 'version', 'gs_native'])
+    native = command([*args, 'version', 'gs_native'])
     magic = command([*args, 'vermagic', 'gs_native']).split()
-    if version != base or magic[:1] != [kernel]:
+    if native != base or magic[:1] != [kernel]:
         return None
+    if version == TARGET:
+        # A stale -38 build and the standalone 8K experiment must never
+        # satisfy a -39 package check even if DKMS reports "installed".
+        _require(command([*args, 'gamesir_package', 'gs_native']) == '39' and
+                 command([*args, 'version', 'gs8_motion']) == base and
+                 command([*args, 'gamesir_package', 'gs8_motion']) == '39' and
+                 command([*args, 'vermagic', 'gs8_motion']).split()[:1] == [kernel] and
+                 not command([*args, 'alias', 'gs8_motion']), 'verification_failed')
     return command([*args, 'srcversion', 'gs_native'])
 
 
@@ -115,9 +131,9 @@ def _matches(loaded, base, source, version):
     required = PIDS
     if version in (PUBLIC_32, LOCAL_33, LOCAL_34, PUBLIC_35, PUBLIC_36):
         required = SUNSET_PIDS
-    elif version in HISTORY and version != PUBLIC_37:
+    elif version in HISTORY and version not in (PUBLIC_37, PUBLIC_38):
         required = DD2_PIDS if version in (LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31) else LEGACY_PIDS
-    if version == TARGET:
+    if version in (PUBLIC_38, TARGET):
         try:
             if read(MODULE / 'parameters' / 'profile_abi', 10) != '1':
                 return False
@@ -125,7 +141,7 @@ def _matches(loaded, base, source, version):
             return False
     return (bool(source) and loaded == (base, source) and
             all((DRIVER / ('acquire_' + pid)).is_file() for pid in required)
-            and (version not in (PUBLIC_35, PUBLIC_36, PUBLIC_37, TARGET) or all((DRIVER / ('return_xpad_' + pid)).is_file() for pid in required)))
+            and (version not in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, TARGET) or all((DRIVER / ('return_xpad_' + pid)).is_file() for pid in required)))
 
 
 def _receiver(manager=None):
@@ -170,12 +186,12 @@ def _result(state, token='', receiver='unknown', error='', *, unit=True):
 
 def _health(kernel, version, manager=None):
     base = _target(kernel, version)
-    service, loaded = _service(), _loaded()
+    service, loaded = _service(version), _loaded()
     missing = service['LoadState'] == 'not-found'
     source = None
     if not missing:
         try:
-            source = _module(kernel, base)
+            source = _module(kernel, base, version)
         except (FileNotFoundError, BackendError):
             pass  # The explicit repair must check again before starting anything.
     facts = json.dumps([service, loaded, source], sort_keys=True).encode()
@@ -305,7 +321,7 @@ def pre_change(action, installed):
     try:
         _require(action in ('install', 'repair', 'remove', 'pause', 'resume', 'recover', *INTEGRATIONS))
         _live()
-        unit, saved = _service(), _saved()
+        unit, saved = _service(installed), _saved()
         package_change = action in ('install', 'repair', 'remove')
         # A same-ID pause proves ownership by xpad, not return to 100a.
         # Leave the guard's release and release-upgrade barriers intact.
@@ -344,13 +360,13 @@ def pre_change(action, installed):
 
 def _pause_return(reply, version=TARGET):
     """Only classify a complete, idle scan from the authenticated manager."""
-    if version not in (LOCAL_34, PUBLIC_35, PUBLIC_36, PUBLIC_37, TARGET):
+    if version not in (LOCAL_34, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, TARGET):
         return 'returned' if reply.get('returned') is True else None
     if (reply['paused'] is not True or reply.get('scan_error') != '' or reply.get('port_errors') != {}
             or reply.get('upgrade_ready') is not False or type(reply.get('tmr')) is not dict
             or reply['tmr'].get('busy_ports') != []):
         return None
-    allowed = PIDS if version == TARGET else SUNSET_PIDS
+    allowed = PIDS if version in (PUBLIC_38, TARGET) else SUNSET_PIDS
     blocked = False
     for port, entry in reply['devices'].items():
         product = entry.get('pid')
@@ -365,7 +381,7 @@ def _pause_return(reply, version=TARGET):
               or entry.get('observed_driver') != 'xpad'):
             return None
         elif product in HANDOVER_PIDS and (
-                version not in (PUBLIC_35, PUBLIC_36, PUBLIC_37, TARGET) or entry.get('xpad_confirmed') is not True
+                version not in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, TARGET) or entry.get('xpad_confirmed') is not True
                 or entry.get('end_confirmed') is not True or entry.get('error') != ''
                 or entry.get('origin_pid') not in (product, '100a')):
             return None
@@ -409,7 +425,7 @@ def _verify_resume(reply, unit, version=TARGET):
     # this boot's persisted decision and no unexplained native USB binding.
     _require(saved and saved['paused'] and not saved['leases'] and BOOT_FORMAT.fullmatch(boot)
              and saved.get('boot_id') == boot and not any(':' in path.name for path in DRIVER.iterdir())
-             and _service() == unit)
+             and _service(version) == unit)
 
 
 def _recover(unit, reply, progress):
@@ -429,7 +445,7 @@ def _recover(unit, reply, progress):
              and device.get('driver') == 'gs_native' and isinstance(token, str)
              and token.endswith(':' + product), 'receiver_blocked')
     _check_receivers({port: token}, native=True)
-    _require(_service() == unit, 'host_changed')
+    _require(_service(TARGET) == unit, 'host_changed')
     progress('activating')
     current = _manager(pid, 'recover')
     progress('verifying')
@@ -450,7 +466,7 @@ def _recover(unit, reply, progress):
             _require(final and not final['paused'] and final.get('boot_id') == saved['boot_id']
                      and final['leases'].keys() == {port}
                      and final['leases'][port].get('device') == device
-                     and _service() == unit, 'verification_failed')
+                     and _service(TARGET) == unit, 'verification_failed')
             _check_receivers({port: token}, native=True)
             return current
         _require(entry.get('phase') in ('bootstrapping', 'locating', 'attesting', 'input_check',
@@ -470,7 +486,7 @@ def manager_change(action, kernel, version, progress, *, prior_paused):
         _require(os.geteuid() == 0 and type(prior_paused) is bool
                  and action in ('pause', 'resume', 'recover', *INTEGRATIONS))
         _target(kernel, version)
-        unit = _service()
+        unit = _service(version)
         _require(unit['ActiveState'] == 'active' and unit['UnitFileState'] == 'enabled')
         pid = int(unit['MainPID'])
         reply = _manager(pid)
@@ -483,14 +499,14 @@ def manager_change(action, kernel, version, progress, *, prior_paused):
             _require(result['state'] in ('ready', 'waiting'), 'verification_failed')
             return result
         desired = action == 'pause' if action in ('pause', 'resume') else prior_paused
-        if action == 'resume' and version in (PUBLIC_35, PUBLIC_36, PUBLIC_37):
+        if action == 'resume' and version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38):
             _require(prior_paused and any(e.get('pid') in HANDOVER_PIDS and e.get('xpad_confirmed') is True
                                           for e in reply['devices'].values()), 'receiver_blocked')
         if desired != prior_paused:
-            if action == 'resume' and version in (LOCAL_34, PUBLIC_35, PUBLIC_36, PUBLIC_37, TARGET):
+            if action == 'resume' and version in (LOCAL_34, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, TARGET):
                 _verify_resume(reply, unit, version)
             progress('activating')
-            pause = 'pause' if version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, TARGET) else 'release'
+            pause = 'pause' if version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, TARGET) else 'release'
             reply = _manager(pid, pause if desired else 'resume')
             _require(reply['paused'] is desired, 'activation_failed')
         progress('verifying')
@@ -498,15 +514,15 @@ def manager_change(action, kernel, version, progress, *, prior_paused):
             deadline = time.monotonic() + 60
             while (status := _pause_return(reply, version)) != 'returned':
                 if status == 'blocked':
-                    _require(_service() == unit, 'activation_failed')
+                    _require(_service(version) == unit, 'activation_failed')
                     raise BackendError('receiver_blocked')
                 _require(reply['paused'] and time.monotonic() < deadline, 'activation_failed')
                 time.sleep(0.25)
                 reply = _manager(pid)
         reply = _manager(pid)
-        _require(reply['paused'] is desired and _service()['MainPID'] == str(pid)
+        _require(reply['paused'] is desired and _service(version)['MainPID'] == str(pid)
                  and (action != 'pause' or _pause_return(reply, version) == 'returned'), 'verification_failed')
-        if action == 'pause' and version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, TARGET):
+        if action == 'pause' and version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, TARGET):
             _verify_xpad(reply, _saved())
         result = _health(kernel, version, reply)
         _require(result['state'] in ('ready', 'waiting', 'missing', 'active', 'paused'), 'verification_failed')
@@ -521,7 +537,7 @@ def upgrade_source(kernel, version):
     """The DKMS name omits pkgrel. Pin the pre-update module build separately."""
     try:
         base = _target(kernel, version)
-        source = _module(kernel, base)
+        source = _module(kernel, base, version)
         _require(_matches(_loaded(), base, source, version), 'host_changed')
         return source
     except ERRORS:
@@ -575,13 +591,13 @@ def _signature_enforced():
         return False
 
 
-def handover_snapshot(prior_paused):
+def handover_snapshot(prior_paused, version=TARGET):
     """Remember the USB instances under the package lock. The old manager
     and its installed guard alone have authority to release the interfaces.
     """
     if prior_paused is not False:
         return None
-    pid = int(_service()['MainPID'])
+    pid = int(_service(version)['MainPID'])
     reply = _manager(pid)
     _require(not reply['paused'] and not reply.get('scan_error') and not reply.get('port_errors')
              and not reply.get('tmr', {}).get('busy_ports'))
@@ -628,7 +644,7 @@ def _check_receivers(targets, *, native=False, xpad=False):
                  and os.path.samestat(stamp, path.stat()), 'activation_failed')
 
 
-def _wait_handover(pid, targets):
+def _wait_handover(pid, targets, version=TARGET):
     """A running service alone is insufficient. Verify fresh acquisition of
     every released USB lifetime, including receivers waiting for radio.
     """
@@ -650,7 +666,7 @@ def _wait_handover(pid, targets):
                 complete = False
         if complete:
             saved = _saved()
-            _require(saved and not saved['paused'] and _service()['MainPID'] == str(pid), 'activation_failed')
+            _require(saved and not saved['paused'] and _service(version)['MainPID'] == str(pid), 'activation_failed')
             for port, token in targets.items():
                 device = saved['leases'].get(port, {}).get('device', {})
                 _require(device.get('token') == token and device.get('port') == port
@@ -689,7 +705,7 @@ def finish_change(action, kernel, version, progress, *, prior_paused, replaced,
         if action == 'remove':
             progress('verifying')
             return _check_removal(prior_paused)
-        unit, loaded = _service(), _loaded()
+        unit, loaded = _service(version), _loaded()
         _require(unit['LoadState'] == 'loaded', 'verification_failed')
         # On a first installation the post-transaction hook may have already
         # started the new service. Preflight ruled out a pre-existing module.
@@ -697,10 +713,10 @@ def finish_change(action, kernel, version, progress, *, prior_paused, replaced,
         if action == 'repair' and replaced and loaded is not None:
             if previous_source is not None:
                 # A reboot cannot repair a stale on-disk build.
-                disk = _module(kernel, base)
+                disk = _module(kernel, base, version)
                 _require(verified_build(disk), 'verification_failed')
             return _result('restart')
-        source = _module(kernel, base)
+        source = _module(kernel, base, version)
         if source is None and loaded is None:
             # When DKMS itself was just installed the package hook can be absent.
             # Only fill this exact missing build. No --force or autoinstall.
@@ -708,7 +724,7 @@ def finish_change(action, kernel, version, progress, *, prior_paused, replaced,
             protected(Path('/usr/src') / ('gamesir-native-' + base) / 'dkms.conf')
             _change([DKMS, 'install', '-m', 'gamesir-native', '-v', base, '-k', kernel, '-a', 'x86_64'],
                     600, 'verification_failed')
-            source = _module(kernel, base)
+            source = _module(kernel, base, version)
         if loaded is not None and not _matches(loaded, base, source, version):
             return _result('restart')
         # A stale DKMS build can still report the same module version and
@@ -716,13 +732,13 @@ def finish_change(action, kernel, version, progress, *, prior_paused, replaced,
         _require(verified_build(source), 'verification_failed')
         progress('activating')
         failure = 'activation_failed'
-        unit = _service()
+        unit = _service(version)
         _require(unit['LoadState'] == 'loaded')
         if unit['ActiveState'] != 'active':
             _require(not (unit['ActiveState'] == 'failed' and loaded is not None), 'runtime_conflict')
             _change([SYSTEMCTL, '--system', 'start', UNIT], 120,
                     'secure_boot' if _signature_enforced() else 'activation_failed')
-            unit = _service()
+            unit = _service(version)
         _require(unit['ActiveState'] == 'active', 'activation_failed')
         pid = int(unit['MainPID'])
         reply = _wait_manager(pid)
@@ -744,13 +760,13 @@ def finish_change(action, kernel, version, progress, *, prior_paused, replaced,
         if unit['UnitFileState'] != 'enabled':
             _change([SYSTEMCTL, '--system', 'enable', UNIT], 90, 'activation_failed')
         progress('verifying')
-        _require(_service()['MainPID'] == str(pid), 'activation_failed')
+        _require(_service(version)['MainPID'] == str(pid), 'activation_failed')
         # A previously loaded module cannot adopt a new read-only option.
         # Never force an unload or reboot. Fresh loads must honor the option.
         if read(MODULE / 'parameters' / 'experimental_tmr', 10) != 'Y':
             _require(action != 'install' and loaded is not None, 'runtime_conflict')
             return _result('restart')
-        observed = _wait_handover(pid, warm[1]) if warm else _manager(pid)
+        observed = _wait_handover(pid, warm[1], version) if warm else _manager(pid)
         result = _health(kernel, version, observed)
         _require(result['state'] in ('ready', 'waiting', 'missing', 'active', 'paused'), 'verification_failed')
         return result

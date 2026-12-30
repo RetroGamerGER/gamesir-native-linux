@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/control_center'))
 import desktop_packages as pkg
 from artifacts import BackendError
-from desktop_plan import ACTIVATION_FILES, GUARDS, PREVIOUS, TARGET
+from desktop_plan import ACTIVATION_FILES, GUARDS, PREVIOUS, TARGET, TARGET_ACTIVATION_FILES
 
 KERNEL = '7.3.9-2-cachyos'
 BASE = 'linux-cachyos'
@@ -91,7 +91,7 @@ class Inspection(unittest.TestCase):
         self.db.assert_not_called()
 
     def test_unrecognized_downgrade_and_changed_guards_block_every_action(self):
-        self.inv[pkg.CORE] = '0.1.0.alpha3-39'
+        self.inv[pkg.CORE] = '0.1.0.alpha3-40'
         self.assertEqual(self.inspect()['install_error'], 'unsupported_version')
         self.assertEqual(self.inspect()['remove_error'], 'unsupported_version')
         self._check_guards.assert_not_called()
@@ -99,6 +99,19 @@ class Inspection(unittest.TestCase):
         self._check_guards.side_effect = BackendError('installed_core_guard_changed')
         plan = self.inspect()
         self.assertEqual((plan['install_error'], plan['remove_error']), ('package_changed',) * 2)
+
+    def test_standalone_motion_components_block_install_and_handover_without_deleting_them(self):
+        for conflict in (*pkg.MOTION_CONFLICTS, '/sys/module/gs8_motion'):
+            with self.subTest(path=conflict):
+                self.lock.side_effect = lambda path: str(path) == conflict
+                self.inv.pop(pkg.CORE, None)
+                self.assertEqual(self.inspect()['install_error'], 'runtime_conflict')
+                self.inv[pkg.CORE] = pkg.PUBLIC_38
+                self.assertEqual(self.inspect()['install_error'], 'runtime_conflict')
+                self.inv[pkg.CORE] = TARGET
+                self.assertEqual(self.inspect()['install_error'],
+                                 '' if conflict == '/sys/module/gs8_motion' else 'runtime_conflict')
+        self.db.assert_not_called()
 
     def test_removal_keeps_system_software_and_covers_only_known_components(self):
         self.inv.update({p: versions[0] for p, versions in pkg.OPTIONAL.items()})
@@ -420,12 +433,15 @@ class Evidence(unittest.TestCase):
                   patch.object(pkg.os.path, 'lexists', return_value=False)):
                 pkg._check_guards(CONFIG, GUARDS, version)
                 checked = dict(attest.call_args.args[1].guards)
-                self.assertTrue(ACTIVATION_FILES.items() <= checked.items())
+                activation = TARGET_ACTIVATION_FILES if version == TARGET else ACTIVATION_FILES
+                self.assertTrue(activation.items() <= checked.items())
                 self.assertEqual(checked, GUARDS[version])
-                self.assertEqual(checked == GUARDS[pkg.PUBLIC_25], version in handovers and version not in (pkg.PUBLIC_35, pkg.PUBLIC_36, pkg.PUBLIC_37))
-                self.assertEqual(checked == GUARDS[TARGET], version in (pkg.PUBLIC_35, pkg.PUBLIC_36, pkg.PUBLIC_37, TARGET))
+                direct = (pkg.PUBLIC_35, pkg.PUBLIC_36, pkg.PUBLIC_37, pkg.PUBLIC_38)
+                self.assertEqual(checked == GUARDS[pkg.PUBLIC_25], version in handovers and version not in direct)
+                self.assertEqual(checked == GUARDS[pkg.PUBLIC_38], version in direct)
+                self.assertEqual(checked == GUARDS[TARGET], version == TARGET)
                 self.assertEqual(len(checked), 5)
-                for name in ACTIVATION_FILES:
+                for name in activation:
                     forged = dict(GUARDS[version])
                     forged[name] = '0' * 64
                     with self.assertRaisesRegex(BackendError, 'package_changed'):
@@ -478,6 +494,7 @@ class Evidence(unittest.TestCase):
                 (pkg.LOCAL_34, '30d2e90ed321654682132853eafcba87cd3a399cfd71423d2eca0f1cf9bcfcb6'),
                 (pkg.PUBLIC_35, '75c2422e0a2a75c67793747015c47827c02e5a2c2fea03b16c1d383be99cd554'),
                 (pkg.PUBLIC_37, '1e010cedea802e709784e66059c7d6e5dad85eb12085856a5da61e0910d6ced7'),
+                (pkg.PUBLIC_38, '3ce924adf0413f750e9618f2840a883114ab6f22673ba369d3ac53f3fd0fe7dd'),
                 (pkg.PUBLIC_36, 'd309d47295c7314c2345f808c88220e01d4bcd07750f88ab4b8786b324fd79fd')):
             with (patch.object(pkg, '_matches_mtree', return_value=True) as matches,
                   patch.object(pkg, '_intact', return_value=True) as intact):
@@ -695,6 +712,7 @@ class PrivateAlpm(unittest.TestCase):
                             ('archive_bytes', Mock(return_value=('tmr.pkg.tar.gz', helper))),
                             ('helper_installed', lambda inv: pkg.TMR in inv), ('override_enabled', lambda: None),
                             ('_check_guards', Mock()), ('_configuration', Mock(return_value=self.config)),
+                            ('_motion_conflict', Mock(return_value=False)),
                             ('_header', Mock(return_value=(None, None))), ('_intact', Mock(return_value=True)),
                             ('_conf', Mock(return_value=['PackageOptional']))):
             self.stack.enter_context(patch.object(pkg, name, value))

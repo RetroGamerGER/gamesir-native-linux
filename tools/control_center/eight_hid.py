@@ -109,6 +109,29 @@ def _motion_revision(device, pid):
         return None
 
 
+def _autonomous(device):
+    """A stable capability, unlike the changing live/waiting value.
+
+    The earlier stand-alone module had the same driver name but no
+    motion_state. Never start a second heartbeat when this node exists.
+    """
+    path = device / (device.name + ':1.0') / 'motion_state'
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return False
+    _require(stat.S_ISREG(mode), 'unverified')
+    return True
+
+
+def _state(device):
+    try:
+        value = _text(device / (device.name + ':1.0') / 'motion_state')
+        return value if value in ('live', 'waiting', 'stopped') else ''
+    except (OSError, ValueError, EightError):
+        return ''
+
+
 def _candidate(device):
     if not PORT.fullmatch(device.name) or _text(device / 'idVendor').lower() != '3537':
         return None
@@ -156,6 +179,7 @@ def _candidate(device):
     if owner and instance:
         if owner == 'gs8_motion':
             info['motionDriver'] = True
+            info['autonomous'] = _autonomous(device)
         revision = _motion_revision(device, pid)
         if revision is not None:
             info['motionRevision'] = revision
@@ -240,6 +264,23 @@ def _vendor(device, pid):
     return matches[0]
 
 
+def motion_state(info):
+    """Read-only dashboard status without opening a device or starting a session."""
+    if (not info.get('autonomous') or not info.get('motionRevision')
+            or info.get('pid') not in _NAMES or not PORT.fullmatch(info.get('port', ''))):
+        return ''
+    device = USB / info['port']
+    try:
+        _require(_candidate(device) == info, 'changed')
+        _vendor(device, info['pid'])
+        state = _state(device)
+        _require(_instance(device, info['pid'])[0] == info['instance'] and
+                 (device / (device.name + ':1.0') / 'driver').readlink().name == 'gs8_motion', 'changed')
+        return state
+    except (OSError, ValueError, EightError):
+        return ''
+
+
 _HAT = (('Up',), ('Up', 'Right'), ('Right',), ('Down', 'Right'), ('Down',),
         ('Down', 'Left'), ('Left',), ('Up', 'Left'))
 _BUTTONS = (
@@ -314,9 +355,11 @@ class Session:
         _require(PORT.fullmatch(self.info['port']) and self._device == USB / self.info['port']
                  and self.info.get('instance') and
                  _instance(self._device, pid)[0] == self.info['instance'], 'changed')
-        if pid in PHANTOM or 'motionRevision' in self.info:
+        if pid in PHANTOM or 'motionRevision' in self.info or self.info.get('motionDriver'):
             driver = (self._device / (self.info['port'] + ':1.0') / 'driver').readlink().name
             _require(driver == ('gs8_motion' if self.info.get('motionDriver') else 'xpad'), 'changed')
+            if driver == 'gs8_motion':
+                _require(_autonomous(self._device) == self.info.get('autonomous'), 'changed')
         if 'motionRevision' in self.info:
             _require(_text(self._device / 'bcdDevice') == self.info['motionRevision'], 'changed')
         if self._fd is not None:
@@ -339,7 +382,7 @@ class Session:
         _require(scan() == self.info, 'changed')
         pid = self.info['pid']
         if pid in _NAMES and 'motionRevision' in self.info:
-            self._motion = eight_motion.Motion(self._device, self.info.get('motionDriver', False))
+            self._motion = eight_motion.Motion()
         self._raw = _vendor(self._device, pid)
         self._raw_stamp = self._raw.stat()
         self._node = DEV / self._raw.name
@@ -403,7 +446,7 @@ class Session:
         self._sent = time.monotonic()
 
     def _keep_alive(self):
-        if time.monotonic() - self._heartbeat >= .48:
+        if not self.info.get('autonomous') and time.monotonic() - self._heartbeat >= .48:
             self._send(b'\x0f\xf2')
             self._heartbeat = self._sent
 
@@ -413,7 +456,7 @@ class Session:
     def _ready(self):
         opening = self._fd is None
         self._open()
-        if opening and self.info['pid'] in PHANTOM:
+        if opening and self.info['pid'] in PHANTOM and not self.info.get('autonomous'):
             # Both measured links started reporting after this read. Discard
             # its reply and verify the active profile in the normal request.
             self._send(b'\x0f\x0b')
@@ -431,10 +474,12 @@ class Session:
         # A motor test or suspend can leave a full queue of stale reports.
         # Allow a new frame to arrive after discarding them.
         self._ready()
+        state = _state(self._device) if self._motion and self.info.get('autonomous') else ''
         self._identity()
         decoded = decode(self._last)
         if self._motion is not None:
             decoded.update(self._motion.take(time.monotonic()))
+        decoded.update(linuxMotionState=state, linuxMotion=state == 'live')
         return decoded
 
     def sample(self):

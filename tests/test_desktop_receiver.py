@@ -31,7 +31,7 @@ class Decision(unittest.TestCase):
         self.state = dict(paused=False, devices={}, scan_error='', port_errors={}, tmr={'busy_ports': []})
         self.saved = dict(paused=False, leases={})
         self.manager = Mock(return_value=self.state)
-        stack.enter_context(patch.multiple(rt, _service=lambda: self.service, _manager=self.manager,
+        stack.enter_context(patch.multiple(rt, _service=lambda version: self.service, _manager=self.manager,
                                            _saved=lambda: self.saved))
 
     def test_boot_job_matches_bundled_revision(self):
@@ -119,7 +119,7 @@ class Migration(unittest.TestCase):
                 return os.stat_result(values)
             return result
         stack.enter_context(patch.object(Path, 'lstat', lstat))
-        stack.enter_context(patch.multiple(rt, _service=lambda: self.service, _module=self.module,
+        stack.enter_context(patch.multiple(rt, _service=lambda version: self.service, _module=self.module,
                                            _target=lambda k, version: version.split('-')[0], pre_change=self.pre,
                                            MODULE=root / 'module', DRIVER=root / 'driver', SOCKET=root / 'socket',
                                            BOOT_ID=self.boot))
@@ -158,6 +158,7 @@ class Migration(unittest.TestCase):
         self.boot_once()
         self.assertFalse(r.pending())
         self.pre.assert_called_once_with('repair', r.PREVIOUS)
+        self.assertEqual([x.args[2] for x in self.module.call_args_list], [r.PREVIOUS, r.PREVIOUS, r.TARGET])
         self.apply.assert_called_once()
         self.assertEqual(self.apply.call_args.args[:3], ('repair', self.host['kernel'], r.TARGET))
         self.compare.assert_not_called()
@@ -175,7 +176,7 @@ class Migration(unittest.TestCase):
         self.apply.assert_called_once()
 
     def test_previous_pending_job_blocks_a_second_approval(self):
-        for revision in range(24, 38):
+        for revision in range(24, 39):
             job = f'gamesir-native-update-{revision}'
             for path in (r.UNIT.with_name(job + '.service'), r.LINK.with_name(job + '.service'),
                          r.ROOT.with_name(job)):
@@ -188,7 +189,7 @@ class Migration(unittest.TestCase):
     def test_handover_revisions_never_enter_boot_path(self):
         for revision in (plan.PUBLIC_25, plan.PUBLIC_26, plan.LOCAL_27, plan.PUBLIC_28, plan.LOCAL_29,
                          plan.PUBLIC_30, plan.PUBLIC_31, plan.PUBLIC_32, plan.LOCAL_33, plan.LOCAL_34,
-                         plan.PUBLIC_35, plan.PUBLIC_36, plan.PUBLIC_37, plan.TARGET):
+                         plan.PUBLIC_35, plan.PUBLIC_36, plan.PUBLIC_37, plan.PUBLIC_38, plan.TARGET):
             self.host['inventory'][r.CORE] = revision
             with self.assertRaisesRegex(BackendError, r.FAILED):
                 r.schedule(self.host, self.plan, False, 'old', self.progress)

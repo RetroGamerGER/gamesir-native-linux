@@ -26,12 +26,12 @@ def _recover_original(host, warm, source, progress):
     if inventory() != host['inventory'] or not _intact(version):
         return
     _check_guards(_configuration(), GUARDS, version)
-    service, saved = runtime._service(), runtime._saved()
+    service, saved = runtime._service(version), runtime._saved()
     if (service['ActiveState'] == 'inactive' and service['SubState'] == 'dead'
             and service['UnitFileState'] == 'enabled' and saved and saved['paused']
             and not saved['leases'] and not os.path.lexists(runtime.SOCKET)
             and runtime._loaded() is None and source
-            and runtime._module(kernel, runtime._target(kernel, version)) == source):
+            and runtime._module(kernel, runtime._target(kernel, version), version) == source):
         runtime.finish_change('repair', kernel, version, progress,
                               prior_paused=False, replaced=True, warm=warm)
 
@@ -54,7 +54,7 @@ def transaction(action, fingerprint, uid, package, progress):
     if action == 'repair' and plan['reinstall'] and public['installed'] in HANDOVER_VERSIONS:
         def handover():
             nonlocal warm, original
-            snapshot = handover_snapshot(prior)
+            snapshot = handover_snapshot(prior, public['installed'])
             if snapshot or previous_source:
                 original = upgrade_source(host['kernel'], public['installed'])
                 if previous_source and previous_source != original:

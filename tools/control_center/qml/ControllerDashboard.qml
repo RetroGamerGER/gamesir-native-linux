@@ -83,7 +83,7 @@ Rectangle {
         return ""
     }
     function message() {
-        if (!nativeMode) return [info.message, info.hint].filter(Boolean).join("  ")
+        if (!nativeMode) return [info.message, info.hint, info.motionHint].filter(Boolean).join("  ")
         if (restricted || !live || profile.kind !== "native") return info.hint
         if (profile.problem) return [profile.hint, info.hint].filter(Boolean).join("  ")
         if (physicalProfile) return t("Profil %1 bearbeiten · Profil %2 aktiv", "Editing profile %1 · Profile %2 active")
@@ -251,13 +251,13 @@ Rectangle {
                         Rectangle {
                             width: 8; height: 8; radius: 4
                             anchors.verticalCenter: parent.verticalCenter
-                            color: screen.live ? screen.accent : screen.alert
+                            color: screen.live || screen.info.linuxMotion === true ? screen.accent : screen.alert
                         }
                         Copy8 {
                             objectName: screen.prefix + "Status"
                             width: headline.width - 15
                             text: screen.info.status
-                            color: screen.live ? screen.accent : screen.alert
+                            color: screen.live || screen.info.linuxMotion === true ? screen.accent : screen.alert
                             font.weight: Font.DemiBold
                             wrapMode: Text.Wrap
                         }
@@ -309,6 +309,7 @@ Rectangle {
                         enabled: !screen.working
                         highlight: true
                         text: screen.info.canGrant ? screen.t("Zugriff erlauben", "Allow access")
+                              : screen.info.autonomous ? screen.t("Profil & Live-Test", "Profile & live test")
                                                    : screen.t("8K verbinden", "Connect 8K")
                         onClicked: screen.editor.begin(screen.info.canGrant ? "grant" : "connect")
                     }
@@ -632,7 +633,7 @@ Rectangle {
             Action8 {
                 objectName: "eightSwitch"
                 visible: !screen.nativeMode && screen.info.canSwitch
-                text: screen.t("Zum G7 Pro", "Show G7 Pro")
+                text: screen.t("Treiber & G7 Pro", "Driver & G7 Pro")
                 onClicked: screen.api.switchDevice()
             }
         }

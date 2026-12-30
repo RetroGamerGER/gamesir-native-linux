@@ -16,22 +16,23 @@ import stat
 import sys
 
 
-ROOT = Path('/var/lib/gamesir-native-update-38')
-UNIT = Path('/etc/systemd/system/gamesir-native-update-38.service')
+ROOT = Path('/var/lib/gamesir-native-update-39')
+UNIT = Path('/etc/systemd/system/gamesir-native-update-39.service')
 OLDER_JOBS = ('gamesir-native-update-24', 'gamesir-native-update-25',
               'gamesir-native-update-26', 'gamesir-native-update-27',
               'gamesir-native-update-28', 'gamesir-native-update-29',
               'gamesir-native-update-30', 'gamesir-native-update-31',
               'gamesir-native-update-32', 'gamesir-native-update-33',
               'gamesir-native-update-34', 'gamesir-native-update-35',
-              'gamesir-native-update-36', 'gamesir-native-update-37')
+              'gamesir-native-update-36', 'gamesir-native-update-37',
+              'gamesir-native-update-38')
 LINK = UNIT.parent / 'multi-user.target.wants' / UNIT.name
 FAILED = 'receiver_update_failed'
 
 
 def _unit(digest):
     return f"""[Unit]
-Description=GameSir G7 Pro driver update to revision 38
+Description=GameSir G7 Pro driver update to revision 39
 Before=gamesir-native.service
 RefuseManualStart=yes
 RequiresMountsFor=/var/lib /usr /boot
@@ -93,11 +94,11 @@ def _check(condition):
         raise BackendError(FAILED)
 
 
-def needs_restart(prior_paused):
+def needs_restart(prior_paused, installed=PREVIOUS):
     """Read the real manager under the package lock. An unowned 109c/xpad
     does not block the old guard. A stale record can block even during RF loss.
     """
-    service = runtime._service()
+    service = runtime._service(installed)
     _check(service['ActiveState'] == 'active' and service['UnitFileState'] == 'enabled')
     state = runtime._manager(int(service['MainPID']))
     _check(type(prior_paused) is bool and state['paused'] is prior_paused
@@ -201,7 +202,7 @@ def _write(path, data):
 
 def schedule(host, plan, prior_paused, previous_source, progress):
     """Publish the wants link last. No daemon reload, stop or restart here."""
-    if not needs_restart(prior_paused):
+    if not needs_restart(prior_paused, host['inventory'].get(CORE)):
         return False
     progress('receiver_update')
     _check(os.geteuid() == 0 and not pending() and runtime.BOOT_FORMAT.fullmatch(host['boot']))
@@ -243,8 +244,8 @@ def schedule(host, plan, prior_paused, previous_source, progress):
         raise
 
 
-def _offline_unit():
-    unit = runtime._service()
+def _offline_unit(version):
+    unit = runtime._service(version)
     _check(unit['LoadState'] == 'loaded' and unit['UnitFileState'] == 'enabled'
            and unit['ActiveState'] == 'inactive' and unit['SubState'] == 'dead'
            and not os.path.lexists(runtime.MODULE) and not os.path.lexists(runtime.DRIVER)
@@ -261,7 +262,7 @@ def _apply(approved):
     _check(installed in BOOT_PREDECESSORS)
     kernel, uid = host['kernel'], approved['uid']
     _check(runtime.BOOT_FORMAT.fullmatch(host['boot']) and host['boot'] != approved['boot'])
-    _offline_unit()
+    _offline_unit(installed)
     runtime.pre_change('repair', installed)
     data = (ROOT / 'core.pkg.tar.gz').read_bytes()
     check_core(data)
@@ -273,37 +274,39 @@ def _apply(approved):
               'due to', plan['install_error'] or 'missing dependencies',
               '– check the installed kernel headers and open the AppImage again.', flush=True)
         raise BackendError(FAILED)
-    old = runtime._module(kernel, runtime._target(kernel, installed))
+    old = runtime._module(kernel, runtime._target(kernel, installed), installed)
     current = _approval(host, plan, uid, old)
     _verify_approval(approved, current)
 
     def verify_offline():
         # _commit has compared the complete freshly observed inventory and
         # prepared the exact package delta while holding the ALPM lock.
-        _offline_unit()
-        source = runtime._module(kernel, runtime._target(kernel, installed))
+        _offline_unit(installed)
+        source = runtime._module(kernel, runtime._target(kernel, installed), installed)
         _check(_approval(host, plan, uid, source) == current)
         return False
 
     # The original hook includes "systemctl stop", which can cancel the
     # pending start job even for an inactive service. Queue the original
     # enabled service again without waiting on this unit's Before= ordering.
-    start = False
+    start = None
     try:
         apply_packages('repair', kernel, TARGET, host['inventory'], GUARDS, plan, data,
                        lambda step: print('GameSir:', step, flush=True), handover=verify_offline)
         _check(inventory().get(CORE) == TARGET)
-        source = runtime._module(kernel, runtime._target(kernel, TARGET))
+        source = runtime._module(kernel, runtime._target(kernel, TARGET), TARGET)
         _check(source and source != old)
-        start = True
+        start = TARGET
         ensure_access(uid)
     except Exception:
         if not start and inventory().get(CORE) == installed:
-            start = (_verified_previous(installed) and runtime._module(kernel, runtime._target(kernel, installed)) == old)
+            if _verified_previous(installed) and runtime._module(
+                    kernel, runtime._target(kernel, installed), installed) == old:
+                start = installed
         raise
     finally:
         if start:
-            _offline_unit()
+            _offline_unit(start)
             command([runtime.SYSTEMCTL, '--system', '--no-block', 'start', runtime.UNIT])
 
 
