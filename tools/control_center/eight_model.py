@@ -612,6 +612,10 @@ class EightModel(QObject):
             if self.setup.snapshot.get('installed') == TARGET or self.setup.snapshot.get('state') == 'newer':
                 hint = tr('Direkter HID-Treiber inaktiv. Schalte den Controller aus und wieder ein.',
                           'Direct HID driver inactive. Turn the controller off and back on.')
+            elif (self.setup.snapshot.get('state') == 'repair'
+                  and 'repair' in (self.setup.snapshot.get('actions') or ())):
+                hint = tr('Für Gyro mit Treiber -40 wähle „Treiber & G7 Pro“ → „Treiber verwalten“ → „Reparieren“.',
+                          'For gyro with driver -40, choose “Driver & G7 Pro” → “Manage driver” → “Repair”.')
             else:
                 hint = tr('Für direkte Eingaben und Gyro unter 10b8 brauchst du Treiber -40 oder neuer.',
                           'Direct input and gyro on 10b8 require driver -40 or later.')

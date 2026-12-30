@@ -685,7 +685,7 @@ Rectangle {
                 objectName: "eightSwitch"
                 visible: !screen.nativeMode && screen.info.canSwitch
                 highlight: screen.direct && screen.info.kind === "fallback"
-                text: screen.direct ? screen.t("Treiber verwalten", "Manage driver") : screen.t("Treiber & G7 Pro", "Driver & G7 Pro")
+                text: screen.t("Treiber & G7 Pro", "Driver & G7 Pro")
                 onClicked: screen.api.switchDevice()
             }
         }
