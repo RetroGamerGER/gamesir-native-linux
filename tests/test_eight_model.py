@@ -459,6 +459,95 @@ class Desktop8K(unittest.TestCase):
             self.assertFalse(model.testing_gyro)
         self.assertFalse(self.pad.writes)
 
+    def test_direct_receiver_requires_no_hid_setup_and_resets_on_sleep(self):
+        self.info.update(kind='direct', pid='10b8', directCapable=True, motionDriver=True,
+                         autonomous=True, motionRevision='0137', name='')
+        native = Mock()
+        self.channel.direct = Mock(return_value=native)
+        gyro = [0., 90., 0.]
+        native.sample.side_effect = lambda: dict(EMPTY, **self.info, connected=True, error='',
+                                                 buttons=['A', 'R4'], gyro=gyro,
+                                                 linuxMotion=True, linuxMotionState='live',
+                                                 motion=[(time.monotonic(), gyro)])
+        self.open('missing', installed=TARGET)
+        self.wait(lambda: self.eight.view['canGyro'])
+        self.assertIn('HID', self.eight.view['status'])
+        self.assertIn('ausschalten', self.eight.view['motionHint'])
+        self.assertEqual(self.eight.view['battery'], -1)
+        self.assertEqual(self.eight.view['settings'], {})
+        self.assertFalse(any(self.eight.view[k] for k in ('canRead','canSave','canGrant','canRevoke','canSetup')))
+        self.eight.reload()
+        self.eight.save(dict(rate=500))
+        self.eight.selectProfile(2)
+        self.eight.setupUsb()
+        self.eight.grant()
+        self.eight.revoke()
+        self.eight.pulse('left')
+        self.assertFalse(self.eight.action)
+        self.channel.direct.assert_called_once()
+        self.engine.window.findChild(QObject, 'eightEditgyro').click()
+        self.wait(lambda: self.eight.gyroAxes and self.eight.gyroAxes[6] > .05)
+        self.info.update(kind='idle', pid='0575', instance='asleep')
+        self.channel.next_scan = 0.
+        self.wait(lambda: not self.eight.view['connected'])
+        self.assertFalse(self.eight.view['canGyro'] or self.eight.gyroAxes or self.eight.view['buttons'])
+        self.factory.assert_not_called()
+        native.close.assert_called_once()
+        self.access.authorize.assert_not_called()
+
+    def test_direct_candidate_before_install_uses_review_not_hid(self):
+        self.info.update(kind='fallback', pid='10b8', directCapable=True)
+        self.open()
+        self.assertIn('-40', self.eight.view['hint'])
+        self.assertFalse(self.eight.view['canGrant'])
+        self.assertFalse(self.engine.window.findChild(QObject, 'eightReload').isVisible())
+        self.engine.window.findChild(QObject, 'eightSwitch').click()
+        self.wait(lambda: not self.setup.job)
+        self.assertIn('install', self.setup.actions())
+        self.factory.assert_not_called()
+        self.access.authorize.assert_not_called()
+
+    def test_direct_candidate_can_review_previous_driver_upgrade(self):
+        self.info.update(kind='fallback', pid='10b8', directCapable=True)
+        self.open('repair', version=TARGET, installed='0.1.0.alpha3-39', auto_update=True)
+        self.assertTrue(self.eight.visible)
+        self.assertIn('-40', self.eight.view['hint'])
+        self.setup.setLanguage('en')
+        self.assertIn('driver -40', self.eight.view['hint'])
+        self.assertFalse(self.eight.view['connected'] or self.setup.review)
+        self.engine.window.findChild(QObject, 'eightSwitch').click()
+        self.wait(lambda: not self.setup.job)
+        self.assertIn('repair', self.setup.actions())
+        self.setup.request('repair')
+        self.wait(lambda: self.setup.review == 'repair')
+        self.factory.assert_not_called()
+        self.access.authorize.assert_not_called()
+
+    def test_driver_39_is_sufficient_for_xinput_motion_only(self):
+        self.info.update(kind='receiver', pid='0928', name='Phantom Blade Zero')
+        self.open('repair', version=TARGET, installed='0.1.0.alpha3-39', auto_update=True)
+        self.assertIn('Linux-Gyro inaktiv', self.eight.view['motionHint'])
+        self.assertNotIn('-40', self.eight.view['motionHint'])
+
+    def test_direct_recovers_from_missing_evdev_permission_without_hid_authorization(self):
+        self.info.update(kind='direct', pid='10b8', directCapable=True, motionDriver=True,
+                         autonomous=True, motionRevision='0137', name='')
+        native = Mock()
+        self.channel.direct = Mock(return_value=native)
+        native.sample.return_value = dict(EMPTY, error='permission')
+        self.open('missing', installed=TARGET)
+        self.wait(lambda: self.eight.view['needsAccess'])
+        self.assertIn('Linux-Gamepad', self.eight.view['hint'])
+        self.assertFalse(self.eight.view['canGrant'])
+        native.sample.return_value = dict(EMPTY, **self.info, connected=True, error='', buttons=['R5'])
+        self.eight.poll()
+        self.wait(lambda: self.eight.view['connected'])
+        self.assertFalse(self.eight.view['needsAccess'] or self.eight.view['canGyro'])
+        self.assertEqual(self.eight.view['buttons'], ['R5'])
+        self.assertIn('Linux-Sensor', self.eight.view['hint'])
+        self.factory.assert_not_called()
+        self.access.authorize.assert_not_called()
+
     def test_setup_fallback_only_changes_usb_after_consent(self):
         self.info.update(pid='10b8', kind='fallback')
         self.open()

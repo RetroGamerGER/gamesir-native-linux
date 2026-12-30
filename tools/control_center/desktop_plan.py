@@ -27,12 +27,13 @@ PUBLIC_35 = '0.1.0.alpha3-35'
 PUBLIC_36 = '0.1.0.alpha3-36'
 PUBLIC_37 = '0.1.0.alpha3-37'
 PUBLIC_38 = '0.1.0.alpha3-38'
+LOCAL_39 = '0.1.0.alpha3-39'
 BOOT_PREDECESSORS = (LEGACY, PREVIOUS)
-HANDOVER_PREDECESSORS = (PUBLIC_25, PUBLIC_26, LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31, PUBLIC_32, LOCAL_33, LOCAL_34, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38)
+HANDOVER_PREDECESSORS = (PUBLIC_25, PUBLIC_26, LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31, PUBLIC_32, LOCAL_33, LOCAL_34, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39)
 PREDECESSORS = (*BOOT_PREDECESSORS, *HANDOVER_PREDECESSORS)
-TARGET = '0.1.0.alpha3-39'
+TARGET = '0.1.0.alpha3-40'
 HANDOVER_VERSIONS = (*HANDOVER_PREDECESSORS, TARGET)
-SOURCE = 'c95627bf7d685758adebb27a76d1a134d1eea717'
+SOURCE = '07f2534776dcedc04e102352602fbf57bd607add'
 # Revision 25 introduced in-place handover for managed receivers.
 OLD_GUARDS = {
     'usr/lib/gamesir-native/prepare_remove.py': 'e0409e421cea644f1db05947cd16afbdd30bf4e51c2d141c6bc2d3d92f02547f',
@@ -54,13 +55,16 @@ for version in BOOT_PREDECESSORS:
 for version in HANDOVER_PREDECESSORS:
     guards = PREVIOUS_GUARD_FILES if version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38) else HANDOVER_GUARDS
     GUARDS[version] = {**guards, **ACTIVATION_FILES}
-GUARD_FILES = {**PREVIOUS_GUARD_FILES, 'usr/lib/gamesir-native/prepare_remove.py':
+LOCAL_39_GUARD_FILES = {**PREVIOUS_GUARD_FILES, 'usr/lib/gamesir-native/prepare_remove.py':
                'bd01be1eca0daf6d719aabf790c86078d6aff75355ea469bcdb39286ace66c52'}
 TARGET_ACTIVATION_FILES = {**ACTIVATION_FILES, 'usr/lib/gamesir-native/activate_first_install.py':
                            'f5111632c2a7ff646775d6ba0ca183b30ed6b007e253891ab7fa98a584453297'}
+GUARDS[LOCAL_39] = {**LOCAL_39_GUARD_FILES, **TARGET_ACTIVATION_FILES}
+GUARD_FILES = {**LOCAL_39_GUARD_FILES, 'usr/lib/gamesir-native/prepare_remove.py':
+               '6f886cb9cdc8b454d2ce57a53121411640cb34b0170980075077095eaeceb517'}
 GUARDS[TARGET] = {**GUARD_FILES, **TARGET_ACTIVATION_FILES}
-REVIEW = Review('core', TARGET, '2b152b32c5b26f804b3ff1632fb3aa1e04f4458c19cf429179efbcbe65a988bf',
-                2545238, SOURCE, 'vlocal-39', DEPENDENCIES, HISTORY, tuple(GUARD_FILES.items()))
+REVIEW = Review('core', TARGET, '7d38b0b853f7591b62e39ba5dbcd3a0899f8e8cf7e2216fe28ef4a6eeaf3c04b',
+                2548954, SOURCE, 'vlocal-40', DEPENDENCIES, HISTORY, tuple(GUARD_FILES.items()))
 CORE_ACTIONS = ('install', 'repair', 'remove')
 MANAGER_ACTIONS = ('pause', 'resume', 'recover')
 ACTIONS = (*CORE_ACTIONS, *MANAGER_ACTIONS, *INTEGRATIONS)
@@ -196,7 +200,7 @@ def plan(host, runtime, packages):
                 public['state'] in ('missing', 'waiting', 'active', 'ready', 'paused')):
             public['actions'].extend(MANAGER_ACTIONS)
             public['actions'].extend(packages.get('integrations', ()))
-        elif version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38) and public['auto_update']:
+        elif version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39) and public['auto_update']:
             # Only an explicit resume can clear a direct xpad pause before
             # updating. The UI and worker both check the existing receipt.
             public['actions'].append('resume')

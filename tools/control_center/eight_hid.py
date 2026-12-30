@@ -70,12 +70,13 @@ def _instance(device, pid):
     return hashlib.sha256(value.encode()).hexdigest(), devnum
 
 
-def _motion_layout(device):
-    """Only the XInput + vendor HID configuration. Leave both drivers bound."""
+def _motion_layout(device, *, direct=False):
+    """Verify the two interfaces. 10b8 has HID rather than XInput on IF0."""
     interfaces = [device / f'{device.name}:1.{i}' for i in (0, 1)]
     _require(_text(device / 'bConfigurationValue') == '1' and
              sorted(device.glob(device.name + ':*')) == interfaces, 'unverified')
     expected = (
+        (('usbhid', 'gs8_motion'), (0, 0, 3, 0, 0), [(2, 3, 64), (0x82, 3, 64)]) if direct else
         (('xpad', 'gs8_motion'), (0, 0, 0xff, 0x5d, 1), [(2, 3, 32), (0x82, 3, 32)]),
         (('usbhid',), (1, 0, 3, 0, 0), [(4, 3, 64), (0x84, 3, 64)]),
     )
@@ -132,6 +133,23 @@ def _state(device):
         return ''
 
 
+def _direct_owner(device):
+    """10b8 is shared. Only expose the measured full-speed receiver layout.
+
+    The kernel checks the IF0 report format during handoff. The app never
+    accesses a raw HID interface, even when the kernel driver is absent.
+    """
+    try:
+        interfaces = [device / f'{device.name}:1.{i}' for i in (0, 1)]
+        if (_text(device / 'bcdDevice') == '0137' and _text(device / 'speed') == '12'
+                and _text(device / 'product') == 'GameSir-G7 Pro 8K'
+                and all(_text(path / 'authorized') == '1' for path in (device, *interfaces))):
+            return _motion_layout(device, direct=True)
+    except (OSError, ValueError, EightError):
+        pass
+    return ''
+
+
 def _candidate(device):
     if not PORT.fullmatch(device.name) or _text(device / 'idVendor').lower() != '3537':
         return None
@@ -176,6 +194,12 @@ def _candidate(device):
     except (OSError, ValueError, EightError):
         instance, number, kind = '', 0, 'unverified'
     info = dict(pid=pid, port=device.name, name=name, kind=kind, instance=instance, devnum=number)
+    if kind == 'fallback' and instance:
+        direct_owner = _direct_owner(device)
+        if direct_owner:
+            info['directCapable'] = True
+            if direct_owner == 'gs8_motion' and _autonomous(device):
+                info.update(kind='direct', autonomous=True, motionDriver=True, motionRevision='0137')
     if owner and instance:
         if owner == 'gs8_motion':
             info['motionDriver'] = True
@@ -321,6 +345,53 @@ def _operation(call):
         except (ValueError, struct.error):
             raise EightError('protocol') from None
     return checked
+
+
+class DirectSession:
+    """Only read the kernel's 10b8 evdev pair. No profile or output commands."""
+
+    def __init__(self, info):
+        self.info = dict(info)
+        self.inputs = None
+
+    def close(self):
+        if self.inputs:
+            self.inputs.close()
+            self.inputs = None
+
+    def _identity(self, device):
+        _require(_instance(device, '10b8')[0] == self.info['instance'], 'changed')
+        interface = device / (device.name + ':1.0')
+        _require((interface / 'driver').readlink().name == 'gs8_motion', 'changed')
+        _require(_text(interface / 'pad_state') == 'confirmed', 'offline')
+        return _state(device)
+
+    @_operation
+    def _sample(self):
+        from desktop_inputs import DirectInputs
+        _require(os.geteuid() != 0, 'permission')
+        info = self.info
+        _require(info.get('pid') == '10b8' and info.get('kind') == 'direct' and
+                 info.get('instance') and PORT.fullmatch(info.get('port', '')), 'unverified')
+        device = USB / info['port']
+        state = self._identity(device)
+        if not self.inputs:
+            _require(_candidate(device) == info, 'changed')
+            self.inputs = DirectInputs(device, info['instance'])
+        sample = self.inputs.sample(state == 'live')
+        _require(self._identity(device) == state, 'changed')
+        sample.update(linuxMotionState=state, linuxMotion=state == 'live')
+        return sample
+
+    def sample(self):
+        data = dict(connected=False, battery=-1, charging=False, buttons=[], gyro=[],
+                    lx=0., ly=0., rx=0., ry=0., lt=0., rt=0.)
+        try:
+            data.update(self._sample(), connected=True, error='')
+        except EightError as exc:
+            self.close()
+            data['error'] = str(exc)
+        return dict(data, pid=self.info['pid'], port=self.info['port'], instance=self.info['instance'])
 
 
 class Session:

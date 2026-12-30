@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Passive, unprivileged snapshots of a native G7 Pro and its optional gyro.
 
-Only follow gs_native bindings, never scan /dev/input. EVIOCG* snapshots work
+Only follow verified native bindings, never scan /dev/input. EVIOCG* snapshots work
 even when a button was held before launch or the evdev queue overflowed. No
 grabs, event stream processing, writes, helper, or receiver control.
 """
@@ -96,7 +96,7 @@ def unrecognized_usb():
             revision = _hex_field(device / 'bcdDevice', 4)
             try:
                 driver = (interface / 'driver').readlink().name
-                owner = driver if driver in ('xpad', 'gs_native', 'usbhid', 'xone-wired') else 'other'
+                owner = driver if driver in ('xpad', 'gs_native', 'gs8_motion', 'usbhid', 'xone-wired') else 'other'
             except OSError:
                 owner = '?'
             try:
@@ -195,9 +195,9 @@ def _stick(value):
     return value / (32768 if value < 0 else 32767)
 
 
-def _controls(fd):
+def _controls(fd, trigger_max=1023):
     x, y, rx, ry = (_axis(fd, code, -32768, 32767) for code in (0, 1, 3, 4))
-    lt, rt = (_axis(fd, code, 0, 1023) / 1023 for code in (2, 5))
+    lt, rt = (_axis(fd, code, 0, trigger_max) / trigger_max for code in (2, 5))
     horizontal, vertical = (_axis(fd, code, -1, 1) for code in (16, 17))
     keys = int.from_bytes(_get(fd, 0x18, 96), 'little')  # EVIOCGKEY(KEY_CNT / 8)
     buttons = [label for code, label in KEYS.items() if keys & (1 << code)]
@@ -212,7 +212,8 @@ def _controls(fd):
 
 class _Input:
     def __init__(self, receiver, pad=None):
-        name = MOTION if pad else PAD
+        direct = receiver.pid == '10b8'
+        name = MOTION if pad else 'GameSir G7 Pro 8K' if direct else PAD
         self.event = receiver.event(name)
         self.identity = _identity(self.event)
         parent = self.event.parent
@@ -223,7 +224,10 @@ class _Input:
         else:
             _require(self.phys.startswith('usb-') and self.phys.endswith('/input0'))
             prefix = 'gsn-' + receiver.interface.name + '-'
-            _require(not self.uniq or re.fullmatch(re.escape(prefix) + '[1-9][0-9]*', self.uniq))
+            if direct:
+                _require(re.fullmatch(re.escape(prefix) + '[0-9a-f]{16}', self.uniq))
+            else:
+                _require(not self.uniq or re.fullmatch(re.escape(prefix) + '[1-9][0-9]*', self.uniq))
         self.node = INPUT / self.event.name
         self.info = self.node.lstat()
         _require(stat.S_ISCHR(self.info.st_mode) and os.major(self.info.st_rdev) == 13)
@@ -260,6 +264,50 @@ def _empty(error, receiver):
     return dict(connected=False, error=error, port=receiver.port if receiver else '',
                 pid=receiver.pid if receiver else '', instance='', battery=-1, buttons=[], gyro=[],
                 lx=0., ly=0., rx=0., ry=0., lt=0., rt=0.)
+
+
+class DirectInputs:
+    """Read the paired inputs of one verified 10b8 interface. No hidraw access."""
+
+    def __init__(self, usb, instance):
+        interface = usb / (usb.name + ':1.0')
+        self.receiver = _Receiver(interface, usb.name, '10b8', _identity(interface), instance)
+        self.pad = self.sensor = None
+
+    def close(self):
+        for handle in (self.sensor, self.pad):
+            if handle:
+                handle.close()
+        self.pad = self.sensor = None
+
+    def _check(self):
+        interface = self.receiver.interface
+        _require(os.geteuid() and self.receiver.identity == _identity(interface)
+                 and (interface / 'driver').readlink().name == 'gs8_motion')
+        if self.pad:
+            self.pad.check()
+
+    def sample(self, motion):
+        self._check()
+        if not self.pad:
+            self.pad = _Input(self.receiver)
+        data = _controls(self.pad.fd, 255)
+        if motion:
+            try:
+                if not self.sensor:
+                    self.sensor = _Input(self.receiver, self.pad)
+                self.sensor.check()
+                gyro = [_axis(self.sensor.fd, code, -2048000, 2048000, 1000) / 1000
+                        for code in (3, 4, 5)]
+                self.sensor.check()
+                data.update(gyro=gyro, motion=[(time.monotonic(), gyro)])
+            except ERRORS:
+                # Missing or mismatched sensors must never hide valid pad input.
+                if self.sensor:
+                    self.sensor.close()
+                    self.sensor = None
+        self._check()
+        return data
 
 
 class LiveReader:

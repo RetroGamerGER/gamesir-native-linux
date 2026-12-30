@@ -17,13 +17,13 @@ import tempfile
 from package_alpha import safe_destination
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = 'c95627bf7d685758adebb27a76d1a134d1eea717'
-EPOCH = 1798637844
+SOURCE = '07f2534776dcedc04e102352602fbf57bd607add'
+EPOCH = 1798641570
 GLIBC = 'be03bd0d30cc6acd155a542bb4f8cf42f095903598ebacf683b0af939df5743e'
-NAME = 'gamesir-native-dkms-0.1.0.alpha3-39-x86_64.pkg.tar'
+NAME = 'gamesir-native-dkms-0.1.0.alpha3-40-x86_64.pkg.tar'
 INPUTS = {
-    'gamesir-native-0.1.0.alpha3.tar.gz': '755840641c3e2b230aee2056d6e18c0d591ff2914f11f2a68a884f6854f6d770',
-    'PKGBUILD': 'ea57e8e74fc429b1998816d059cc711fb151e5f72b6d551b9cfe6a3ec601f097',
+    'gamesir-native-0.1.0.alpha3.tar.gz': '1151883ad811db73d7e7019d648a554fa3ae4bec03ab44f8b8698ced31e2eb5c',
+    'PKGBUILD': '1432db7ac045b84aa56d9064cce21faba891d78c69a1ee2e0727a066bcc088aa',
 }
 
 
@@ -86,7 +86,7 @@ def check_client(data, directory):
 
 
 def verified_sources(source, package):
-    """Use only the original revision 39 inputs, also in a Git-free source kit."""
+    """Use only the original revision 40 inputs, also in a Git-free source kit."""
     package.mkdir()
     for name, digest in INPUTS.items():
         path = Path(source) / name
@@ -94,7 +94,7 @@ def verified_sources(source, package):
             raise ValueError('Expected regular driver sources')
         shutil.copyfile(path, package / name)
         if hashlib.sha256((package / name).read_bytes()).hexdigest() != digest:
-            raise ValueError('Changed revision 39 build input')
+            raise ValueError('Changed revision 40 build input')
 
 
 def build(destination, glibc, *, sources=None):
@@ -137,6 +137,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dest', required=True)
     parser.add_argument('--glibc', required=True, help='pinned generic Arch glibc archive for startup objects')
-    parser.add_argument('--sources', help='verified driver-39 directory from the matching source kit')
+    parser.add_argument('--sources', help='verified driver-40 directory from the matching source kit')
     args = parser.parse_args()
     build(args.dest, args.glibc, sources=args.sources)

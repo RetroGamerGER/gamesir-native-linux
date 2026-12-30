@@ -21,7 +21,7 @@ from desktop_client import DesktopController
 from desktop_ui import ERRORS, create_desktop
 
 
-VERSION = '0.1.0.alpha3-39'
+VERSION = '0.1.0.alpha3-40'
 CORE = 'gamesir-native-dkms'
 REMOVALS = ['gamesir-native-trigger-bridge', 'gamesir-native-steam-gamescope',
             'gamesir-native-steam', 'gamesir-native-tmr-helper', CORE]

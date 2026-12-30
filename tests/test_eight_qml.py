@@ -53,7 +53,7 @@ class EightStub(QObject):
                          battery=81, charging=True, buttons=['A', 'L4', 'R5', 'Down'],
                          lx=.28, ly=-.52, rx=-.35, ry=.46, lt=.42, rt=1., settings=config,
                          message='', hint='USB 3537:1035 · 2,4 GHz', status='Verbunden · Testphase',
-                         version='0.1.0.alpha41')
+                         version='0.1.0.alpha42')
 
     def push(self, **data):
         self.data.update(data)
@@ -189,6 +189,28 @@ class EightDashboardTests(unittest.TestCase):
         for action in ('Reload', 'Updates'):
             self.click(action)
         self.assertEqual(self.api.calls, ['reload', 'updates'])
+
+    def test_direct_hid_is_live_without_profile_or_battery(self):
+        self.api.push(pid='10b8', directMode=True, name='', kind='direct', battery=-1, charging=False,
+                      settings={}, canRead=False, canSave=False, canRevoke=False, canGyro=True,
+                      gyro=[180.5, 0., -23.], linuxMotion=True, canSwitch=True)
+        self.assertTrue(self.item('DirectMotion').isVisible())
+        self.assertIn('180,5', self.item('DirectX').property('text'))
+        self.assertTrue(self.item('KeyL4').property('pressed'))
+        for name in ('Battery', 'Reload', 'Profile1', 'Rate1000', 'Revoke', 'Setup', 'Connect'):
+            self.assertFalse(self.item(name).isVisible(), name)
+        self.assertLessEqual(self.item('Dashboard').height(), 604)
+        self.click('En')
+        self.assertIn('180.5', self.item('DirectX').property('text'))
+        self.click('Editgyro')
+        self.assertTrue(self.item('Gyro').isVisible())
+        self.assertFalse(self.item('Confirm').isVisible())
+        self.click('GyroCenter')
+        self.assertIn('center', self.api.motion)
+        self.api.push(connected=False, canGyro=False, linuxMotion=False, gyro=[])
+        self.assertFalse(self.item('Dialog').property('visible'))
+        self.assertFalse(self.item('DirectMotion').isVisible())
+        self.assertEqual(self.api.calls, [])
 
     def test_explicit_grip_tests_keep_pending_edits(self):
         self.click('Editvibration')

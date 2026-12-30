@@ -15,6 +15,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/control_center'))
 import eight_hid as h
 import eight_motion as imu
+import desktop_inputs as inputs
 
 
 # Vendor-defined FF00 page, 63-byte reports (64 including ID).
@@ -289,6 +290,154 @@ class Rig(unittest.TestCase):
                 part = self.register.get(key, bytes(width))
                 self.queue.append((b'\x10\x05' + packet[2:6] + part).ljust(64, b'\0'))
         return 64
+
+
+class DirectReceiver(Rig):
+    """Only the native evdev pair is eligible, never IF1 or a raw HID node."""
+
+    def setUp(self):
+        super().setUp()
+        self.device = self.create('10b8', name='GameSir-G7 Pro 8K', layout=True)
+        (self.device / 'bcdDevice').write_text('0137')
+        (self.device / 'speed').write_text('12')
+        interface = self.device / '3-2.1:1.0'
+        self.interface = interface
+        self.bind('gs8_motion')
+        for field in ('bInterfaceClass', 'bInterfaceSubClass', 'bInterfaceProtocol'):
+            (interface / field).write_text('03' if field == 'bInterfaceClass' else '00')
+        for ep in ('ep_02', 'ep_82'):
+            (interface / ep / 'wMaxPacketSize').write_text('0040')
+        (interface / 'ep_02/bInterval').write_text('0a')
+        (interface / 'motion_state').write_text('live')
+        (interface / 'pad_state').write_text('confirmed')
+        self.nodes = Nodes()
+        self.handles = {}
+        self.buttons = {304, 316, 167, 704, 707}
+        self.controls = [-32768, -32768, 255, 32767, 32767, 128]
+        self.rates = [-2048000, 61500, 2048000]
+        self.gyro_resolution = 1000
+        for i, name in enumerate(('GameSir G7 Pro 8K', 'GameSir G7 Pro Motion Sensors')):
+            d = interface / 'input' / f'input{i}'
+            ev = f'event{i}'
+            (d / ev).mkdir(parents=True)
+            (d / ev / 'dev').write_text(f'13:{64+i}')
+            strings = [name, f'usb-0000:03:00.0-2.1/input{i}', 'gsn-3-2.1:1.0-0123456789abcdef']
+            for key, value in zip(('name', 'phys', 'uniq'), strings):
+                (d / key).write_text(value)
+            info = SimpleNamespace(st_mode=stat.S_IFCHR, st_dev=7, st_ino=i, st_rdev=os.makedev(13, 64+i))
+            self.nodes[ev] = SimpleNamespace(index=i, strings=strings, lstat=lambda st=info: st)
+        os_fake = SimpleNamespace(**vars(os))
+        os_fake.open = self.open_event
+        os_fake.fstat = lambda fd: self.handles[fd].lstat()
+        os_fake.access = lambda node, mode: self.access and mode == os.R_OK
+        os_fake.close = self.handles.pop
+        os_fake.geteuid = lambda: self.uid
+        self.enterContext(patch.multiple(inputs, INPUT=self.nodes, os=os_fake,
+                                         fcntl=SimpleNamespace(ioctl=self.ioctl_event)))
+        self.info = h.scan()
+        self.direct = h.DirectSession(self.info)
+        self.addCleanup(self.direct.close)
+
+    def bind(self, name):
+        (self.interface / 'driver').unlink()
+        (self.interface / 'driver').symlink_to(self.root / name)
+
+    def open_event(self, node, flags):
+        self.assertEqual(flags, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+        self.handles[20+node.index] = node
+        return 20+node.index
+
+    def ioctl_event(self, fd, request, buf):
+        node = self.handles[fd]
+        if request == 0x80084502:
+            return struct.pack('=4H', 3, 0x3537, self.runtime_pid, 0x0137)
+        if request in (0x81004506, 0x81004507, 0x81004508):
+            return node.strings[(request & 255) - 6].encode().ljust(256, b'\0')
+        if request == 0x80604518:
+            self.assertFalse(node.index)
+            return sum(1 << key for key in self.buttons).to_bytes(96, 'little')
+        self.assertEqual(request & ~31, 0x80184540)
+        code = request & 31
+        if node.index:
+            return struct.pack('=6i', self.rates[code-3], -2048000, 2048000, 0, 0, self.gyro_resolution)
+        low, high = (0, 255) if code in (2, 5) else (-1, 1) if code >= 16 else (-32768, 32767)
+        return struct.pack('=6i', {16: 1, 17: -1}.get(code, 0) if code >= 16 else self.controls[code],
+                           low, high, 0, 0, 0)
+
+    def test_driver_only_pad_gyro_and_held_paddles(self):
+        self.assertEqual(self.info['kind'], 'direct')
+        data = self.direct.sample()
+        self.assertTrue(data['connected'] and data['linuxMotion'])
+        self.assertEqual(data['battery'], -1)
+        self.assertEqual(data['gyro'], [-2048., 61.5, 2048.])
+        self.assertEqual(data['motion'][0][1], data['gyro'])
+        self.assertEqual([data[k] for k in ('lx','ly','rx','ry','lt','rt')], [-1.,1.,1.,-1.,1.,128/255])
+        self.assertCountEqual(data['buttons'], ['A', 'Home', 'Share', 'L4', 'R5', 'Up', 'Right'])
+        for bits in range(16):
+            self.buttons = {704 + i for i in range(4) if bits & 1 << i}
+            self.assertCountEqual(self.direct.sample()['buttons'],
+                                  ['Up', 'Right'] + [n for i, n in enumerate(('L4', 'R4', 'L5', 'R5'))
+                                                     if bits & 1 << i])
+        self.direct.close()
+        self.assertFalse(self.handles or self.opens or self.writes)
+
+    def test_direct_is_not_an_hid_or_profile_target(self):
+        vendor = self.session()
+        self.assertFalse(vendor.sample()['connected'])
+        for action in (vendor.profile, lambda: vendor.select(1), lambda: vendor.pulse('left'),
+                       lambda: vendor.read(1, 46, 1), lambda: vendor.write(1, 46, b'\x02')):
+            with self.assertRaises(h.EightError):
+                action()
+        self.assertFalse(self.opens or self.writes or self.handles)
+
+    def test_missing_sensor_or_wrong_pair_keeps_only_pad(self):
+        self.nodes['event1'].strings[2] = 'foreign'
+        data = self.direct.sample()
+        self.assertTrue(data['connected'])
+        self.assertFalse(data['gyro'] or data.get('motion'))
+        self.nodes['event1'].strings[2] = self.nodes['event0'].strings[2]
+        self.gyro_resolution = 100
+        self.assertFalse(self.direct.sample()['gyro'])
+        self.gyro_resolution = 1000
+        self.assertTrue(self.direct.sample()['gyro'])
+        (self.interface/'motion_state').write_text('stopped')
+        self.assertFalse(self.direct.sample()['gyro'])
+
+    def test_no_stale_state_after_stream_loss_or_usb_replacement(self):
+        self.assertTrue(self.direct.sample()['connected'])
+        for field in ('waiting', 'stopped'):
+            (self.interface / 'pad_state').write_text(field)
+            sample = self.direct.sample()
+            self.assertFalse(sample['connected'] or sample['buttons'] or sample['gyro'] or self.handles)
+        (self.interface / 'pad_state').write_text('confirmed')
+        self.assertTrue(self.direct.sample()['connected'])
+        (self.device / 'devnum').write_text('22')
+        self.assertEqual(self.direct.sample()['error'], 'changed')
+        self.assertFalse(self.handles or self.opens or self.writes)
+
+    def test_no_access_on_wrong_layout_permissions_or_new_owner(self):
+        self.uid = 0
+        self.assertEqual(self.direct.sample()['error'], 'permission')
+        self.uid = 1000
+        self.assertTrue(self.direct.sample()['connected'])
+        self.access = False
+        self.assertEqual(self.direct.sample()['error'], 'permission')
+        self.assertFalse(self.handles)
+        self.access = True
+        self.bind('usbhid')
+        self.assertEqual(h.scan()['kind'], 'fallback')
+        self.assertTrue(h.scan()['directCapable'])
+        self.assertFalse(self.direct.sample()['connected'])
+        self.bind('gs8_motion')
+        for file, value in [('bcdDevice', '0142'), ('speed', '480'), ('authorized', '0'),
+                            ('3-2.1:1.0/ep_82/wMaxPacketSize', '0020'), ('product', 'Gamepad')]:
+            path = self.device / file
+            orig = path.read_text()
+            path.write_text(value)
+            self.assertNotIn('directCapable', h.scan())
+            self.assertFalse(self.direct.sample()['connected'])
+            path.write_text(orig)
+        self.assertFalse(self.handles or self.opens or self.writes)
 
 
 class Inventory(Rig):

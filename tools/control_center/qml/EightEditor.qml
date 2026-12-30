@@ -23,7 +23,9 @@ Popup {
     readonly property bool liveTarget: info.visible && info.connected && info.canRead
         && !!info.instance && ["receiver", "wired"].includes(info.kind)
     readonly property bool canPulse: liveTarget && !info.busy
-    readonly property bool canGyro: liveTarget && !!info.canGyro
+    readonly property bool canGyro: !!info.canGyro && (liveTarget ||
+        (info.visible && info.connected && !!info.instance && info.kind === "direct"
+         && info.pid === "10b8" && !!info.linuxMotion))
     readonly property bool testingGyro: visible && group === "gyro" && canGyro && !review
     readonly property bool testOnly: (group === "vibration" || group === "gyro") && !settings
     onTestingGyroChanged: dashboard.api.setGyroTest(testingGyro)
@@ -79,6 +81,9 @@ Popup {
                 + (number > 1000 ? t("\n\nÜber 1000 Hz können bei Proton-Spielen Eingabeverzögerungen auftreten.",
                                      "\n\nRates above 1000 Hz may cause input lag in Proton games.") : "")
         case "gyro":
+            if (canGyro && info.kind === "direct")
+                return t("Kippe und drehe den Controller. Der Würfel zeigt die Bewegung des Linux-Sensors. „Zentrieren“ setzt nur die Ansicht zurück.",
+                         "Tilt and rotate the controller. The cube follows the Linux motion sensor. Recenter resets the view only.")
             if (canGyro && info.experimentalMotion)
                 return t("Gyro experimentell · Diese Edition ist noch ungeprüft. Der Würfel reagiert unabhängig von der Stick-Zuordnung. „Zentrieren“ setzt nur die Ansicht zurück.",
                          "Experimental gyro · Untested on this edition. The cube works independently of stick mapping. Recenter resets the view only.")

@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from artifacts import BackendError, CORE_GUARDS, HEX, MAX_PACKAGE
 from backend import digest
 from desktop_plan import (ACTIVATION_FILES, TARGET_ACTIVATION_FILES, HANDOVER_PREDECESSORS, LEGACY, LOCAL_27, LOCAL_29, LOCAL_33, LOCAL_34,
-                          PREDECESSORS, PREVIOUS, PUBLIC_25, PUBLIC_26, PUBLIC_28, PUBLIC_30, PUBLIC_31, PUBLIC_32, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, TARGET)
+                          PREDECESSORS, PREVIOUS, PUBLIC_25, PUBLIC_26, PUBLIC_28, PUBLIC_30, PUBLIC_31, PUBLIC_32, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, TARGET)
 from desktop_tmr import (GAMESCOPE, INTEGRATIONS, STEAM, TMR, VERSIONS,
                          archive_bytes, helper_installed, override_enabled)
 from package_alpm import Alpm, C, version_compare
@@ -40,7 +40,7 @@ MOTION_CONFLICTS = (
 
 def _motion_conflict(current):
     return (any(os.path.lexists(p) for p in MOTION_CONFLICTS)
-            or current != TARGET and os.path.lexists('/sys/module/gs8_motion'))
+            or current not in (LOCAL_39, TARGET) and os.path.lexists('/sys/module/gs8_motion'))
 
 
 # Pin the protected local mtree independently of the visible version string.
@@ -60,7 +60,8 @@ PUBLIC_35_MTREE = '75c2422e0a2a75c67793747015c47827c02e5a2c2fea03b16c1d383be99cd
 PUBLIC_37_MTREE = '1e010cedea802e709784e66059c7d6e5dad85eb12085856a5da61e0910d6ced7'
 PUBLIC_36_MTREE = 'd309d47295c7314c2345f808c88220e01d4bcd07750f88ab4b8786b324fd79fd'
 PUBLIC_38_MTREE = '3ce924adf0413f750e9618f2840a883114ab6f22673ba369d3ac53f3fd0fe7dd'
-TARGET_MTREE = '5f1886d5e746ea5e76034a268ed4c83ceb81e483a2743da0f33a71f039b65fe3'
+TARGET_MTREE = '208ce36baaa163d19377b62a0c4f0c391233fd24ed81a2a8840d8aae5838aea8'
+LOCAL_39_MTREE = '5f1886d5e746ea5e76034a268ed4c83ceb81e483a2743da0f33a71f039b65fe3'
 DEPENDENCIES = (*DRIVER_DEPENDENCIES, 'polkit')
 OPTIONAL = {
     GAMESCOPE: (VERSIONS[GAMESCOPE],),
@@ -118,7 +119,7 @@ def _check_guards(config, guards, current):
     # Reuse the executor's protected-file, package-owner and override checks.
     expected = guards[current] if current else {}
     if current:
-        extra = (TARGET_ACTIVATION_FILES if current == TARGET else
+        extra = (TARGET_ACTIVATION_FILES if current in (LOCAL_39, TARGET) else
                  ACTIVATION_FILES if current in PREDECESSORS else {})
         if set(expected) != set(CORE_GUARDS) | set(extra) or not extra.items() <= expected.items():
             raise BackendError('package_changed')
@@ -157,7 +158,7 @@ def _verified_previous(current=PREVIOUS):
             PUBLIC_28: PUBLIC_28_MTREE, LOCAL_29: LOCAL_29_MTREE, PUBLIC_30: PUBLIC_30_MTREE,
             PUBLIC_31: PUBLIC_31_MTREE, PUBLIC_32: PUBLIC_32_MTREE, LOCAL_33: LOCAL_33_MTREE,
             LOCAL_34: LOCAL_34_MTREE, PUBLIC_35: PUBLIC_35_MTREE, PUBLIC_36: PUBLIC_36_MTREE,
-            PUBLIC_37: PUBLIC_37_MTREE, PUBLIC_38: PUBLIC_38_MTREE}
+            PUBLIC_37: PUBLIC_37_MTREE, PUBLIC_38: PUBLIC_38_MTREE, LOCAL_39: LOCAL_39_MTREE}
     return current in pins and _matches_mtree(current, pins[current]) and _intact(current)
 
 
