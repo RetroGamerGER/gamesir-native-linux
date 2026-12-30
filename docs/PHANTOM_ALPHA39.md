@@ -137,3 +137,23 @@ Richtung und Empfindlichkeit auf echten Geräten sind noch offen.
 Die alternative Kennung `10b8` und der Ruhezustand `0575` lösen keine
 Übergabe aus. Die bisherige USB-Kompatibilitätseinstellung der Phantom
 bleibt auf `0927` und `0928` beschränkt.
+
+## Abnahme mit der dauerhaften Einrichtung am 30. Dezember 2026
+
+Die erweiterte alpha39 lief mit dem separat installierten Zusatzmodul
+unter `7.4.0-6-cachyos`. Nach dem Aufwachen meldete sich die Phantom
+Blade Zero zunächst als `10b8`. Einmaliges Drücken von Ansicht und Menü
+für zwei Sekunden wechselte den Empfänger zu `0928` (0137).
+
+Die erste automatische Übernahme fiel wegen einer falschen Pfadprüfung
+auf xpad zurück. Nach der Korrektur auf `/dev/input/event*` registrierte
+der erneut gestartete Dienst Gamepad und Sensor an derselben USB-Instanz.
+Beim Ablösen meldete xpad erneut den Fehler `-2`. Die Ursache ist offen.
+
+Über Funk kamen jetzt auch am Linux-Gamepad alle vier Richtungen des
+Steuerkreuzes an. Bei verbundener App öffneten erst Eden und danach
+Steam jeweils Gamepad und Sensor. In beiden Einstellungsansichten
+bestätigte der Tester Kippen, Rollen und Drehen bei ruhenden Sticks.
+Die Prüfung umfasste kein Spiel. Die automatische Übernahme nach
+Neustart, Standby oder erneutem Einstecken mit der korrigierten
+Pfadprüfung sowie die Abnahme der anderen Editionen stehen noch aus.
