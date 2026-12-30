@@ -1,3 +1,74 @@
+# ALPHA.3 · G7 Pro profiles and 8K XInput · 30 December 2026
+
+[Control Center alpha46](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_3.md#english)
+bundles driver `0.1.0.alpha3-44` and calibration helper `0.1.0.alpha1-10`.
+The physical tests below used CachyOS `7.4.0-6-cachyos`.
+
+## Red G7 Pro over 2.4 GHz
+
+The first alpha46 build (`aa8c20e`) upgraded driver `-43` to `-44` and
+the helper from `-9` to `-10` with the receiver attached. The same
+`3537:109c` stayed connected through the update without a PC restart.
+Both modules also built for CachyOS LTS and Arch. Only the running
+CachyOS kernel was exercised.
+
+- The app read controller firmware 2.5.5, receiver firmware 1.5.7,
+  91% battery and a 500 Hz setting in all four profiles. One repeat read
+  of profile 3 timed out. A later pass read all four profiles with two
+  seconds between selections. The cause remains open.
+- Profile 1 exposed 51 settings. Profiles 2–4 exposed 45 each. Four
+  all-zero curve blocks and two unknown hair-trigger codes (`0x01`)
+  were hidden in each. The edit planner rejected changes to these fields
+  in memory. Those three profiles were left untouched.
+- Both sticks and both triggers reached their full ranges. All 21 buttons
+  and directions, including L4/R4/L5/R5, registered presses and releases.
+  SDL2 and SDL3 each reported 4,062 gyro and 4,062 accelerometer events
+  during the same movement test. The app displayed live data on the cube.
+- Four separate 350 ms pulses at 40% were felt in order at LT, RT, left
+  grip and right grip. In profile 1 the left grip setting went from 100%
+  to 99% and back. Only that byte changed. A fresh read matched all 480
+  profile bytes and 511 dock bytes after restoration.
+
+The released app (`9a10cef`) moves the 8K switch into the dashboard
+header. The original isolated GUI check missed footer clipping when an
+8K access rule was present. The maintainer confirmed the corrected layout
+on KDE. The driver package is byte-identical. The full hardware sequence
+above was performed before the layout fix. No calibration, firmware flash,
+Steam or Eden session, reboot, suspend or Garuda installation was part of
+the alpha46 hardware check. The experimental trigger wizard for `105e`
+still needs hardware validation on Linux.
+
+## G7 Pro 8K · Phantom Blade Zero
+
+The following physical results cover **earlier development builds** with
+the Phantom receiver in XInput mode (`3537:0928`). The six other 8K
+editions have simulation coverage only. No 8K was exercised with the
+final alpha46 build.
+
+- **alpha40 / -39** · Eden and Steam each displayed motion on all three
+  axes with the app closed. Four extra buttons produced separate Linux
+  events. The checks covered controller settings, without launching a game.
+- **alpha43 / -41** · Both grips were felt separately. The selected rate
+  changed from 1,000 to 4,000 to 8,000 and back to 1,000 Hz. All 36 read
+  blocks matched after restoration. At the 8,000 Hz setting, wireless
+  motion reports arrived about every 4 ms. Actual gamepad polling
+  frequency was not measured.
+- **alpha45 / -43** · Controller 2.4.2, receiver 1.4.2 and profile 1 were
+  read automatically. Both sticks, triggers, D-pad and all four extra
+  buttons responded with the app closed. SDL2 and SDL3 each reported
+  4,000 events per sensor in 32 seconds. During transfer from `xpad`,
+  the kernel logged one `usb_submit_urb` error `-2`. The gamepad and
+  sensor registered about 24 ms later. No further occurrence or USB
+  disconnect was observed during input testing. The cause is unresolved.
+
+## Verification of the final build
+
+Two builds reproduced the AppImage, driver package and source archive.
+The corrected snapshot passed 2,796 base tests, 372 UI tests, 527 SDL
+cases and 293 additional packaged checks. The footer checks used simulated
+device data in German and English at 100%, 125%, 150% and 200% scaling.
+All six packaged self-tests also passed at the desktop launcher path.
+
 # ALPHA.2 · Compact Control Center and G7 Pro profiles · 28 December 2026
 
 > [!WARNING]

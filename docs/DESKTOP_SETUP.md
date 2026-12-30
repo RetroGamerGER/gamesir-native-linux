@@ -2,33 +2,48 @@
 
 [English overview](../README.md#setup) · [Deutsch](../README.de.md#einrichtung) · [Updates](COMPACT_UPDATES.md)
 
-## ALPHA.2 · Control Center alpha37
+## ALPHA.3 · Control Center alpha46
 
-> [!WARNING]
-> **No physical G7 Pro 8K has been tested with this app.** All 8K tests
-> used simulated devices, for both USB cables and wireless receivers.
-> The red G7 Pro used in live tests is a different model.
+> [!IMPORTANT]
+> **G7 Pro 8K requires XInput.** For USB ID `3537:10b8`, hold View and
+> Menu together for two seconds, then release both. Leave M untouched.
+> Wait for detection. Skip this step if XInput is already active. The
+> app does not force a mode switch. Physical 8K results come from earlier
+> Phantom Blade Zero builds. Six other editions remain experimental.
 
-[Download and verify alpha37](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_2.md#english) for CachyOS or Garuda Linux on x86-64.
-The AppImage includes `gamesir-native-dkms 0.1.0.alpha3-38`.
+[Download and verify alpha46](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_3.md#english) for CachyOS or Garuda Linux on x86-64.
+The AppImage includes `gamesir-native-dkms 0.1.0.alpha3-44`.
 Kernel drivers can cause freezes, boot failures and data loss.
 Use a disposable test system with a recovery path.
 
 Use the `ALPHA` AppImage for a manual download. The identical
-`PRE-ALPHA` file and the `v0.1.0-pre-alpha.17` tag keep earlier updaters
+`PRE-ALPHA` file and the `v0.1.0-pre-alpha.18` tag keep earlier updaters
 working. The application version, driver digest, catalog signature and
 launch handshake are still checked during automatic updates.
 
-**G7 Pro 8K** uses a separate HID connection. Connect just the 8K, take
-it off the dock and start the app. **Connect 8K** requests confirmation.
-If access is missing, **Allow access** requests system authorization
-to install a rule for supported HID interfaces. Other programs in your desktop session can then use them.
-Reconnect the device after adding or removing the rule. See
-[8K IDs and restrictions](G7_PRO_8K.md) before using this preview.
-The following driver instructions apply to the regular G7 Pro.
+**G7 Pro 8K** · Connect one 8K off the dock by USB data cable or receiver.
+Close games and controller tools. Start the verified AppImage. When the
+app recognizes an 8K it skips automatic driver installation. Select
+**G7 Pro 8K** if needed. The dashboard reads the active profile and live
+data when access is available.
+
+1. Choose **Set up USB** when offered for Phantom Blade Zero. This enables
+   USB compatibility for `0927` and `0928` now and at boot. **Allow access**
+   alone installs just the access rule. Both grant local desktop users and
+   their applications access to the vendor HID interface of supported
+   XInput devices. Reconnect the receiver or cable after authorization.
+2. For Linux motion and extra buttons with the app closed, open
+   **Driver & G7 Pro** to install the bundled driver. To upgrade an older
+   driver choose **Manage driver** → **Repair**. Return to the 8K view
+   and check for live motion. Mapping gyro to a stick is optional.
+3. To undo the access and USB setup choose **Remove access** in the 8K
+   view, then reconnect USB. Driver removal is separate. See
+   [8K IDs and restrictions](G7_PRO_8K.md) and [test results](RELEASE_AUDIT.md).
+
+The instructions below refer to the regular G7 Pro unless stated otherwise.
 
 **G7 Pro** uses the [20 receiver profiles](G7_PRO_VARIANTS.md) from
-driver `-37`. Driver `-38` adds on-device profile access for six of them.
+driver `-37`. Driver `-38` added on-device profile access for six of them.
 If your edition works, choose **Open GitHub** and tell us the edition printed
 on your controller or box, the USB ID shown in the app, and which features
 you tried. The button opens a public issue form without attaching device
@@ -43,8 +58,8 @@ G7 Pro product name. A matching USB vendor alone is insufficient.
 ## Installation and upgrades
 
 Close games and controller tools. Open alpha25, alpha26, alpha27, alpha28,
-alpha31, alpha32 or alpha33 with automatic updates enabled to update
-directly to alpha37. For a first installation or an older starter, save the
+alpha31, alpha32, alpha33 or alpha37 with automatic updates enabled to update
+directly to alpha46. For a first installation or an older starter, save the
 verified download in `~/Applications` and point the GameSir menu entry
 at it. A local test build with the same version number needs a manual
 replacement if the files differ.
@@ -53,10 +68,10 @@ The system prompt covers driver installation or upgrade, the calibration
 helper and account access to motors and supported profiles. Other programs
 on this account can also control the motors and read or change settings.
 
-**Upgrading from driver `-35`, `-36` or `-37`?** Leave the receiver plugged in. If the
+**Upgrading from drivers `-35` through `-43`?** Leave the receiver plugged in. If the
 driver is paused on `109c/xpad` or `106b/xpad`, choose **Resume** first.
-Alpha37 checks the existing session and USB binding and leaves the update
-pending. Choose **Manage driver** → **Repair** or reopen the app to install `-38`.
+Alpha46 checks the existing session and USB binding and leaves the update
+pending. Choose **Manage driver** → **Repair** or reopen the app to install `-44`.
 
 After a confirmed update, a supported GameSir menu entry opens
 `~/Applications/GameSir-Control-Center.AppImage` directly. The update
@@ -86,7 +101,7 @@ worked and GameSir resumed without unplugging. This CLI test did not cover
 ### Using the compact dashboard
 
 The stick and trigger gauges show live input. Click the button strip to
-open **Test inputs**. Open **Sticks** for calibration, **Extra buttons**
+open **Test inputs**. Open **Sticks** for calibration, **Buttons**
 for controller and Steam Input assignments, and **Vibration** for motor
 settings and tests. When settings are unavailable, a tile can open the
 corresponding test directly.
@@ -97,7 +112,9 @@ can read the active profile in the background without pausing. Select
 controller's profile button, then choose **Reload** in the app.
 Review and confirm each change before saving. Keep the controller connected.
 If a write is interrupted, reload the profile before trying again.
-See [profile access and cable mode](G7_PRO_SETTINGS.md).
+The firmware display is read-only. Blank curves and unknown trigger modes
+remain protected. The experimental trigger calibration wizard is restricted
+to the ZZZ receiver `3537:105e`. See [profile access and cable mode](G7_PRO_SETTINGS.md).
 
 Open **Gyro** and turn the connected controller to see a live cube.
 If the tile opens the profile editor, choose **Test motion with 3D cube**.
@@ -164,8 +181,8 @@ an. Möchtest du zum Xbox-Modus wechseln, lass GameSir pausiert.
 
 ## How the app checks receiver status
 
-Alpha37 reads the [redacted service summary](ALPHA_RUNTIME.md)
-from driver `-38`. The app checks file ownership, the running service
+Alpha46 reads the [redacted service summary](ALPHA_RUNTIME.md)
+from driver `-44`. The app checks file ownership, the running service
 process and an age limit of three seconds. Display data can restrict
 actions. The privileged helper independently verifies the private service
 state before attempting to resume. A saved pause survives restarts.
@@ -175,31 +192,36 @@ under the same product ID with `xpad`. Refreshing status sends no command.
 
 ## Bedienung
 
-> [!WARNING]
-> **Noch an keinem echten G7 Pro 8K getestet.** Alle 8K-Tests dieser App
-> liefen ausschließlich in der Simulation. Das gilt für alle Editionen
-> per Kabel und Funk. Die Tests am roten G7 Pro betreffen ein anderes Modell.
+> [!IMPORTANT]
+> **Für den G7 Pro 8K ist XInput erforderlich.** Bei `3537:10b8` Ansicht
+> und Menü einmal gleichzeitig zwei Sekunden halten und loslassen,
+> ohne M. Ist XInput bereits aktiv, entfällt dieser Schritt. Die echten
+> 8K-Tests betreffen frühere Versionen mit der Phantom Blade Zero.
 
-**ALPHA.2** · [AppImage alpha37 herunterladen und prüfen](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_2.md#deutsch).
+**ALPHA.3** · [AppImage alpha46 herunterladen und prüfen](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_3.md#deutsch).
 Lade nur die Datei mit `ALPHA` im Namen herunter. Die zweite AppImage
 mit `PRE-ALPHA` im Namen ist bytegleich und dient älteren Updatern.
 Lege die Datei in `~/Applications` ab und passe den Menüeintrag an.
 
 **G7 Pro 8K** · Folge der [Anleitung für den 8K](G7_PRO_8K.md).
-Die App nutzt dafür einen eigenen HID-Zugang. Die folgenden Schritte
-zur Treiberinstallation gelten für den bisherigen G7 Pro.
+Bei erkanntem 8K entfällt die automatische Treiberinstallation. Richte
+den USB-Zugriff nach Aufforderung ein und stecke das USB-Gerät erneut ein.
+Für den Linux-Gyro und die Zusatztasten bei geschlossener App öffne
+**Treiber & G7 Pro**. Bei einem ausstehenden Treiberupdate wähle
+**Treiber verwalten** → **Reparieren**. Die folgenden Schritte beziehen
+sich auf den klassischen G7 Pro.
 
-**G7 Pro** · Öffne alpha25, alpha26, alpha27, alpha28, alpha31, alpha32
-oder alpha33 mit aktivierter Aktualisierung, um direkt auf alpha37 zu wechseln.
+**G7 Pro** · Öffne alpha25, alpha26, alpha27, alpha28, alpha31, alpha32,
+alpha33 oder alpha37 mit aktivierter Aktualisierung, um direkt auf alpha46 zu wechseln.
 Für ältere Versionen oder einen abweichenden lokalen Testbau mit derselben
 Versionsnummer ersetze die AppImage manuell. Lass den Treiber installiert
 und schließe ein früher vorbereitetes Update zuerst ab. Unter **Updates prüfen**
 kannst du **Beim Start automatisch aktualisieren** abschalten.
 
-**Update von Treiber `-35`, `-36` oder `-37`** · Lass den Empfänger eingesteckt.
+**Update von Treibern `-35` bis `-43`** · Lass den Empfänger eingesteckt.
 Hast du an `109c/xpad` oder `106b/xpad` übergeben, wähle zuerst **Fortsetzen**.
 Die App prüft die Verbindung und lässt das Update offen. Wähle anschließend
-**Treiber verwalten** → **Reparieren** oder öffne die App erneut, um `-38`
+**Treiber verwalten** → **Reparieren** oder öffne die App erneut, um `-44`
 zu installieren.
 
 Nach einem bestätigten Update öffnet ein unterstützter GameSir-Menüeintrag
@@ -240,11 +262,14 @@ Hardware noch nicht vollständig getestet.
    Das Löschen der AppImage allein entfernt keinen Treiber. Ein erneuter
    App-Start nach vollständiger Entfernung bietet die Installation wieder an.
 
-**[Kompakte Oberfläche](COMPACT_ALPHA37.md)** · Die Tastenleiste öffnet
+**Kompakte Oberfläche** · Die Tastenleiste öffnet
 den Eingabetest. Bei [sechs Funkkennungen](G7_PRO_SETTINGS.md) liest die
 App das aktive Profil über den laufenden Treiber. Die Tasten 1 bis 4
 wählen ein Profil zum Bearbeiten aus. Das aktive Profil wechselst du
 mit der Profiltaste am Controller. Wähle danach **Neu lesen**.
+Die App zeigt die Firmwarestände an und installiert keine Firmware.
+Die experimentelle Triggerkalibrierung ist dem ZZZ-Empfänger `3537:105e`
+vorbehalten.
 
 **G7-Pro-Varianten** · Die Standardversion (`109c`), ZZZ (`105e`),
 Dragon’s Dogma 2 (`106b`) und Sunset BLVD (`0924`) bieten dieselbe
@@ -273,7 +298,7 @@ vier Übergaben an `106b/xpad`, normale Eingaben und das Fortsetzen ohne
 Abziehen. Der Test per Kommandozeile umfasste weder die Rückkehr zu `100a`
 noch die Deinstallation oder die grafische Oberfläche unter Arch.
 
-**Zusatztasten** öffnet je nach Profil den Editor mit **PC-Belegung über Steam Input**
+**Tasten** öffnet je nach Profil den Editor mit **PC-Belegung über Steam Input**
 oder direkt die Live-Anzeige für L4, R4, L5 und R5. Bei `106b`, `0924`
 und den 16 experimentellen Profilen erscheint zusätzlich die vordere M-Taste als M1. Share ist eine eigene
 Taste. Mit **Steam-Bibliothek öffnen** ruft die App den registrierten
@@ -310,13 +335,13 @@ abmelden und wieder anmelden. Die App beendet keine Sitzung.
 Bei einer belegten Paketverwaltung wartet die App. Nach einem unklaren
 Ergebnis zuerst den Status aktualisieren. Bei unpassenden Kernel-Headern
 das System über die Distribution aktualisieren, neu starten und erneut prüfen.
-Bei einer geprüften Installation von `-23` bis `-37` fragt die App beim
-Öffnen einmal automatisch nach der Systemfreigabe für `-38`. Vorher Spiele und
+Bei einer geprüften Installation von `-23` bis `-43` fragt die App beim
+Öffnen einmal automatisch nach der Systemfreigabe für `-44`. Vorher Spiele und
 Controller-Programme schließen. Abbrechen beendet diesen Versuch. Beim Update
 kalibriert die App keine Sticks und startet den Rechner nicht selbst neu. Wenn
 ein Neustart angefordert wird, die Arbeit speichern, neu starten und
 die App erneut öffnen. Eine vorhandene Pause bei Bedarf über **Fortsetzen**
-beenden. Für eine intakte `-38` fordert alpha37 kein Treiberupdate an. Unbekannte
+beenden. Für eine intakte `-44` fordert alpha46 kein Treiberupdate an. Unbekannte
 oder neuere Treiber bleiben geschützt.
 
 **Der Empfänger kann beim Update eingesteckt bleiben.** Kann der alte
@@ -324,7 +349,7 @@ Treiber ihn direkt freigeben, erfolgt das Update sofort. Bei `-23` und
 `-24` kann die App **Update vorbereitet** anzeigen, wenn der Dienst einen
 Empfänger im Modus `109c` verwaltet oder dessen Zuordnung noch offen ist. Bis zum
 Neustart bleibt der bisherige Treiber installiert. Du kannst die App schließen. Beim nächsten
-normalen Systemstart installiert die App `-38` vor dem Treiberstart.
+normalen Systemstart installiert die App `-44` vor dem Treiberstart.
 Du brauchst die App dafür nicht erneut zu öffnen. Der PC startet nie von
 selbst neu.
 
@@ -348,7 +373,7 @@ bleibt am selben USB-Anschluss. Schließe vorab Controller-Programme und beende 
 den Status in der App, bevor du es erneut versuchst. Für den ersten Wechsel
 von `-23` oder `-24` entscheidet noch die bisherige Version über die Freigabe.
 
-**Beim Neustart des GameSir-Dienstes** kann Treiber `-38` einen einzelnen
+**Beim Neustart des GameSir-Dienstes** kann Treiber `-44` einen einzelnen
 Empfänger (`109c` oder `106b`) wieder übernehmen, auch wenn der Controller
 gerade aus ist. Dazu muss der Dienst die Sitzung sauber beendet haben
 und beim selben Systemstart dieselbe freie USB-Schnittstelle erkennen.
@@ -368,7 +393,7 @@ genügen. Die Deinstallation erfordert bei `109c` und `106b` weiterhin
 [Hilfe bei Problemen](INSTALLATION.md#6-release-ownership-and-recover-safely)
 
 **Nach dem Standby** kann ein Empfänger von `109c` auf `0575/usbhid`
-wechseln. Beim Ausschalten oder Neustart des PCs prüft `-38` diese
+wechseln. Beim Ausschalten oder Neustart des PCs prüft `-44` diese
 Änderung erneut. Bei eindeutiger Zuordnung kann sich der Dienst ohne
 die bisherige Wartezeit von 75 Sekunden beenden. Im Protokoll steht
 dann `shutdown_hid_replaced`. Die bisherige Zuordnung bleibt gespeichert.
@@ -387,18 +412,18 @@ points at the exact local image path and should be regenerated after a move.
 
 Only an eligible initial inspection may automatically request system
 authorization for a fresh installation or a verified upgrade from
-revisions `-23` through `-37` to `-38`. Each setup operation runs a single
+revisions `-23` through `-43` to `-44`. Each setup operation runs a single
 pkexec worker. Isolated host Python verifies the sealed loader, planner,
 ALPM bridge and four pinned archives.
 No permanent privileged package installer is registered. The separate scoped
-TMR helper `0.1.0.alpha1-9` installs its own Polkit action and a vendor
+TMR helper `0.1.0.alpha1-10` installs its own Polkit action and a vendor
 modprobe option. It never
 runs automatically. Changes to package state and controller ownership are
 blocked during calibration and after an uncertain lease return. No automatic
 firmware writes, calibration replay or forced module unload.
 
 After successful setup or repair, including upgrades from revisions
-23 through 37, the installer grants the authenticated local desktop account
+23 through 43, the installer grants the authenticated local desktop account
 membership in `gamesir-native-haptics` and `gamesir-native-profiles`.
 The worker checks the account and dedicated groups against local files
 and NSS, appends missing memberships with usermod and verifies that existing
@@ -413,7 +438,7 @@ is never retried. The same receiver and instance checks apply in both paths.
 SHA-256 pins check consistency with the local build. They do not authenticate
 the publisher.
 Alpha17 reads the legacy signed catalog on explicit request. Alpha18,
-alpha19, alpha21, alpha23, alpha25, alpha26, alpha27, alpha28, alpha31, alpha32, alpha33 and alpha37 share
+alpha19, alpha21, alpha23, alpha25, alpha26, alpha27, alpha28, alpha31, alpha32, alpha33, alpha37 and alpha46 share
 a separate public key. From alpha25 the default startup check can download, verify and start a newer
 AppImage under the desktop account. An expired catalog cannot authorize a
 new activation. A supported menu entry opens the current version offline. An
@@ -429,7 +454,7 @@ configured HTTPS repositories with trusted package signatures are used.
 There is no automatic database refresh, system upgrade or reboot. Unavailable
 matching headers, kernel signing restrictions and unknown package layouts
 can block setup. The app preserves unrecognized or newer drivers. It supports
-reviewed core revisions 16 through 20, 20.1, 20.2 and 23 through 38.
+reviewed core revisions 16 through 20, 20.1, 20.2 and 23 through 44.
 The automatic upgrade path checks the installed package metadata
 and guard files, verifies package integrity and rechecks the plan at
 authorization. Declining a request or losing a result never starts a retry.
@@ -439,12 +464,12 @@ For a managed 109c, the verified -23 and -24 managers can end its session while
 still refusing return. Binding xpad to a 109c does not prove a return to
 100a. The desktop worker checks the manager under the prepared package lock.
 For this case it stages the self-contained, local delta once in the private
-`/var/lib/gamesir-native-update-38` directory. The system unit
-`gamesir-native-update-38.service` is wanted by multi-user.target and ordered
+`/var/lib/gamesir-native-update-44` directory. The system unit
+`gamesir-native-update-44.service` is wanted by multi-user.target and ordered
 before gamesir-native.service. It checks a different kernel boot ID, the
 snapshot digest, old package and on-disk module, account and distribution.
 With the same kernel, the complete inventory and exact plan must still match.
-For a different kernel, alpha37 permits only a newer version of the same
+For a different kernel, alpha46 permits only a newer version of the same
 package as identified by its protected pkgbase file and package ownership.
 It requires matching header ownership, version and UTS release, a valid DKMS
 build for the running kernel and the original driver source identity. The
@@ -461,8 +486,8 @@ queues the enabled service without waiting on its own ordering dependency.
 The application confirms preparation separately from completed installation.
 Boot failures are recorded in the system journal under the update unit.
 
-Revisions 25 through 38 support in-place transfer of managed `109c`
-receivers during upgrades. Revisions 27 through 38 also support this for
+Revisions 25 through 44 support in-place transfer of managed `109c`
+receivers during upgrades. Revisions 27 through 44 also support this for
 `106b`. The remaining 18 profiles use the same-instance
 return path under their own product IDs.
 The worker records the manager PID and USB lifetime tokens under the
@@ -476,7 +501,7 @@ left for explicit repair. Healthy installations need no forced reinstall.
 
 The [shutdown correction](MANAGER_RECONNECT_FIX.md) is in the session
 manager. Driver packages `-35` and `-36` shared identical kernel sources.
-Driver `-37` added the new receiver profiles. Driver `-38` adds native
+Driver `-37` added the new receiver profiles. Driver `-38` added native
 profile transactions for six receivers.
 The installer checks both package identity and the loaded module.
 Driver `-32` introduced kernel support for `0924`. The earlier packages
@@ -487,7 +512,7 @@ loaded `/sys/module/gs_native/srcversion` with `modinfo -F srcversion gs_native`
 The running module and the installed build for this kernel must agree.
 
 After suspend, a receiver can reappear as `0575/usbhid` on the same
-port. During a confirmed power-off or reboot, driver `-38` can log
+port. During a confirmed power-off or reboot, driver `-44` can log
 `shutdown_hid_replaced` after repeated checks of the shutdown request,
 the previous healthy `109c` session and the new HID instance. The service
 keeps the ownership record and sends no USB command. This result leaves
@@ -519,7 +544,7 @@ can authorize one new attempt for that exact instance. A saved pause, a
 failed return or a start limit still prevents takeover.
 
 After a confirmed END, a manual return can exceed its 30-second
-deadline. If systemd then requests a stop, driver `-38` can report
+deadline. If systemd then requests a stop, driver `-44` can report
 `stop_blocked` earlier. The same process must still have evidence for
 the same native instance and binding. It checks the pending stop
 and the instance again after at least one second. The stop fails and
@@ -540,12 +565,12 @@ its own.
 ## Offline build
 
 See [rebuild instructions](COMPACT_REBUILD.md) for a Git-free reconstruction
-from the corresponding source archive. For a Git build of ALPHA.2, check
-out `bd4ce40cc1e08b8f8ed93bab28bc591cabdf7285` with the driver commit
-`6d3ea3b757ba3d6fc77ef50c81a7b8c53e8746c7` in its history. The driver
-inputs include the original package documentation. Their source archive
-at `SOURCE_DATE_EPOCH=1798489538` has SHA-256
-`d0b48edf5a15f3f2217f3069d7dd76901cea98bb8652b12790b6ed94fe635cae`.
+from the corresponding source archive. For a Git build of ALPHA.3, check
+out `9a10cef7a621b0aae6bea8716f99c979d9fab1f0` with the driver commit
+`de5bdf7abb1b41aef082005770698f463d8d4fe9` in its history. The driver
+inputs include the original package documentation. The source manifest
+`project/driver-44/SHA256SUMS` for `SOURCE_DATE_EPOCH=1798660545` has SHA-256
+`efb5761d9961d8bf0c36f8a65846d4597ceb1adfbe890afff5458499ea13b298`.
 The GitHub-generated source ZIP alone lacks this history.
 
 Build as an ordinary user in an empty workspace. The driver builder verifies
@@ -572,7 +597,7 @@ A changed build must be reviewed before updating any pin.
    and `--dest` to a new directory. This retains the verified
    generic x86-64 libraries and notices even on a CPU-optimized build host.
 4. Use `scripts/package_control_center.py image` on the prepared AppDir with
-   the original alpha2 runtime container, its full SHA-256, epoch 1798491235
+   the original alpha2 runtime container, its full SHA-256, epoch 1798662532
    and a trusted local mksquashfs. Check the output manifest and the image
    against the new source lock. The optional `desktop --extract-and-run`
    subcommand stages a launcher without registering it on a live desktop.
@@ -580,10 +605,18 @@ A changed build must be reviewed before updating any pin.
 Run `make test`, `make test-control-center-ui` and the AppImage flag
 `--bundle-desktop-self-test`. The latter runs a real nonprivileged loader
 probe and simulated workflows for both desktop distributions. The source
-kit still contains the alpha33 instructions. Use the linked ALPHA.2
-build guide for alpha37 and keep the original files intact for byte comparisons.
+kit predates the final release notes. Use the linked ALPHA.3
+build guide for alpha46 and keep the original files intact for byte comparisons.
 
 ## Verification scope
+
+### ALPHA.3 · firmware, profile and motion checks
+
+The [hardware audit](RELEASE_AUDIT.md) separates the physical red
+G7 Pro test on driver `-44` from the KDE layout correction and earlier
+Phantom Blade Zero tests. One repeat read of profile 3 timed out on
+`109c`. If this occurs, wait briefly and reload before editing.
+
 
 ### ALPHA.2 compact dashboard and controller profiles
 

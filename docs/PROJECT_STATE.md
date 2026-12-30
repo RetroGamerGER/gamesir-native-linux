@@ -1,3 +1,15 @@
+# ALPHA.3 · G7 Pro profiles and 8K XInput · Driver -44
+
+[Control Center alpha46](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_3.md)
+keeps the bottom controls visible after 8K setup. The red G7 Pro
+was tested with driver `-44` on CachyOS. The [8K driver](G7_PRO_8K.md)
+provides motion and extra buttons in XInput even with the app closed.
+Phantom Blade Zero hardware tests covered earlier development builds.
+Other 8K editions remain experimental. [Validation details](RELEASE_AUDIT.md)
+
+Compact revision 17 binds corrected snapshot `9a10cef` and the package
+built from `de5bdf7`. Check the digest to identify the corrected build.
+
 # ALPHA.2 · Compact Control Center · Driver -38
 
 [Control Center alpha37](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_2.md)

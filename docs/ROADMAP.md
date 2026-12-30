@@ -1,3 +1,14 @@
+# ALPHA.3 · 30 December 2026
+
+1. Compare additional G7 Pro 8K editions with the Phantom Blade Zero in
+   XInput, including startup, motion and extra buttons after reconnection.
+   Track the [USB report](https://github.com/RetroGamerGER/gamesir-native-linux/issues/3)
+   separately and distinguish USB disconnects from status changes in the app.
+2. Investigate the intermittent profile read timeout on the red G7 Pro.
+   Confirm controller and receiver firmware readings on more editions.
+3. Test installation and recovery on Garuda with a physical receiver.
+   Keep the earlier suspend and compatibility checks in scope.
+
 # ALPHA.2 · 28 December 2026
 
 1. Test the G7 Pro 8K with real hardware for the first time. Identify

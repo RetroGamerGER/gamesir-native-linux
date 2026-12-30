@@ -33,6 +33,16 @@ payload, another signature or a key change requires fresh explicit approval.
 Keep existing tags, assets and signed revisions immutable. Live installation
 and hardware actions still need their own approval.
 
+## ALPHA.3 · Control Center alpha46 and driver -44
+
+Keep the corrected app snapshot `9a10cef`, driver sources `de5bdf7`,
+technical tag `v0.1.0-pre-alpha.18`, both identical AppImage files and
+compact revision 17 together. Preserve previous receipts. Use the digest
+to distinguish the corrected toolbar from the earlier local alpha46.
+Keep 8K support limited to XInput. Document the specific hardware and
+driver used for each test in the [hardware results](docs/RELEASE_AUDIT.md).
+See [ALPHA.3](docs/RELEASE_ALPHA_3.md) and [8K limits](docs/G7_PRO_8K.md).
+
 ## ALPHA.2 · Control Center alpha37 and driver -38
 
 Keep tested app snapshot `bd4ce40`, driver sources `6d3ea3b`, technical tag

@@ -1,3 +1,24 @@
+# SDL and Eden motion support
+
+## ALPHA.3 · Selecting the controller
+
+Use the physical GameSir controller in Eden or Steam. Keep the sticks
+still and check pitch, roll and yaw in the controller settings. The
+[Control Center cube](DESKTOP_SETUP.md#using-the-compact-dashboard)
+can show movement independently of a game's controller configuration.
+
+For the [G7 Pro 8K](G7_PRO_8K.md), use XInput and install the bundled
+driver. Check the Linux gyro status before closing the app. The driver
+can supply motion and four extra buttons without the app running.
+There is no need to map gyro to a stick. Steam and Eden indicated motion
+on all three axes with a wireless Phantom Blade Zero on driver `-39`.
+The physical `-44` check used a standard G7 Pro with SDL2 and SDL3.
+[Verification by model and version](RELEASE_AUDIT.md)
+
+The remainder of this document records the original opt-in setup and
+historical tests. For a current installation follow the
+[desktop setup guide](DESKTOP_SETUP.md).
+
 # SDL / Eden: opt-in GameSir gyro integration
 
 Status: 18 October 2026 — **installed locally and accepted in Eden's controller

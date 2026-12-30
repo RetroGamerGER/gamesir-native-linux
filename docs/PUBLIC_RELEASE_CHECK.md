@@ -1,3 +1,29 @@
+# ALPHA.3 · Release checklist
+
+[Release files and checksums](RELEASE_ALPHA_3.md) · [Hardware results](RELEASE_AUDIT.md)
+· [Update policy](COMPACT_UPDATES.md) · [Download record](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/evidence/ALPHA3_PUBLICATION_20261230.json)
+
+- Compare [tag v0.1.0-pre-alpha.18](https://github.com/RetroGamerGER/gamesir-native-linux/tree/v0.1.0-pre-alpha.18) with the
+  [tested corrected app snapshot](https://github.com/RetroGamerGER/gamesir-native-linux/actions/runs/52834999442)
+  `9a10cef7a621b0aae6bea8716f99c979d9fab1f0`. The 232 driver source files
+  come from `de5bdf7abb1b41aef082005770698f463d8d4fe9`. The earlier alpha46
+  build with clipped toolbar buttons has the same version and size.
+  Verify the SHA-256 digest before use.
+- Check all eight anonymous downloads and the six packaged self-tests.
+  Both AppImage filenames must contain the same bytes. Compare the
+  embedded driver with the standalone package and verify all 77 components
+  against the source archive. Preserve the 140 files of the earlier
+  17 releases.
+- Verify compact revision 17 against the pinned key and the downloaded
+  assets for alpha46, driver `0.1.0.alpha3-44` and corresponding sources.
+  It expires on 29 January 2027 at 20:34:17 UTC.
+- Check all twelve earlier catalog readers. Test automatic handoff from
+  alpha25, 26, 27, 28, 31, 32, 33 and 37. Alpha18, 19, 21 and 23 require
+  a manual download. Test menu changes, offline starts and failures.
+- Confirm the toolbar remains visible with 8K setup present. Distinguish
+  the red G7 Pro tests with driver `-44` from the earlier Phantom Blade Zero
+  hardware tests. Other 8K editions remain experimental and require XInput.
+
 # ALPHA.2 · Release checklist
 
 [Release files and checksums](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_2.md)

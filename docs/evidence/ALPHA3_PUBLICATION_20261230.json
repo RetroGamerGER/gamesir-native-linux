@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-30",
+  "published_at": "2026-12-30T20:44:36Z",
+  "title": "GameSir Native Linux ALPHA.3 \u00b7 G7 Pro 8K Gyro and Controller Profiles (Driver -44)",
+  "release_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.18",
+  "release_id": 504488383,
+  "tag": "v0.1.0-pre-alpha.18",
+  "source_commit": "9a10cef7a621b0aae6bea8716f99c979d9fab1f0",
+  "prerelease": true,
+  "assets": [
+    {
+      "id": 973949743,
+      "name": "BUILD_INPUTS.json",
+      "size": 272645,
+      "digest": "sha256:95ba0a98dae683a4d393dc50968917dcac2cdb14267e88e171055a0298872e9a",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.18/BUILD_INPUTS.json"
+    },
+    {
+      "id": 973949741,
+      "name": "DISTRIBUTION_LOCK.json",
+      "size": 758050,
+      "digest": "sha256:8b512bde858fb5acafdcf4530d75f5daf3c8ca45550988e262fbe7f703ded31e",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.18/DISTRIBUTION_LOCK.json"
+    },
+    {
+      "id": 973949734,
+      "name": "GameSir-Control-Center-ALPHA-0.1.0.alpha46-x86_64.AppImage",
+      "size": 73583096,
+      "digest": "sha256:6b33c51b40d16ce564851689b10844ab6b80e28ed1d8856f55db668a2f24130d",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.18/GameSir-Control-Center-ALPHA-0.1.0.alpha46-x86_64.AppImage"
+    },
+    {
+      "id": 973949737,
+      "name": "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha46-Corresponding-Sources.tar.zst",
+      "size": 1152876115,
+      "digest": "sha256:bf357f9a3c0f04523301ce495b3d29694efb2854ef61dd89c07837c4ee5900f1",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.18/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha46-Corresponding-Sources.tar.zst"
+    },
+    {
+      "id": 973949739,
+      "name": "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha46-x86_64.AppImage",
+      "size": 73583096,
+      "digest": "sha256:6b33c51b40d16ce564851689b10844ab6b80e28ed1d8856f55db668a2f24130d",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.18/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha46-x86_64.AppImage"
+    },
+    {
+      "id": 973949872,
+      "name": "RELEASE_NOTES.md",
+      "size": 4691,
+      "digest": "sha256:a78c84cf182c9baead7fa93f7527c07653637f106299193389638d939a235990",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.18/RELEASE_NOTES.md"
+    },
+    {
+      "id": 973949877,
+      "name": "SHA256SUMS",
+      "size": 773,
+      "digest": "sha256:f06300fec18b3b62e99d8f4eb5434fda8bc74184e42728163b6ea2001235946a",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.18/SHA256SUMS"
+    },
+    {
+      "id": 973949972,
+      "name": "gamesir-native-dkms-0.1.0.alpha3-44-x86_64.pkg.tar.gz",
+      "size": 2548019,
+      "digest": "sha256:ad5d25aa791903d3ab8af84b3605a82a7b0ee73ac53bffa80648482b91efd76f",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.18/gamesir-native-dkms-0.1.0.alpha3-44-x86_64.pkg.tar.gz"
+    }
+  ],
+  "verification": {
+    "public_downloads": 8,
+    "appimage_self_tests": 6,
+    "earlier_release_assets_unchanged": true,
+    "compact_catalog_revision": 17,
+    "compact_catalog_sha256": "908e726c8482804a7e225ce6ef109b44e02d024347699d0a45d93a6aaa2be929",
+    "legacy_catalog_sha256": "2a9b8eee1ca9888eca239d2577cbc3b18d7f714f0973081969c37d91e37a9eaa"
+  }
+}

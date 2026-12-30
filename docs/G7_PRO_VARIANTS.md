@@ -2,12 +2,13 @@
 
 # Ein gemeinsamer Treiber: Varianten und experimenteller ZZZ-Start
 
-## ALPHA.2 mit Treiber -38 und Control Center alpha37
+## ALPHA.3 mit Treiber -44 und Control Center alpha46
 
-> [!WARNING]
-> Die folgende Tabelle gilt für den normalen G7 Pro. Die separate
-> [8K-Vorschau](G7_PRO_8K.md) wurde ausschließlich simuliert und noch
-> mit keinem echten G7 Pro 8K getestet.
+> [!IMPORTANT]
+> Die Tabelle gilt für den normalen G7 Pro. Der [G7 Pro 8K](G7_PRO_8K.md)
+> benötigt für die GameSir-Funktionen XInput. Die Phantom Blade Zero
+> wurde während der Entwicklung an echter Hardware getestet.
+> Die übrigen 8K-Editionen bleiben experimentell.
 
 Für sechs dieser Kennungen ist der direkte [Profilzugriff](G7_PRO_SETTINGS.md)
 vorgesehen. Die übrigen behalten die verfügbaren Live-Funktionen.

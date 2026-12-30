@@ -1,12 +1,10 @@
-# G7 Pro · Controller-Einstellungen in ALPHA.2
+# G7 Pro · Controller-Einstellungen in ALPHA.3
 
-[AppImage alpha37 mit Treiber `-38`](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_2.md#deutsch)
-nutzt bei sechs Funkempfängern die laufende GameSir-Verbindung. Beim roten
-G7 Pro (`3537:109c`) las die App Profil 1 mit 42 Werten und der Einstellung
-500 Hz ohne Pause aus. Die [8K-Version](G7_PRO_8K.md) hat einen eigenen
-Zugang. Dafür gibt es bisher ausschließlich simulierte Tests.
+[AppImage alpha46 mit Treiber `-44`](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_3.md#deutsch)
+nutzt bei sechs Funkempfängern die laufende GameSir-Verbindung. Für den
+[G7 Pro 8K](G7_PRO_8K.md) gilt eine separate Anleitung.
 
-## Neuer lokaler Teststand ab alpha46 mit Treiber `-44`
+## Firmware und Einstellungen
 
 Die Windows-Aufnahmen des normalen G7 Pro zeigen zwei Firmwarestände für
 den Controller (6.2.8 und 6.3.9) und den Empfänger (6.0.7 und 6.1.5).
@@ -36,7 +34,7 @@ per Funk aufgezeichneten Empfänger `3537:105e` vorgesehen. Erst nach
 Bestätigung starten. Nach Abbruch oder unbestätigtem Abschluss den
 Controller aus- und wieder einschalten. Ein eigener Abbruchbefehl
 für Trigger ist nicht belegt. Die bestehenden Stick-Befehle bleiben
-getrennt. Alle Neuerungen müssen unter Linux noch am Gerät geprüft werden.
+getrennt. Die Triggerkalibrierung muss unter Linux noch am ZZZ geprüft werden.
 
 ## Funkbetrieb
 
@@ -53,7 +51,7 @@ getrennt. Alle Neuerungen müssen unter Linux noch am Gerät geprüft werden.
 3. Auf der Startseite das gewünschte Profil 1 bis 4 zum Bearbeiten
    auswählen. Das Spielprofil wechselst du mit der Profiltaste am
    Controller. Wähle danach **Neu lesen**.
-4. Eine [Kachel](COMPACT_ALPHA37.md) öffnen, Werte bearbeiten und
+4. Eine Kachel öffnen, Werte bearbeiten und
    mit **Prüfen** und **Speichern** bestätigen. Währenddessen
    die Verbindung und das aktive Profil unverändert lassen. Die Abfragerate
    (250, 500 oder 1000 Hz) einzeln ändern. Die Ladestation und der Ruhemodus
@@ -77,12 +75,21 @@ Die Live-Anzeige bleibt für die [20 Funkkennungen](G7_PRO_VARIANTS.md)
 des normalen G7 Pro verfügbar. Für die Profilbefehle müssen USB-Kennung,
 Geräteprüfung und Profilformat passen. Alle Einträge haben die
 Herstellerkennung `3537`. Die Tabelle benennt unterstützte Zuordnungen im
-Code. Der Test mit alpha37 an echter Hardware deckt den Profilzugriff
-über `109c` ab. Beim vorigen Test mit alpha36 und demselben Treiber `-38`
-änderten wir die Stärke des linken Griffmotors von 100 auf 99 Prozent
-und stellten sie anschließend wieder auf 100 Prozent. Beide Werte wurden
-durch Zurücklesen bestätigt. Die übrigen Zuordnungen der Tabelle wurden
-für den Profilzugriff simuliert.
+Code. Der [Hardwaretest](RELEASE_AUDIT.md) mit dem roten G7 Pro und
+dem Treiber `-44` bestätigte die Firmwareanzeige (Controller 2.5.5,
+Empfänger 1.5.7) und die vier Profile bei eingestellten 500 Hz. In
+Profil 1 änderten wir den linken Griffmotor von 100 auf 99 Prozent
+und zurück. Alle 991 gelesenen Profil- und Dockbytes stimmten danach
+wieder überein. Für die übrigen Einträge liegt für diese Version
+keine entsprechende Linux-Hardwareprüfung vor.
+
+**Wenn Einstellungen fehlen** · Im Test lieferte Profil 1 alle 51 Werte.
+In Profil 2 bis 4 waren die vier Kurven leer und beide Kurzhubwerte
+unbekannt. Deshalb blieben dort jeweils 45 Einstellungen sichtbar.
+Beim erneuten Lesen von Profil 3 kam es einmal zu einer Zeitüberschreitung.
+Nach einer kurzen Pause ließen sich alle Profile wieder auslesen.
+Warte bei einer Zeitüberschreitung kurz und wähle **Neu lesen**, bevor
+du etwas änderst.
 
 | Edition | Nativer Funkbetrieb | USB-Datenkabel |
 | --- | --- | --- |
