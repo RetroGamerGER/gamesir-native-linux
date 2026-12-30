@@ -2,9 +2,6 @@
 """Clean-room USB enumeration tests. No host paths, I/O to hardware or module loads."""
 from pathlib import Path
 import tempfile
-from types import SimpleNamespace
-import stat
-import os
 import unittest
 from unittest.mock import patch
 
@@ -19,10 +16,7 @@ class InputNodesTest(unittest.TestCase):
             a = d/'1-2:1.0'
             a.mkdir(parents=True)
             (a/'pad_state').write_text('waiting')
-            child = root/'misc/gs8-motion-1-2'
-            child.mkdir(parents=True)
-            (child/'dev').write_text('10:42')
-            (child/'device').symlink_to(a)
+            (a/'motion_state').write_text('waiting')
             (root/'dev/input').mkdir(parents=True)
             for i, name in enumerate(('GameSir G7 Pro 8K', 'GameSir G7 Pro Motion Sensors')):
                 src = a/'input'/f'input{i}'
@@ -30,10 +24,11 @@ class InputNodesTest(unittest.TestCase):
                 (src/'name').write_text(name)
                 (src/'uniq').write_text('gsn-abc')
                 (root/'dev/input'/f'event{i}').touch()
-            node = SimpleNamespace(st_mode=stat.S_IFCHR | 0o260, st_uid=0, st_rdev=os.makedev(10,42))
-            with patch.object(m,'MISC',root/'misc'), patch.object(m,'DEV',root/'dev'), patch.object(
-                    Path,'lstat',return_value=node):
+            with patch.object(m,'DEV',root/'dev'):
                 self.assertTrue(m.published(d))
+                (a/'motion_state').write_text('stopped')
+                self.assertFalse(m.published(d))
+                (a/'motion_state').write_text('live')
                 (a/'pad_state').write_text('confirmed')
                 self.assertTrue(m.published(d))
                 (src/'uniq').write_text('gsn-wrong')
@@ -49,7 +44,7 @@ class ManagerTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        for key in ('USB', 'DRIVER', 'DEV', 'MISC'):
+        for key in ('USB', 'DRIVER', 'DEV', 'BASE'):
             dest = root/key
             dest.mkdir()
             self.replace(key, dest)
@@ -67,6 +62,7 @@ class ManagerTest(unittest.TestCase):
             self.bind(sub, driver)
         self.descriptor = self.b/'0003:3537:0927.000A'/'report_descriptor'
         self.descriptor.parent.mkdir()
+        self.bind(self.descriptor.parent, 'gs8_sensors')
         self.descriptor.write_bytes(bytes.fromhex('06 00 ff 09 01 a1 01 75 08 95 3f '
                                                    '85 0f 91 02 85 10 81 02 85 12 81 02 c0'))
         self.requests = []
@@ -111,6 +107,41 @@ class ManagerTest(unittest.TestCase):
         pairs, = (ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
                   and getattr(n.targets[0], 'id', None) == '_PAIRS')
         self.assertEqual({i for _,a,b in pairs for i in (a,b)}, set(m.REVISIONS) | m.EXPERIMENTAL)
+
+    def test_release_all_requires_matching_instance_and_xpad(self):
+        self.bind(self.a, 'gs8_motion')
+        (m.DRIVER/self.a.name).symlink_to(self.a)
+        m.DISABLED.touch()
+        with patch.object(m.os, 'geteuid', return_value=0):
+            m.main('release-all')
+        self.assertEqual(self.requests, [('release_xpad', (1, 4, 0x927,
+            self.device.stat().st_ino, self.a.stat().st_ino, self.b.stat().st_ino))])
+        self.assertEqual(m.owner(self.a), 'xpad')
+        self.bind(self.a, 'gs8_motion')
+        with patch.object(m, 'request'), self.assertRaises(RuntimeError):
+            m.release_all()
+        (self.device/'devnum').write_text('5')
+        def replaced(*args):
+            (self.device/'devnum').write_text('6')
+            self.bind(self.a, 'xpad')
+        with patch.object(m, 'request', side_effect=replaced), self.assertRaises(RuntimeError):
+            m.release_all()
+
+    def test_no_attach_during_package_removal_or_without_root(self):
+        m.BASE.rmdir()
+        with patch.object(m.os, 'geteuid', return_value=0):
+            m.main('boot')
+        with patch.object(m.os, 'geteuid', return_value=1000), self.assertRaises(PermissionError):
+            m.main('release-all')
+        self.assertFalse(self.requests)
+
+    def test_wait_for_hid_companion_before_claim(self):
+        self.bind(self.descriptor.parent, 'hid-generic')
+        m.attach(self.device, 4, 0)
+        self.assertFalse(self.requests)
+        self.bind(self.descriptor.parent, 'gs8_sensors')
+        m.attach(self.device, 4, 0)
+        self.assertEqual(len(self.requests), 1)
 
     def test_bad_descriptor(self):
         for desc in (b'', bytes(4097), self.descriptor.read_bytes()[:-4]):

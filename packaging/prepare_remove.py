@@ -6,6 +6,7 @@ Importing this module performs no host actions. Tests inject a fake backend.
 There is intentionally no --force, fallback rebind, or automatic repair.
 """
 import argparse
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,10 @@ SERVICE_NUMBERS = ('MainPID', 'ControlPID', 'ExecMainCode', 'ExecMainStatus',
 EXIT_RECORD = ('Result', 'ExecMainCode', 'ExecMainStatus',
                'ExecMainStartTimestampMonotonic', 'ExecMainExitTimestampMonotonic')
 BOOT_ID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
+MOTION = Path('/sys/module/gs8_motion')
+MOTION_DRIVER = Path('/sys/bus/usb/drivers/gs8_motion')
+MOTION_LOCK = Path('/run/gamesir-8k-motion.lock')
+MOTION_HELPER = Path('/usr/lib/gamesir-native/gs8_manage.py')
 
 
 class RemovalBlocked(RuntimeError):
@@ -85,6 +90,23 @@ class Host:
     def module_loaded(self):
         return Path('/sys/module/gs_native').is_dir()
 
+    def motion_loaded(self):
+        return MOTION.is_dir()
+
+    def release_motion(self):
+        """Only release the packaged 8K module via its checked instance protocol."""
+        if (MOTION / 'version').read_text().strip() != '0.1.0.alpha3':
+            raise RemovalBlocked('Unknown 8K module; refusing to alter it')
+        metadata = MOTION_HELPER.lstat()
+        if (not stat.S_ISREG(metadata.st_mode) or metadata.st_uid or metadata.st_mode & 0o022):
+            raise RemovalBlocked('Untrusted 8K manager; no removal')
+        self.run(['/usr/bin/python3', '-ISB', str(MOTION_HELPER), 'release-all'], timeout=20)
+
+    def motion_busy(self):
+        # A concurrent handoff or a module user is a hard stop, never a force-unbind.
+        return (any(':' in p.name for p in MOTION_DRIVER.iterdir() if p.is_symlink())
+                or int((MOTION / 'refcnt').read_text().strip()) != 0)
+
     def native_bindings(self):
         driver = Path('/sys/bus/usb/drivers/gs_native')
         return sorted(p.name for p in driver.glob('*:*') if p.is_symlink())
@@ -135,6 +157,18 @@ def prepare_removal(host, *, disable=False):
         host.run(['/usr/bin/rmmod', 'gs_native'], timeout=15)
         if host.module_loaded():
             raise RemovalBlocked('gs_native still loaded after unload request')
+    # The pairing service requires gs_native. After its removal no new
+    # systemd activation should start. release-all serializes exact-instance
+    # returns. Reacquire its lock and recheck all bindings before unload.
+    if host.motion_loaded():
+        host.release_motion()
+        with MOTION_LOCK.open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if host.motion_busy():
+                raise RemovalBlocked('8K bindings or users remain; removal blocked')
+            host.run(['/usr/bin/rmmod', 'gs8_motion'], timeout=15)
+            if host.motion_loaded():
+                raise RemovalBlocked('gs8_motion still loaded after unload request')
     if disable:
         host.run(['/usr/bin/systemctl', 'disable', 'gamesir-native.service'])
     return {'safe_to_remove': True, 'native_bindings': [], 'module_loaded': False}

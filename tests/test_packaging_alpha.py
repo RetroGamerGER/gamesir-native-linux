@@ -77,6 +77,9 @@ class FakeHost(remove.Host):
     def module_loaded(self):
         return self.loaded
 
+    def motion_loaded(self):
+        return False
+
     def native_bindings(self):
         return self.bindings
 
@@ -112,11 +115,12 @@ class PackageTests(unittest.TestCase):
                 self.assertFalse(staged_dest.exists())
 
     def test_package_version_matches_kernel_module_version(self):
-        source = (ROOT / 'kernel/gs_native_usb.c').read_text()
-        declared = re.findall(r'^\s*MODULE_VERSION\s*\(\s*"([^"\n]+)"\s*\)\s*;',
-                              source, re.MULTILINE)
-        self.assertEqual(declared, [package.version()],
-                         'The installed module must report exactly the packaged release version')
+        for module in ('gs_native_usb.c', 'gs8_motion.c'):
+            source = (ROOT / 'kernel' / module).read_text()
+            declared = re.findall(r'^\s*MODULE_VERSION\s*\(\s*"([^"\n]+)"\s*\)\s*;',
+                                  source, re.MULTILINE)
+            self.assertEqual(declared, [package.version()],
+                             'The installed module must report exactly the packaged release version')
 
     def test_complete_removal_guide_lists_all_packages_in_dependency_order(self):
         guide = (ROOT / 'docs/INSTALLATION.md').read_text().split('## 7. Complete removal', 1)[1]
@@ -203,7 +207,20 @@ class PackageTests(unittest.TestCase):
                              (ROOT / 'tools/control_center/Deadband-MIT.txt').read_bytes())
             dkms = (base / 'dkms.conf').read_text()
             self.assertNotIn('@VERSION@', dkms)
-            self.assertIn('BUILT_MODULE_LOCATION[0]="kernel"', dkms)
+            for index, name in enumerate(('gs_native', 'gs8_motion')):
+                self.assertIn(f'BUILT_MODULE_NAME[{index}]="{name}"', dkms)
+                self.assertIn(f'BUILT_MODULE_LOCATION[{index}]="kernel"', dkms)
+                self.assertIn(f'DEST_MODULE_LOCATION[{index}]="/updates/dkms"', dkms)
+                self.assertIn(f'{name}.o', (base / 'kernel/Kbuild').read_text())
+            for source, target in package.MOTION_FILES.items():
+                self.assertEqual((staged / target).read_bytes(),
+                                 (ROOT / 'experimental/gs8_motion' / source).read_bytes())
+            motion_unit = (staged / 'usr/lib/systemd/system/gamesir-8k-motion@.service').read_text()
+            self.assertIn('ConditionPathExists=/sys/module/gs_native', motion_unit)
+            self.assertIn('PartOf=gamesir-native.service', motion_unit)
+            self.assertIn('/usr/lib/gamesir-native/gs8_manage.py %i', motion_unit)
+            self.assertNotIn('/usr/local/', motion_unit)
+            self.assertNotIn('uaccess', (staged / 'usr/lib/udev/rules.d/70-gamesir-8k-motion.rules').read_text())
             self.assertIn('/scripts/kernel_toolchain.py', dkms)
             self.assertNotIn('LLVM=1', dkms)
             self.assertFalse((staged / 'etc').exists())
@@ -259,6 +276,7 @@ class PackageTests(unittest.TestCase):
             self.assertFalse((staged / 'usr/lib/modules-load.d').exists())
             self.assertFalse((staged / 'usr/lib/initcpio').exists())
             unit = (staged / 'usr/lib/systemd/system/gamesir-native.service').read_text()
+            self.assertIn('Wants=gamesir-8k-motion@boot.service', unit)
             self.assertIn('persistent_mode=1', unit)
             # Waiting is a vendor configuration default; no forced command-line
             # value may prevent a same-name local override from taking effect.
@@ -319,6 +337,8 @@ class FirstInstallTests(unittest.TestCase):
         modinfo = ('/usr/bin/modinfo', '-k', self.kernel, '-F')
         self.mod_version = (*modinfo, 'version', 'gs_native')
         self.vermagic = (*modinfo, 'vermagic', 'gs_native')
+        self.motion_version = (*modinfo, 'version', 'gs8_motion')
+        self.motion_magic = (*modinfo, 'vermagic', 'gs8_motion')
         self.enable = (self.sctl, 'enable', self.unit)
         self.start = (self.sctl, 'start', self.unit)
         self.active = (self.sctl, 'is-active', '--quiet', self.unit)
@@ -330,6 +350,7 @@ class FirstInstallTests(unittest.TestCase):
         self.expected = f'gamesir-native/{self.version}, {self.kernel}, {self.arch}: installed'
         self.replies = {self.dkms: (0, self.expected), self.mod_version: (0, self.version),
                         self.vermagic: (0, self.kernel + ' SMP preempt mod_unload'),
+                        self.motion_version: (0, self.version), self.motion_magic: (0, self.kernel + ' SMP'),
                         self.enable: (0, ''), self.start: (0, ''), self.active: (0, ''),
                         self.manager: (0, ''), self.detection: (1, ''), self.disk_enable: (0, ''),
                         self.disk_enabled: (0, 'enabled'), self.enabled: (0, 'enabled')}
@@ -359,6 +380,7 @@ class FirstInstallTests(unittest.TestCase):
         self.make_live()
         self.assertIn('answering status', activation.activate(self.root))
         self.assertEqual(self.calls, [self.detection, self.dkms, self.mod_version, self.vermagic,
+                                     self.motion_version, self.motion_magic,
                                      self.enable, self.start, self.manager, self.active, self.enabled])
 
     def test_masks_in_etc_and_run_preserve_opt_out_without_probes(self):
@@ -397,6 +419,7 @@ class FirstInstallTests(unittest.TestCase):
         for cmd, bad in ((self.dkms, (0, self.expected + ' (WARNING! Diff between built and installed module!)')),
                          (self.dkms, (0, self.expected.replace(self.arch, 'aarch64'))),
                          (self.dkms, (1, self.expected)), (self.mod_version, (0, 'other')),
+                         (self.motion_version, (0, 'other')), (self.motion_magic, (0, 'wrong-kernel SMP')),
                          (self.vermagic, (0, self.kernel + '-other SMP')), (self.vermagic, (0, ''))):
             with self.subTest(cmd=cmd, reply=bad), patch.dict(self.replies, {cmd: bad}):
                 self.calls.clear()
@@ -404,10 +427,13 @@ class FirstInstallTests(unittest.TestCase):
                     activation.activate(self.root)
                 self.assertNotIn(self.enable, self.calls)
                 self.assertNotIn(self.start, self.calls)
-        (self.root / 'sys/module/gs_native').mkdir(parents=True)
-        with self.assertRaisesRegex(RuntimeError, 'already loaded'):
-            activation.activate(self.root)
-        self.assertNotIn(self.enable, self.calls)
+        for module in ('gs8_motion', 'gs_native'):
+            path = self.root / 'sys/module' / module
+            path.mkdir(parents=True)
+            with self.assertRaisesRegex(RuntimeError, 'already loaded'):
+                activation.activate(self.root)
+            self.assertNotIn(self.enable, self.calls)
+            path.rmdir()
 
     def test_failures_leave_post_transaction_state_visible_and_never_retry_start(self):
         self.make_live()
@@ -448,6 +474,54 @@ class FirstInstallTests(unittest.TestCase):
 
 
 class RemovalTests(unittest.TestCase):
+    def test_motion_release_requires_verified_handoff_before_unloading_or_disabling(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(remove, 'MOTION_LOCK', Path(tmp)/'motion.lock'):
+            for fail in ('', 'release', 'busy', 'still-loaded'):
+                host = FakeHost()
+                loaded = [True, fail == 'still-loaded']
+                with self.subTest(fail=fail), patch.object(host, 'motion_loaded', side_effect=loaded), \
+                        patch.object(host, 'release_motion', side_effect=(
+                            remove.RemovalBlocked('release') if fail == 'release' else None)) as release, \
+                        patch.object(host, 'motion_busy', return_value=fail == 'busy'):
+                    if fail:
+                        with self.assertRaises(remove.RemovalBlocked):
+                            remove.prepare_removal(host, disable=True)
+                    else:
+                        self.assertTrue(remove.prepare_removal(host, disable=True)['safe_to_remove'])
+                    release.assert_called_once_with()
+                    self.assertEqual(('/usr/bin/rmmod', 'gs8_motion') in host.calls, fail in ('', 'still-loaded'))
+                    self.assertEqual(('/usr/bin/systemctl', 'disable', 'gamesir-native.service') in host.calls,
+                                     not fail)
+
+    def test_motion_manager_lock_never_force_unloads_or_waits_for_another_handoff(self):
+        host = FakeHost()
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(remove, 'MOTION_LOCK', Path(tmp)/'motion.lock'), \
+                patch.object(host, 'motion_loaded', return_value=True), patch.object(host, 'release_motion'), \
+                remove.MOTION_LOCK.open('a') as lock:
+            remove.fcntl.flock(lock, remove.fcntl.LOCK_EX)
+            with self.assertRaises(BlockingIOError):
+                remove.prepare_removal(host)
+            self.assertNotIn(('/usr/bin/rmmod', 'gs8_motion'), host.calls)
+
+    def test_motion_release_refuses_old_trial_and_insecure_helper(self):
+        host = FakeHost()
+        packaged = package.version()
+        metadata = SimpleNamespace(st_mode=stat.S_IFREG | 0o644, st_uid=0)
+        with patch.object(Path, 'read_text', return_value='0.1.0.alpha39') as version, \
+                patch.object(Path, 'lstat', return_value=metadata):
+            with self.assertRaisesRegex(remove.RemovalBlocked, 'Unknown 8K'):
+                host.release_motion()
+            version.return_value = packaged
+            metadata.st_mode |= 0o002
+            with self.assertRaisesRegex(remove.RemovalBlocked, 'Untrusted 8K'):
+                host.release_motion()
+            self.assertFalse(host.calls)
+            metadata.st_mode = stat.S_IFREG | 0o644
+            host.release_motion()
+            self.assertEqual(host.calls, [('/usr/bin/python3', '-ISB', str(remove.MOTION_HELPER), 'release-all')])
+
     def test_success_returns_stops_then_unloads_only_native(self):
         host = FakeHost(bindings=['2-3.4:1.0'])
         self.assertTrue(remove.prepare_removal(host)['safe_to_remove'])

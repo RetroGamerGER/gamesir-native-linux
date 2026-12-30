@@ -19,12 +19,20 @@ LICENSE_FILES = ('COPYING', 'LICENSES/exceptions/Linux-syscall-note')
 ALPM_HOOKS = ('60-gamesir-native-release.hook', '60-gamesir-native-upgrade.hook',
               '99-gamesir-native-first-install.hook')
 DKMS_SOURCE_FILES = (
+    'kernel/gs8_motion.c', 'experimental/gs8_motion/gs8_motion.c',
+    'experimental/gs8_motion/gs8_motion.h', 'experimental/gs8_motion/gs8_feed.h',
+    'experimental/gs8_motion/gs8_hid.h',
     'kernel/Kbuild', 'kernel/gs_native_usb.c', 'kernel/gs_hid.c', 'kernel/gs_hid.h',
     'kernel/gs_protocol.c', 'kernel/gs_sensor.c', 'kernel/gs_runtime.c', 'kernel/gs_startup.c',
     'src/gs_protocol.c', 'src/gs_protocol.h', 'src/gs_g7_receivers.h', 'src/gs_sensor.c', 'src/gs_sensor.h',
     'src/gs_runtime.c', 'src/gs_runtime.h', 'src/gs_startup.c', 'src/gs_startup.h',
     'src/gs_tmr.h', 'include/uapi/gs_native.h',
 )
+MOTION_FILES = {
+    'manage.py': 'usr/lib/gamesir-native/gs8_manage.py',
+    'gamesir-8k-motion@.service': 'usr/lib/systemd/system/gamesir-8k-motion@.service',
+    '70-gamesir-8k-motion.rules': 'usr/lib/udev/rules.d/70-gamesir-8k-motion.rules',
+}
 PROFILE_FILES = ('g7_protocol.py', 'g7_fields.py')
 PROFILE_MODULES = ('profile_native.py', 'profile_service.py')
 NOTICE = 'tools/control_center/Deadband-MIT.txt'
@@ -158,6 +166,7 @@ def source_files(root=ROOT):
     paths = [NOTICE, *(f'tools/control_center/{name}' for name in PROFILE_FILES),
              *(f'tools/service/{name}' for name in PROFILE_MODULES),
              *DOCUMENT_FILES, *LICENSE_FILES, *DKMS_SOURCE_FILES,
+             *(f'experimental/gs8_motion/{name}' for name in MOTION_FILES),
              'scripts/package_alpha.py', 'scripts/kernel_toolchain.py',
              'tools/native/gsnative-ctl.c',
              'tools/service/gamesir_native.py', 'tools/service/haptics_broker.py',
@@ -274,6 +283,8 @@ def stage(dest, client, root=ROOT):
     copy(root / 'packaging/bin/gamesir-native', 'usr/bin/gamesir-native', 0o755)
     copy(root / 'packaging/systemd/gamesir-native.service',
          'usr/lib/systemd/system/gamesir-native.service')
+    for name, target in MOTION_FILES.items():
+        copy(root / 'experimental/gs8_motion' / name, target)
     copy(root / 'packaging/sysusers/gamesir-native.conf',
          'usr/lib/sysusers.d/gamesir-native.conf')
     copy(root / 'packaging/modprobe.d/91-gamesir-native-receiver-wait.conf',

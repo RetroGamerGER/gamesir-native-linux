@@ -83,17 +83,27 @@ def main(*, source=None, build=None):
     (REPORT / "kernel-modinfo.txt").write_text(meta)
     vermagic = subprocess.check_output(["modinfo", "-F", "vermagic", str(module)], text=True).strip()
     aliases = subprocess.check_output(["modinfo", "-F", "alias", str(module)], text=True).strip()
+    motion = build / "gs8_motion.ko"
+    motion_magic = subprocess.check_output(["modinfo", "-F", "vermagic", str(motion)], text=True).strip()
+    motion_aliases = subprocess.check_output(["modinfo", "-F", "alias", str(motion)], text=True).strip()
     errors = []
     if not vermagic.startswith(release + " "):
         errors.append("Module vermagic does not match the running kernel")
     if aliases:
         errors.append("Module declares unexpected automatic USB aliases")
+    if not motion_magic.startswith(release + " "):
+        errors.append("Motion module vermagic does not match the running kernel")
+    if motion_aliases:
+        errors.append("Motion module declares unexpected automatic USB aliases")
     if warnings['code_warnings']:
         errors.append("Build contains unclassified warnings")
     status = ("failed" if errors else "passed_with_environment_warning"
               if warnings['environment_warnings'] else "passed")
     report = {"built": True, "kernel_release": release,
               "module_sha256": hashlib.sha256(module.read_bytes()).hexdigest(),
+              "motion": {"module": "build/kernel/gs8_motion.ko", "vermagic": motion_magic,
+                         "alias": motion_aliases.splitlines(),
+                         "module_sha256": hashlib.sha256(motion.read_bytes()).hexdigest()},
               "vermagic": vermagic, "autoload_aliases": aliases.splitlines(),
               "build_status": status, "validation_errors": errors,
               "returncode": 1 if errors else 0, **warnings,
@@ -133,7 +143,8 @@ def run_local(analyze=None):
         if result:
             return result
         BUILD.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(build / 'gs_native.ko', BUILD / 'gs_native.ko')
+        for module in ('gs_native.ko', 'gs8_motion.ko'):
+            shutil.copyfile(build / module, BUILD / module)
         return analyze(source, build) if analyze else 0
 
 

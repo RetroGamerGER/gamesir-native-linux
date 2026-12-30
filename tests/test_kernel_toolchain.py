@@ -268,6 +268,7 @@ class KernelToolchainTests(unittest.TestCase):
             snapshots.append(source)
             build.mkdir()
             (build / 'gs_native.ko').write_bytes(b'module')
+            (build / 'gs8_motion.ko').write_bytes(b'motion')
             return 23 if len(snapshots) == 1 else 0
 
         def analyze(source, build):
@@ -284,6 +285,7 @@ class KernelToolchainTests(unittest.TestCase):
                 self.assertFalse(self.output.exists())
                 self.assertEqual(builder.run_local(analyze), 17)
                 self.assertEqual((self.output / 'gs_native.ko').read_bytes(), b'module')
+                self.assertEqual((self.output / 'gs8_motion.ko').read_bytes(), b'motion')
                 self.assertTrue(all(not path.exists() for path in snapshots))
                 (self.source / 'src/common.h').unlink()
                 (self.source / 'src/common.h').symlink_to(self.source / 'private.txt')
@@ -327,7 +329,7 @@ class KernelToolchainTests(unittest.TestCase):
         self.assertFalse((self.output / 'gs_native.ko').exists())
 
     def run_fake_successful_builder(self, *, output='', make_exit=0, family='clang',
-                                    vermagic=None, aliases=''):
+                                    vermagic=None, aliases='', motion_aliases='', motion_magic=None):
         """Exercise reporting without running make, modinfo, or any real module."""
         self.select(family)
         builder_spec = importlib.util.spec_from_file_location(
@@ -341,6 +343,7 @@ class KernelToolchainTests(unittest.TestCase):
         (modules / release / 'build').symlink_to(self.headers, target_is_directory=True)
         self.output.mkdir()
         (self.output / 'gs_native.ko').write_bytes(b'\x7fELFsynthetic-module-for-hashing-only')
+        (self.output / 'gs8_motion.ko').write_bytes(b'\x7fELFsynthetic-sensor')
         reports = self.tmp / 'reporting-results'
         plan = self.plan(output=self.output)
         metadata_calls = []
@@ -353,6 +356,9 @@ class KernelToolchainTests(unittest.TestCase):
             if argv[0] == 'modinfo':
                 if len(argv) == 2:
                     return 'filename: synthetic-module-only\n'
+                if Path(argv[-1]).name == 'gs8_motion.ko':
+                    return {'vermagic': motion_magic if motion_magic is not None else release + ' SMP',
+                            'alias': motion_aliases}[argv[2]] + '\n'
                 return {'vermagic': vermagic if vermagic is not None else release + ' SMP',
                         'alias': aliases, 'depends': 'industrialio,kfifo_buf'}[argv[2]] + '\n'
             self.assertEqual(argv, [plan['compiler'], '--version'])
@@ -388,6 +394,18 @@ class KernelToolchainTests(unittest.TestCase):
         self.assertEqual(report['autoload_aliases'], [])
         self.assertFalse(report['loaded_or_installed'])
         self.assertFalse(report['hardware_access'])
+        self.assertEqual(report['motion']['alias'], [])
+        self.assertEqual(report['motion']['vermagic'], report['vermagic'])
+
+    def test_motion_module_must_match_kernel(self):
+        result, report, _ = self.run_fake_successful_builder(motion_magic='different SMP')
+        self.assertEqual(result, 1)
+        self.assertIn('Motion module vermagic does not match the running kernel', report['validation_errors'])
+
+    def test_motion_module_cannot_claim_usb_automatically(self):
+        result, report, _ = self.run_fake_successful_builder(motion_aliases='usb:unexpected')
+        self.assertEqual(result, 1)
+        self.assertIn('Motion module declares unexpected automatic USB aliases', report['validation_errors'])
 
     def test_local_builder_preserves_exact_compiler_advisory_in_report(self):
         result, report, _ = self.run_fake_successful_builder(output=self.compiler_advisory())

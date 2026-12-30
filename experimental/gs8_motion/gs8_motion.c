@@ -107,6 +107,23 @@ struct gs8 {
 	bool suspended; /* only USB PM/reset callbacks */
 };
 
+#include "gs8_hid.h"
+
+static ssize_t motion_state_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct gs8 *g = usb_get_intfdata(to_usb_interface(dev));
+	unsigned long flags;
+	const char *state;
+
+	if (!g)
+		return -ENODEV;
+	spin_lock_irqsave(&gs8_stream_lock, flags);
+	state = !g->feed.enabled ? "stopped" : g->feed.live ? "live" : "waiting";
+	spin_unlock_irqrestore(&gs8_stream_lock, flags);
+	return sysfs_emit(buf, "%s\n", state);
+}
+static DEVICE_ATTR_RO(motion_state);
+
 /* Registration is not proof of input. An idle USB endpoint can stay silent
  * until a stick or button changes. Report the first verified input separately.
  */
@@ -127,6 +144,7 @@ static DEVICE_ATTR_RO(pad_state);
 
 static struct attribute *gs8_attrs[] = {
 	&dev_attr_pad_state.attr,
+	&dev_attr_motion_state.attr,
 	NULL,
 };
 ATTRIBUTE_GROUPS(gs8);
@@ -583,6 +601,8 @@ static int gs8_make_inputs(struct gs8 *g)
 		if (gs8_keys[i])
 			input_set_capability(pad, EV_KEY, gs8_keys[i]);
 	input_set_capability(pad, EV_KEY, BTN_MODE);
+	for (i = 0; i < ARRAY_SIZE(gs8_extra_keys); i++)
+		input_set_capability(pad, EV_KEY, gs8_extra_keys[i]);
 	for (i = 0; i < ARRAY_SIZE(axes); i++)
 		input_set_abs_params(pad, axes[i], -32768, 32767, 0, 0);
 	input_set_abs_params(pad, ABS_Z, 0, 255, 0, 0);
@@ -664,9 +684,12 @@ static int gs8_probe(struct usb_interface *intf, const struct usb_device_id *id)
 	ret = input_register_device(g->sensor);
 	if (ret)
 		goto free_inputs;
-	ret = gs8_feed_start(&g->feed, intf, g->sensor);
+	ret = gs8_feed_start(g);
 	if (ret)
 		goto unregister_sensor;
+	ret = gs8_feed_resume(&g->feed);
+	if (ret)
+		goto stop;
 	ret = gs8_rx_start(g);
 	if (ret)
 		goto stop;
@@ -781,6 +804,25 @@ static struct usb_driver gs8_driver = {
 	.shutdown = gs8_shutdown,
 };
 
-module_usb_driver(gs8_driver);
+static int __init gs8_init(void)
+{
+	int ret = hid_register_driver(&gs8_hid_driver);
+
+	if (ret)
+		return ret;
+	ret = usb_register(&gs8_driver);
+	if (ret)
+		hid_unregister_driver(&gs8_hid_driver);
+	return ret;
+}
+
+static void __exit gs8_exit(void)
+{
+	usb_deregister(&gs8_driver);
+	hid_unregister_driver(&gs8_hid_driver);
+}
+
+module_init(gs8_init);
+module_exit(gs8_exit);
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("Managed GameSir G7 Pro 8K XInput and motion pair");

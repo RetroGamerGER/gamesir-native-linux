@@ -4,13 +4,12 @@ from pathlib import Path
 import fcntl
 import os
 import re
-import stat
 import sys
 import time
 
 USB = Path('/sys/bus/usb/devices')
 DRIVER = Path('/sys/bus/usb/drivers/gs8_motion')
-MISC = Path('/sys/class/misc')
+BASE = Path('/sys/module/gs_native')
 DEV = Path('/dev')
 LOCK = Path('/run/gamesir-8k-motion.lock')
 DISABLED = Path('/etc/gamesir-8k-motion.disabled')
@@ -106,6 +105,8 @@ def compatible(device, pid):
         raise FileNotFoundError('HID descriptor not ready')
     if len(paths) != 1:
         return False
+    if owner(paths[0]) != 'gs8_sensors':
+        raise FileNotFoundError('Waiting for the managed HID driver')
     with (paths[0]/'report_descriptor').open('rb') as f:
         descriptor = f.read(4097)
     return len(descriptor) <= 4096 and _vendor_descriptor(descriptor)
@@ -122,13 +123,7 @@ def request(action, token):
 
 def published(device):
     a = device / f'{device.name}:1.0'
-    name = 'gs8-motion-' + device.name
-    node = MISC/name
-    st = (DEV/name).lstat()
-    if (not stat.S_ISCHR(st.st_mode) or st.st_uid or st.st_mode & 7
-            or os.major(st.st_rdev) != 10
-            or field(node/'dev') != f'10:{os.minor(st.st_rdev)}'
-            or (node/'device').resolve(strict=True) != a.resolve(strict=True)):
+    if field(a/'motion_state') not in ('waiting', 'live'):
         return False
     pairs = {}
     for p in (a/'input').glob('input*/event*'):
@@ -185,7 +180,7 @@ def attach(device, expected, deadline):
             except FileNotFoundError:
                 pass
             if time.monotonic() >= end:
-                raise RuntimeError('Missing paired inputs or motion feed')
+                raise RuntimeError('Missing paired inputs or native motion')
             time.sleep(.05)
     except Exception:
         # Exact token only. A replacement must never be touched.
@@ -202,12 +197,36 @@ def devices(instance):
     return [(USB/port, int(number))]
 
 
+def release_all():
+    """Package guard only. Never return an unchecked or replacement device."""
+    for interface in sorted(DRIVER.glob('*:*')):
+        if not interface.is_symlink():
+            continue
+        name, _, suffix = interface.name.partition(':')
+        if not PORT.fullmatch(name) or suffix != '1.0':
+            raise RuntimeError('Unexpected 8K binding')
+        device = USB/name
+        identity = target(device, None)
+        if not identity or not interface.samefile(device/interface.name):
+            raise RuntimeError('Unknown 8K device')
+        token, state = snapshot(device, identity)
+        if state != ('gs8_motion', 'usbhid'):
+            raise RuntimeError('Unexpected interface owners')
+        request('release_xpad', token)
+        if snapshot(device, identity) != (token, ('xpad', 'usbhid')):
+            raise RuntimeError('Unconfirmed 8K return to xpad')
+
+
 def main(instance):
-    if os.geteuid() or DISABLED.exists():
+    if os.geteuid():
         raise PermissionError('Motion pairing unavailable')
-    entries = devices(instance)
+    entries = devices(instance) if instance != 'release-all' else []
     with LOCK.open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if instance == 'release-all':
+            return release_all()
+        if DISABLED.exists() or not BASE.is_dir():
+            return
         deadline = time.monotonic() + 4
         for device, expected in entries:
             attach(device, expected, deadline)

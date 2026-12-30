@@ -2,6 +2,9 @@
 [Unit]
 Description=GameSir G7 Pro 8K motion pairing (%i)
 After=systemd-udev-trigger.service gamesir-native-8k-usb.service
+After=gamesir-native.service
+PartOf=gamesir-native.service
+ConditionPathExists=/sys/module/gs_native
 ConditionPathIsDirectory=/sys/bus/usb/devices
 ConditionPathExists=!/etc/gamesir-8k-motion.disabled
 
@@ -18,7 +21,7 @@ ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
 CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_MODULE
 ExecStartPre=/usr/bin/modprobe gs8_motion
-ExecStart=/usr/bin/python3 -ISB /usr/local/lib/gamesir-8k-motion/manage.py %i
+ExecStart=/usr/bin/python3 -ISB /usr/lib/gamesir-native/gs8_manage.py %i
 
 [Install]
 WantedBy=multi-user.target

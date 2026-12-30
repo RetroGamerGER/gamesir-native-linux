@@ -2,6 +2,7 @@
 [Unit]
 Description=GameSir G7 Pro native alpha session manager
 After=systemd-udevd.service
+Wants=gamesir-8k-motion@boot.service
 Documentation=file:/usr/share/doc/gamesir-native/docs/ALPHA_INSTALLATION.md
 
 [Service]

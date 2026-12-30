@@ -3706,3 +3706,5 @@ MODULE_AUTHOR("Dennis");
 MODULE_DESCRIPTION("Opt-in GameSir G7 Pro alpha USB gamepad/IIO/four-motor driver");
 MODULE_LICENSE("GPL");
 MODULE_VERSION("0.1.0.alpha3");
+/* Distinguish the paired DKMS generation from the standalone -38 build. */
+MODULE_INFO(gamesir_package, "39");

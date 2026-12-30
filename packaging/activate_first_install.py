@@ -94,12 +94,13 @@ def activate(root=Path('/')):
     if status.splitlines() != [expected]:
         raise RuntimeError(f'DKMS has not verified {expected!r}: {status!r}')
     modinfo = ('/usr/bin/modinfo', '-k', kernel.release, '-F')
-    if checked(*modinfo, 'version', 'gs_native') != MODULE_VERSION:
-        raise RuntimeError('gs_native version differs from the installed package')
-    if checked(*modinfo, 'vermagic', 'gs_native').split()[:1] != [kernel.release]:
-        raise RuntimeError('gs_native vermagic differs from the running kernel')
-    if (root / 'sys/module/gs_native').exists():
-        raise RuntimeError('gs_native was already loaded before first activation; inspect it manually')
+    for module in ('gs_native', 'gs8_motion'):
+        if checked(*modinfo, 'version', module) != MODULE_VERSION:
+            raise RuntimeError(f'{module} version differs from the installed package')
+        if checked(*modinfo, 'vermagic', module).split()[:1] != [kernel.release]:
+            raise RuntimeError(f'{module} vermagic differs from the running kernel')
+        if (root / 'sys/module' / module).exists():
+            raise RuntimeError(f'{module} was already loaded before first activation; inspect it manually')
 
     checked(SYSTEMCTL, 'enable', UNIT)
     checked(SYSTEMCTL, 'start', UNIT)

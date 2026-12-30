@@ -1,48 +1,107 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/*
- * Input-only bridge for the exact controller bound to this test driver.
- * The app already reads 0x12 on the usbhid sibling. This node accepts one
- * report at a time, never sends USB traffic or forwards key/button events.
- * A disconnected file may outlive the interface but not target its successor.
- */
+/* Native IF1 reports. No userspace producer, no synthetic stick motion. */
 #ifndef GS8_FEED_H
 #define GS8_FEED_H
 
-#include <linux/kref.h>
-#include <linux/miscdevice.h>
-#include <linux/mutex.h>
-#include <linux/slab.h>
-#include <linux/uaccess.h>
 #include <linux/unaligned.h>
 #include <linux/workqueue.h>
 
-struct gs8_stream {
-	struct kref refs;
-	struct miscdevice node;
-	char name[64];
-	struct mutex lock;
-	struct input_dev *sensor;
-	struct delayed_work timeout;
-	unsigned long deadline;
-	bool opened, paused, live;
+struct gs8_sample {
+	u16 tick;
+	s32 gyro[3], accel[3];
+	u8 keys;
 };
 
-struct gs8_feed {
-	struct gs8_stream *stream;
+/* Preserve the Linux extra-button order of gs_native. The ordinary guide
+ * and all XInput controls continue to come exclusively from IF0.
+ */
+static const unsigned int gs8_extra_keys[] = {
+	BTN_TRIGGER_HAPPY1, BTN_TRIGGER_HAPPY2, BTN_TRIGGER_HAPPY3,
+	BTN_TRIGGER_HAPPY4, BTN_TRIGGER_HAPPY5, KEY_RECORD
 };
 
-static void gs8_free_stream(struct kref *refs)
+static bool gs8_unpack(const u8 *d, int len, struct gs8_sample *sample)
 {
-	kfree(container_of(refs, struct gs8_stream, refs));
+	int i;
+
+	if (len != 64 || d[0] != 0x12 || !memchr_inv(d + 1, 0, 4) ||
+	    d[12] || d[25] || !memchr_inv(d + 19, 0, 6))
+		return false;
+	sample->tick = get_unaligned_le16(d + 10);
+	for (i = 0; i < 3; i++) {
+		s32 g = (s16)get_unaligned_le16(d + 13 + 2 * i);
+
+		sample->gyro[i] = DIV_ROUND_CLOSEST(g * 15625, 256);
+		sample->accel[i] = (s16)get_unaligned_le16(d + 19 + 2 * i);
+	}
+	sample->keys = ((d[60] >> 3) & 3) | ((d[63] & 3) << 2) |
+		       ((d[60] & 32) >> 1) | ((d[60] & 2) << 4);
+	return true;
 }
 
-/* Called with lock held. Zero means no sample, never fabricate gravity. */
-static void gs8_silence(struct gs8_stream *s)
+static bool gs8_tick_ok(u16 previous, u16 now)
+{
+	u16 delta = now - previous;
+
+	return delta >= 400 && delta <= 2400;
+}
+
+/* Phantom: prime once on start/resume. A silent receiver gets at most
+ * one further read every five heartbeats. No profile writes.
+ */
+static u8 gs8_command(bool phantom, bool live, unsigned int *wakeup)
+{
+	if (live || !phantom)
+		*wakeup = 0;
+	else if (!*wakeup) {
+		*wakeup = 5;
+		return 0x0b;
+	} else {
+		--*wakeup;
+	}
+	return 0xf2;
+}
+
+struct gs8_port;
+struct gs8_feed {
+	struct gs8_port *port;
+	struct input_dev *sensor, *pad;
+	spinlock_t *rx_lock;
+	const bool *published, *reading;
+	struct delayed_work timeout;
+	unsigned long deadline;
+	u16 last;
+	u8 keys;
+	bool live, paused, enabled;
+};
+
+/* Lock order: links mutex (sleepable), stream_lock, then IF0 rx_lock.
+ * Neither input completion takes the mutex. No work is flushed under a
+ * spinlock. Stop detaches the pointer before unregistering either input.
+ */
+static DEFINE_SPINLOCK(gs8_stream_lock);
+
+static void gs8_buttons(struct gs8_feed *s, u8 keys)
+{
+	int i;
+
+	if (s->keys == keys)
+		return;
+	s->keys = keys;
+	for (i = 0; i < ARRAY_SIZE(gs8_extra_keys); i++)
+		input_report_key(s->pad, gs8_extra_keys[i], !!(keys & BIT(i)));
+	input_sync(s->pad);
+}
+
+static void gs8_silence(struct gs8_feed *s)
 {
 	int i;
 
 	if (!s->live)
 		return;
+	spin_lock(s->rx_lock);
+	gs8_buttons(s, 0);
+	spin_unlock(s->rx_lock);
 	for (i = 0; i < 6; i++)
 		input_report_abs(s->sensor, ABS_X + i, 0);
 	input_sync(s->sensor);
@@ -51,152 +110,51 @@ static void gs8_silence(struct gs8_stream *s)
 
 static void gs8_expire(struct work_struct *work)
 {
-	struct gs8_stream *s = container_of(to_delayed_work(work), struct gs8_stream, timeout);
+	struct gs8_feed *s = container_of(to_delayed_work(work), struct gs8_feed, timeout);
+	unsigned long flags;
 
-	mutex_lock(&s->lock);
+	spin_lock_irqsave(&gs8_stream_lock, flags);
 	if (s->live && time_after_eq(jiffies, s->deadline))
 		gs8_silence(s);
-	mutex_unlock(&s->lock);
+	spin_unlock_irqrestore(&gs8_stream_lock, flags);
 }
 
-static int gs8_open_stream(struct inode *inode, struct file *file)
+/* Caller holds gs8_stream_lock. Only a fresh valid sensor report can
+ * extend the timeout. A duplicate clock cannot hold down a paddle.
+ */
+static void gs8_accept(struct gs8_feed *s, const u8 *data, int len)
 {
-	struct gs8_stream *s = container_of(file->private_data, struct gs8_stream, node);
-	int ret = 0;
+	struct gs8_sample sample;
+	unsigned long wait = msecs_to_jiffies(200);
+	int i;
 
-	mutex_lock(&s->lock);
-	if (!s->sensor || s->paused)
-		ret = -ENODEV;
-	else if (s->opened)
-		ret = -EBUSY;
-	else {
-		kref_get(&s->refs);
-		s->opened = true;
-		file->private_data = s;
+	if (!s || !s->enabled)
+		return;
+	if (!gs8_unpack(data, len, &sample)) {
+		gs8_silence(s);
+		return;
 	}
-	mutex_unlock(&s->lock);
-	return ret;
-}
-
-static int gs8_close_stream(struct inode *inode, struct file *file)
-{
-	struct gs8_stream *s = file->private_data;
-
-	mutex_lock(&s->lock);
-	gs8_silence(s);
-	s->opened = false;
-	mutex_unlock(&s->lock);
-	kref_put(&s->refs, gs8_free_stream);
-	return 0;
-}
-
-static ssize_t gs8_write_stream(struct file *file, const char __user *data,
-				size_t len, loff_t *offset)
-{
-	struct gs8_stream *s = file->private_data;
-	const unsigned long wait = msecs_to_jiffies(200);
-	u8 d[64];
-	int i, rc = sizeof(d);
-
-	if (len != sizeof(d))
-		return -EINVAL;
-	if (copy_from_user(d, data, sizeof(d)))
-		return -EFAULT;
-	if (d[0] != 0x12 || !memchr_inv(d + 1, 0, 4) || d[12] || d[25] ||
-	    !memchr_inv(d + 19, 0, 6))
-		return -EINVAL;
-	mutex_lock(&s->lock);
-	if (!s->sensor || s->paused) {
-		rc = -ENODEV;
-		goto out;
+	if (s->live && sample.tick == s->last)
+		return;
+	if (s->live && !gs8_tick_ok(s->last, sample.tick)) {
+		gs8_silence(s);
+		return;
 	}
+	spin_lock(s->rx_lock);
+	if (!*s->reading || !*s->published) {
+		spin_unlock(s->rx_lock);
+		return;
+	}
+	gs8_buttons(s, sample.keys);
+	spin_unlock(s->rx_lock);
 	for (i = 0; i < 3; i++) {
-		s32 g = (s16)get_unaligned_le16(d + 13 + 2 * i);
-		s32 a = (s16)get_unaligned_le16(d + 19 + 2 * i);
-
-		/* 2000 dps full scale, output in 1/1000 dps. */
-		input_report_abs(s->sensor, ABS_RX + i, DIV_ROUND_CLOSEST(g * 15625, 256));
-		input_report_abs(s->sensor, ABS_X + i, a);
+		input_report_abs(s->sensor, ABS_RX + i, sample.gyro[i]);
+		input_report_abs(s->sensor, ABS_X + i, sample.accel[i]);
 	}
 	input_sync(s->sensor);
+	s->last = sample.tick;
 	s->deadline = jiffies + wait;
 	s->live = true;
 	mod_delayed_work(system_percpu_wq, &s->timeout, wait);
-out:
-	mutex_unlock(&s->lock);
-	return rc;
 }
-
-static const struct file_operations gs8_stream_ops = {
-	.owner = THIS_MODULE,
-	.open = gs8_open_stream,
-	.release = gs8_close_stream,
-	.write = gs8_write_stream,
-};
-
-static int gs8_feed_start(struct gs8_feed *feed, struct usb_interface *intf,
-			  struct input_dev *sensor)
-{
-	struct gs8_stream *s;
-	int ret;
-
-	s = kzalloc_obj(*s, GFP_KERNEL);
-	if (!s)
-		return -ENOMEM;
-	kref_init(&s->refs);
-	mutex_init(&s->lock);
-	INIT_DELAYED_WORK(&s->timeout, gs8_expire);
-	s->sensor = sensor;
-	snprintf(s->name, sizeof(s->name), "gs8-motion-%s",
-		 dev_name(&interface_to_usbdev(intf)->dev));
-	s->node.minor = MISC_DYNAMIC_MINOR;
-	s->node.name = s->name;
-	s->node.parent = &intf->dev;
-	s->node.fops = &gs8_stream_ops;
-	s->node.mode = 0200;
-	ret = misc_register(&s->node);
-	if (ret) {
-		kfree(s);
-		return ret;
-	}
-	feed->stream = s;
-	return 0;
-}
-
-static void gs8_feed_pause(struct gs8_feed *feed)
-{
-	struct gs8_stream *s = feed->stream;
-
-	mutex_lock(&s->lock);
-	s->paused = true;
-	gs8_silence(s);
-	mutex_unlock(&s->lock);
-	cancel_delayed_work_sync(&s->timeout);
-}
-
-static int gs8_feed_resume(struct gs8_feed *feed)
-{
-	struct gs8_stream *s = feed->stream;
-
-	mutex_lock(&s->lock);
-	s->paused = false;
-	mutex_unlock(&s->lock);
-	return 0;
-}
-
-static void gs8_feed_stop(struct gs8_feed *feed)
-{
-	struct gs8_stream *s = feed->stream;
-
-	if (!s)
-		return;
-	misc_deregister(&s->node);
-	gs8_feed_pause(feed);
-	mutex_lock(&s->lock);
-	s->sensor = NULL;
-	mutex_unlock(&s->lock);
-	feed->stream = NULL;
-	kref_put(&s->refs, gs8_free_stream);
-}
-
 #endif
