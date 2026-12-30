@@ -17,7 +17,9 @@ DISABLED = Path('/etc/gamesir-8k-motion.disabled')
 DIRECT = '10b8'
 DIRECT_HASHES = ('98660523bfa80c1f97c8dac159b69dbd58c3edec7b2c2ebc4d567452747ca0df',
                  '2dd0865b1f3b93b5861a59f25f9b3c4ee30ad04551e768824a633d2717f9b09e')
-REVISIONS = {'0927': ('0229', '0242'), '0928': ('0137', '0142'), DIRECT: ('0137',)}
+# The direct stream can outlive the reader. Never probe an unknown receiver
+# with a start request even if both report descriptors look familiar.
+REVISIONS = {'0927': ('0229', '0242'), '0928': ('0137', '0142'), DIRECT: ('0137', '0142')}
 EXPERIMENTAL = frozenset('0913 0914 1032 1033 1034 1035 10b7 10b9 10c5 10c6 10c7 10c8'.split())
 PORT = re.compile(r'[1-9][0-9]{0,2}-[1-9][0-9]{0,2}(?:\.[1-9][0-9]{0,2}){0,6}')
 

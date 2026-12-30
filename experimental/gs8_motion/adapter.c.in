@@ -379,7 +379,7 @@ static void test_profiles(void)
 	struct gs8_id id;
 	char line[64];
 
-	assert(ARRAY_SIZE(gs8_ids) == ARRAY_SIZE(products) + 4);
+	assert(ARRAY_SIZE(gs8_ids) == ARRAY_SIZE(products) + 5);
 	for (unsigned pid = 0; pid < 65536; pid++) {
 		bool expected = pid == GS8_DIRECT_PID;
 		for (unsigned n = 0; n < ARRAY_SIZE(products); n++)
@@ -388,12 +388,19 @@ static void test_profiles(void)
 		assert((gs8_parse(&id, line, len) == 0) == expected);
 		assert(!!gs8_profile(pid) == expected);
 	}
-	const struct usb_device_id *direct = gs8_profile(GS8_DIRECT_PID);
-	assert(direct && direct->idVendor == 0x3537 && direct->match_flags == 7);
-	assert(direct->bInterfaceClass == USB_CLASS_HID && !direct->bInterfaceSubClass &&
-	       !direct->bInterfaceProtocol && !direct->bInterfaceNumber);
+	unsigned direct_count = 0;
+	for (const struct usb_device_id *d = gs8_ids; d->match_flags; d++) {
+		if (d->idProduct != GS8_DIRECT_PID)
+			continue;
+		assert(d->idVendor == 0x3537 && d->match_flags == 7);
+		assert(d->bInterfaceClass == USB_CLASS_HID && !d->bInterfaceSubClass &&
+		       !d->bInterfaceProtocol && !d->bInterfaceNumber);
+		assert(d->bcdDevice_lo == d->bcdDevice_hi);
+		direct_count++;
+	}
+	assert(direct_count == 2);
 	for (unsigned rev = 0; rev < 65536; rev++)
-		assert(gs8_version(GS8_DIRECT_PID, rev) == (rev == 0x0137));
+		assert(gs8_version(GS8_DIRECT_PID, rev) == (rev == 0x0137 || rev == 0x0142));
 	for (unsigned n = 0; n < ARRAY_SIZE(products); n++) {
 		unsigned pid = products[n];
 		const struct usb_device_id *profile = gs8_profile(pid);
@@ -470,6 +477,13 @@ static void test_layout(unsigned pid, unsigned rev)
 		WRONG(dev.product, NULL);
 		WRONG(dev.product, "Other");
 		WRONG(dev.speed, 3);
+		/* Even a matching device with known descriptors must stay with
+		 * usbhid for revisions between or outside the measured pairs.
+		 */
+		WRONG(dev.descriptor.bcdDevice, 0x0136);
+		WRONG(dev.descriptor.bcdDevice, 0x0141);
+		WRONG(dev.descriptor.bcdDevice, 0x0143);
+		WRONG(dev.descriptor.bcdDevice, 0xffff);
 		WRONG(ends[1].desc.bInterval, 1);
 		WRONG(ends[0].desc.bInterval, 10);
 		WRONG(a.desc.bInterfaceClass, 255);
@@ -600,6 +614,7 @@ int main(void)
 	test_layout(0x0927, 0x0242);
 	test_layout(0x0928, 0x0142);
 	test_layout(GS8_DIRECT_PID, 0x0137);
+	test_layout(GS8_DIRECT_PID, 0x0142);
 	test_pad();
 	test_ff();
 	test_idle();

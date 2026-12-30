@@ -6,7 +6,7 @@
  * IF0 of the 3537:10b8 receiver carries one complete gamepad + IMU sample.
  * Protocol reference: libsdl-org/SDL a7d62f06fb3f1266f2ff9d455aff9b7f833c3521
  * src/joystick/hidapi/SDL_hidapi_gamesir.c (SendGameSirModeSwitch and
- * HIDAPI_DriverGameSir_HandleStatePacket). On the 1.37 receiver we observed
+ * HIDAPI_DriverGameSir_HandleStatePacket). Both 0137 and 0142 delivered
  * 37 bytes including the HID report ID. Reject every other framing.
  */
 #define GS8_DIRECT_SIZE 37

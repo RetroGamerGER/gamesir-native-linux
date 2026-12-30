@@ -60,7 +60,7 @@ static unsigned sent, killed, cancelled;
 static int send_result, sent_bytes;
 enum response {
 	NONE, STREAMING, AFTER_REQUEST, ACK_ONLY, DISCONNECTED, RESUBMIT_FAILED,
-	EARLY_PACKET, EARLY_ERROR
+	EARLY_PACKET, EARLY_ERROR, WRONG_HEADER, WRONG_THEN_VALID
 };
 static enum response response;
 
@@ -266,6 +266,16 @@ static int wait_for_completion_timeout(unsigned *first, unsigned timeout)
 			finish(-ENODEV, 0);
 	} else if (response == ACK_ONLY) {
 		finish(0, 3);
+	} else if (response == WRONG_HEADER || response == WRONG_THEN_VALID) {
+		/* A 0142 run started with a 37-byte report with ID 43 that
+		 * was not an extended sample. Simulate a bad header of that size.
+		 */
+		g.rx_data[1] ^= 1;
+		finish(0, 37);
+		assert(!*first && !g.seen && !g.watchdog.armed && !pad.syncs && !sensor.syncs);
+		g.rx_data[1] ^= 1;
+		if (response == WRONG_THEN_VALID)
+			finish(0, 37);
 	} else if (response == AFTER_REQUEST || response == RESUBMIT_FAILED) {
 		if (response == RESUBMIT_FAILED)
 			rx.submit_error = -ESHUTDOWN;
@@ -415,6 +425,14 @@ static void failures(void)
 	stopped();
 	reset(ACK_ONLY);
 	assert(gs8_start_direct(&g) == -ETIMEDOUT && sent == 1 && !pad.syncs);
+	stopped();
+	reset(WRONG_HEADER);
+	assert(gs8_start_direct(&g) == -ETIMEDOUT && sent == 1 && !pad.syncs);
+	stopped();
+	reset(WRONG_THEN_VALID);
+	assert(!gs8_start_direct(&g) && sent == 1 && pad.syncs == 1);
+	live();
+	gs8_stop_direct(&g);
 	stopped();
 	reset(NONE);
 	send_result = -EPIPE;

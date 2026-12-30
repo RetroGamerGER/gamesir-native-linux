@@ -35,6 +35,15 @@
 	.bInterfaceClass = USB_CLASS_VENDOR_SPEC, .bInterfaceSubClass = 0x5d, \
 	.bInterfaceProtocol = 1, .bInterfaceNumber = 0 }
 #define GS8_ANY_REVISION(p) GS8_DEVICE(p, 0x0000, 0xffff)
+/* Only these measured versions may receive the extended-report request.
+ * Both HID interfaces of all other versions stay with generic HID.
+ */
+#define GS8_DIRECT_DEVICE(lo, hi) { \
+	.match_flags = USB_DEVICE_ID_MATCH_DEVICE_AND_VERSION | \
+		USB_DEVICE_ID_MATCH_INT_INFO | USB_DEVICE_ID_MATCH_INT_NUMBER, \
+	.idVendor = GS8_VENDOR, .idProduct = GS8_DIRECT_PID, \
+	.bcdDevice_lo = lo, .bcdDevice_hi = hi, \
+	.bInterfaceClass = USB_CLASS_HID, .bInterfaceNumber = 0 }
 
 static const struct usb_device_id gs8_ids[] = {
 	GS8_ANY_REVISION(0x10c7), GS8_ANY_REVISION(0x10c8), /* Nioh 3 */
@@ -47,11 +56,8 @@ static const struct usb_device_id gs8_ids[] = {
 	GS8_DEVICE(0x0927, 0x0242, 0x0242),
 	GS8_DEVICE(0x0928, 0x0137, 0x0137), /* Phantom Blade Zero receiver */
 	GS8_DEVICE(0x0928, 0x0142, 0x0142),
-	{ .match_flags = USB_DEVICE_ID_MATCH_DEVICE_AND_VERSION |
-		USB_DEVICE_ID_MATCH_INT_INFO | USB_DEVICE_ID_MATCH_INT_NUMBER,
-	  .idVendor = GS8_VENDOR, .idProduct = GS8_DIRECT_PID,
-	  .bcdDevice_lo = 0x0137, .bcdDevice_hi = 0x0137,
-	  .bInterfaceClass = USB_CLASS_HID, .bInterfaceNumber = 0 },
+	GS8_DIRECT_DEVICE(0x0137, 0x0137),
+	GS8_DIRECT_DEVICE(0x0142, 0x0142),
 	{}
 };
 

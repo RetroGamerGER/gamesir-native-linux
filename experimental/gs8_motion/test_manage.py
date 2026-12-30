@@ -133,7 +133,7 @@ class ManagerTest(unittest.TestCase):
             self.bind(p.parent, 'other')
             m.attach(self.device, 4, 0)
             self.bind(p.parent, 'hid-generic')
-        for key, bad in [('bcdDevice','0229'), ('bcdDevice','0142'), ('speed','480'), ('product','Gamepad')]:
+        for key, bad in [('bcdDevice','0229'), ('bcdDevice','0143'), ('speed','480'), ('product','Gamepad')]:
             before = (self.device/key).read_text()
             (self.device/key).write_text(bad)
             m.attach(self.device, 4, 0)
@@ -149,6 +149,49 @@ class ManagerTest(unittest.TestCase):
         m.attach(self.device, 4, 0)
         self.assertEqual(len(self.requests), 1)
         self.assertEqual(m.owner(self.b), 'usbhid')
+
+    def test_direct_upgrade_and_hotplug_use_same_checked_route(self):
+        paths = self.direct()
+        (self.device/'bcdDevice').write_text('0142')
+        # A known USB revision alone must never suffice for either interface.
+        for i, path in enumerate(paths):
+            path.write_bytes(b'changed')
+            m.attach(self.device, 4, 0)
+            path.write_bytes(bytes([i]))
+        self.assertFalse(self.requests)
+        with patch.object(m.os, 'geteuid', return_value=0):
+            m.main('boot')
+            m.main('1-3.1_004')
+        self.assertEqual(self.requests, [('acquire', (1, 4, 0x10b8,
+                         self.device.stat().st_ino, self.a.stat().st_ino, self.b.stat().st_ino))])
+        self.assertEqual((m.owner(self.a), m.owner(self.b)), ('gs8_motion', 'usbhid'))
+        (m.DRIVER/self.a.name).symlink_to(self.a)
+        with self.assertRaisesRegex(RuntimeError, 'Power off'):
+            m.release_all()
+        self.assertEqual(len(self.requests), 1)
+
+    def test_direct_unknown_firmware_keeps_stock_even_with_matching_descriptors(self):
+        self.direct()
+        with patch.object(m, 'descriptor', side_effect=AssertionError('unexpected probe')), \
+                patch.object(m.os, 'geteuid', return_value=0):
+            for bcd in ('0000', '0136', '0138', '0141', '0143', '0242', 'ffff', '01420', 'no'):
+                with self.subTest(revision=bcd):
+                    (self.device/'bcdDevice').write_text(bcd)
+                    m.main('boot')
+                    m.main('1-3.1_004')
+                    self.assertFalse(self.requests)
+                    self.assertEqual((m.owner(self.a), m.owner(self.b)), ('usbhid', 'usbhid'))
+
+    def test_direct_revision_change_before_request_keeps_stock(self):
+        self.direct()
+        (self.device/'bcdDevice').write_text('0142')
+        def revision_changed(*args):
+            (self.device/'bcdDevice').write_text('0143')
+            return True
+        with patch.object(m, 'compatible', side_effect=revision_changed), self.assertRaises(RuntimeError):
+            m.attach(self.device, 4, 0)
+        self.assertFalse(self.requests)
+        self.assertEqual((m.owner(self.a), m.owner(self.b)), ('usbhid', 'usbhid'))
 
     def test_direct_publication_failure_never_requests_xpad(self):
         self.direct()
@@ -236,7 +279,7 @@ class ManagerTest(unittest.TestCase):
     def test_exact_firmware_pairs_and_add_rules(self):
         rules = Path(__file__).with_name('70-gamesir-8k-motion.rules').read_text()
         pairs = re.findall(r'ATTR\{idProduct\}=="([^"]+)", ATTR\{bcdDevice\}=="([^"]+)"', rules)
-        expected = {'0927': ('0229', '0242'), '0928': ('0137', '0142'), '10b8': ('0137',)}
+        expected = {'0927': ('0229', '0242'), '0928': ('0137', '0142'), '10b8': ('0137', '0142')}
         self.assertEqual(len(pairs), len(expected))
         self.assertEqual({pid: tuple(v.split('|')) for pid, v in pairs}, expected)
         self.assertEqual(m.REVISIONS, expected)
@@ -253,7 +296,7 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(len(self.requests), 2)
 
     def test_unchanged_on_unrelated_product_or_revision(self):
-        for pid, bcd in [('10b8','0142'), ('109c','0229'), ('0927','0137'), ('0928','0229'), ('0575','0137'),
+        for pid, bcd in [('10b8','0141'), ('109c','0229'), ('0927','0137'), ('0928','0229'), ('0575','0137'),
                          ('0927','0230'), ('0928','0141'), ('0927','0142'), ('0928','0242')]:
             (self.device/'idProduct').write_text(pid)
             (self.device/'bcdDevice').write_text(bcd)

@@ -1,4 +1,4 @@
-# G7 Pro 8K · autonomous motion in driver -41
+# G7 Pro 8K · autonomous motion in driver -42
 
 The regular DKMS package builds gs_native and gs8_motion together. The
 AppImage is optional during play. The separate alpha39 DKMS installation
@@ -7,12 +7,21 @@ Do not install the new sources using the prototype's dkms.conf.
 
 ## Direct HID input over 2.4 GHz
 
-The receiver observed with Phantom Blade Zero in HID mode has product ID
-`3537:10b8`, firmware revision `0137`, full USB speed, and two specific
-report descriptors. The ID alone does not identify the edition. The manager
-and module check both descriptors before a handoff. Only the gamepad
-interface (IF0) changes from usbhid to gs8_motion. The composite interface
-(IF1) stays with usbhid and receives no commands from this driver.
+The Phantom Blade Zero receiver in HID mode uses product ID `3537:10b8`.
+Driver -42 supports direct handoff on the measured receiver revisions
+`0137` and `0142`. Both have the same two HID report descriptors. A product
+ID alone cannot identify the edition or the paired controller's firmware.
+The manager and module check the product name, full USB speed and both
+descriptors before a handoff. The module also checks the interface,
+endpoint and interval layout. Only the gamepad interface (IF0) changes
+from usbhid to gs8_motion. The composite interface (IF1) stays with usbhid
+and receives no commands from this driver.
+
+An unrecognized receiver revision stays on its existing driver. The USB
+add rule skips it, boot enumeration makes no claim, and the kernel rejects
+even a manual acquire request before detaching anything. This preserves
+basic HID input. A descriptor match by itself cannot establish a safe
+return to basic input after enabling extended reports.
 
 Once both Linux input nodes exist, the driver listens first. If necessary
 it sends the [SDL extended-input request](https://github.com/libsdl-org/SDL/blob/a7d62f06fb3f1266f2ff9d455aff9b7f833c3521/src/joystick/hidapi/SDL_hidapi_gamesir.c#L176-L197)
@@ -31,11 +40,15 @@ If normal input fails after a probe error, power the controller off and on.
 There is no established command to restore simple reports. No return to xpad
 or change to 0928 is requested. A failed handoff is not a verified recovery.
 
-A separate wireless hardware diagnostic verified the raw gyro and buttons,
-and recovery after a controller power cycle. The integrated driver, trigger
-scaling, axis orientation and application mappings need physical confirmation.
-The IMU scale uses SDL's assumptions. Four distinct Linux buttons do not
-guarantee named paddle mappings in every game.
+Separate wireless diagnostics confirmed raw gyro, four distinct extra
+buttons and recovery after a controller power cycle on both receiver
+revisions. For `0142`, the decoder also read both sticks, analog triggers,
+the D-pad, standard and special buttons and all six motion channels.
+The active-profile and version reads returned no usable reply and the
+live request produced no battery report on IF1. This test ran the C
+decoder outside the kernel. Integrated USB handoff, suspend, axis
+orientation and application mappings still need physical confirmation.
+The IMU scale uses SDL's assumptions. Named paddle mappings vary by game.
 
 ## XInput activation and ownership
 
@@ -74,9 +87,9 @@ guarantee named paddle mappings in every game.
   the same HID reports independently for its cube and profile controls.
 * Idle 0575 stays excluded. On Phantom, 0927/0229 and 0928/0137 are the
   cable and wireless combinations measured during alpha39 development.
-  Driver -41 also admits exactly 0927/0242 and 0928/0142, based on Windows
-  USB captures and offline tests. Linux testing with these revisions is
-  pending. The separate direct HID mode 10b8/0142 remains excluded.
+  Driver -41 added 0927/0242 and 0928/0142. Linux tests with 0928/0142
+  confirmed input, motion and profile access over radio. Testing 0927/0242
+  on Linux hardware is pending. The XInput revision checks are unchanged.
   No firmware update is performed. Six other editions are experimental.
   [Earlier hardware observations](../../docs/PHANTOM_ALPHA39.md)
 
