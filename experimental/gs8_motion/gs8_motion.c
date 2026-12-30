@@ -3,9 +3,7 @@
  * GameSir G7 Pro 8K. Each managed handoff targets one
  * existing IF0. IF1 remains with usbhid. No global port or hotplug policy.
  */
-#include <crypto/sha2.h>
 #include <linux/capability.h>
-#include <linux/completion.h>
 #include <linux/kernfs.h>
 #include <linux/input.h>
 #include <linux/module.h>
@@ -17,7 +15,6 @@
 #include <linux/workqueue.h>
 #include "gs8_motion.h"
 #include "gs8_feed.h"
-#include "gs8_direct.h"
 
 /* Same shared implementation as kernel/gs_protocol.c; only gs_decode is used. */
 #include "../../src/gs_protocol.c"
@@ -27,7 +24,6 @@
 /* Single allowlist for USB matching, claim parsing and instance checks.
  * Cable and receiver PIDs are explicit. In particular 10b8 is not XInput.
  */
-#define GS8_DIRECT_PID 0x10b8
 #define GS8_DEVICE(p, lo, hi) { \
 	.match_flags = USB_DEVICE_ID_MATCH_DEVICE_AND_VERSION | \
 		USB_DEVICE_ID_MATCH_INT_INFO | USB_DEVICE_ID_MATCH_INT_NUMBER, \
@@ -35,15 +31,6 @@
 	.bInterfaceClass = USB_CLASS_VENDOR_SPEC, .bInterfaceSubClass = 0x5d, \
 	.bInterfaceProtocol = 1, .bInterfaceNumber = 0 }
 #define GS8_ANY_REVISION(p) GS8_DEVICE(p, 0x0000, 0xffff)
-/* Only these measured versions may receive the extended-report request.
- * Both HID interfaces of all other versions stay with generic HID.
- */
-#define GS8_DIRECT_DEVICE(lo, hi) { \
-	.match_flags = USB_DEVICE_ID_MATCH_DEVICE_AND_VERSION | \
-		USB_DEVICE_ID_MATCH_INT_INFO | USB_DEVICE_ID_MATCH_INT_NUMBER, \
-	.idVendor = GS8_VENDOR, .idProduct = GS8_DIRECT_PID, \
-	.bcdDevice_lo = lo, .bcdDevice_hi = hi, \
-	.bInterfaceClass = USB_CLASS_HID, .bInterfaceNumber = 0 }
 
 static const struct usb_device_id gs8_ids[] = {
 	GS8_ANY_REVISION(0x10c7), GS8_ANY_REVISION(0x10c8), /* Nioh 3 */
@@ -56,8 +43,6 @@ static const struct usb_device_id gs8_ids[] = {
 	GS8_DEVICE(0x0927, 0x0242, 0x0242),
 	GS8_DEVICE(0x0928, 0x0137, 0x0137), /* Phantom Blade Zero receiver */
 	GS8_DEVICE(0x0928, 0x0142, 0x0142),
-	GS8_DIRECT_DEVICE(0x0137, 0x0137),
-	GS8_DIRECT_DEVICE(0x0142, 0x0142),
 	{}
 };
 
@@ -114,10 +99,6 @@ struct gs8 {
 	struct gs8_id id;
 	struct usb_interface *intf;
 	struct gs8_feed feed;
-	struct completion first;
-	struct delayed_work watchdog;
-	unsigned long deadline;
-	bool direct;
 	struct input_dev *pad, *sensor;
 	struct gs8_ff *ff;
 	struct urb *rx;
@@ -142,12 +123,6 @@ static ssize_t motion_state_show(struct device *dev, struct device_attribute *at
 
 	if (!g)
 		return -ENODEV;
-	if (g->direct) {
-		spin_lock_irqsave(&g->rx_lock, flags);
-		state = !g->reading ? "stopped" : g->seen ? "live" : "waiting";
-		spin_unlock_irqrestore(&g->rx_lock, flags);
-		return sysfs_emit(buf, "%s\n", state);
-	}
 	spin_lock_irqsave(&gs8_stream_lock, flags);
 	state = !g->feed.enabled ? "stopped" : g->feed.live ? "live" : "waiting";
 	spin_unlock_irqrestore(&gs8_stream_lock, flags);
@@ -180,28 +155,26 @@ static struct attribute *gs8_attrs[] = {
 };
 ATTRIBUTE_GROUPS(gs8);
 
-static bool gs8_shape(struct usb_interface *intf, u8 index, bool direct)
+static bool gs8_shape(struct usb_interface *intf, u8 index)
 {
 	struct usb_host_interface *alt = intf->cur_altsetting;
 	struct usb_interface_descriptor *d;
 	u8 address = index ? 4 : 2;
-	bool hid = index || direct;
 	unsigned int ends = 0, i;
 
 	if (!alt || !alt->endpoint)
 		return false;
 	d = &alt->desc;
 	if (d->bInterfaceNumber != index || d->bAlternateSetting ||
-	    d->bInterfaceClass != (hid ? USB_CLASS_HID : USB_CLASS_VENDOR_SPEC) ||
-	    d->bInterfaceSubClass != (hid ? 0 : 0x5d) ||
-	    d->bInterfaceProtocol != (hid ? 0 : 1) || d->bNumEndpoints != 2)
+	    d->bInterfaceClass != (index ? USB_CLASS_HID : USB_CLASS_VENDOR_SPEC) ||
+	    d->bInterfaceSubClass != (index ? 0 : 0x5d) ||
+	    d->bInterfaceProtocol != (index ? 0 : 1) || d->bNumEndpoints != 2)
 		return false;
 	for (i = 0; i < 2; i++) {
 		struct usb_endpoint_descriptor *ep = &alt->endpoint[i].desc;
 
 		if (ep->bmAttributes != USB_ENDPOINT_XFER_INT || !ep->bInterval ||
-		    le16_to_cpu(ep->wMaxPacketSize) != (hid ? 64 : GS8_RX_SIZE) ||
-		    (direct && ep->bInterval != (!index && ep->bEndpointAddress == 2 ? 10 : 1)))
+		    le16_to_cpu(ep->wMaxPacketSize) != (index ? 64 : GS8_RX_SIZE))
 			return false;
 		if (ep->bEndpointAddress == address)
 			ends |= 1;
@@ -248,7 +221,6 @@ static struct usb_interface *gs8_layout(struct usb_device *udev, const struct gs
 {
 	struct usb_host_config *conf = udev->actconfig;
 	struct usb_interface *if0, *if1;
-	bool direct = id->pid == GS8_DIRECT_PID;
 
 	if (!udev->parent || !udev->bus || udev->bus->busnum != id->bus ||
 	    udev->devnum != id->devnum || udev->state != USB_STATE_CONFIGURED ||
@@ -262,9 +234,7 @@ static struct usb_interface *gs8_layout(struct usb_device *udev, const struct gs
 	if1 = usb_ifnum_to_if(udev, 1);
 	if (!if0 || !if1 || !if0->authorized || !if1->authorized ||
 	    !gs8_registered(&if0->dev, id->if0_ino) || !gs8_registered(&if1->dev, id->if1_ino) ||
-	    !gs8_shape(if0, 0, direct) || !gs8_shape(if1, 1, direct) ||
-	    (direct && (udev->speed != USB_SPEED_FULL || !udev->product ||
-			strcmp(udev->product, "GameSir-G7 Pro 8K"))) ||
+	    !gs8_shape(if0, 0) || !gs8_shape(if1, 1) ||
 	    if1->condition != USB_INTERFACE_BOUND ||
 	    !if1->dev.driver || strcmp(if1->dev.driver->name, "usbhid"))
 		return NULL;
@@ -324,31 +294,23 @@ static int gs8_acquire(struct gs8_claim *claim)
 	return !ret && !claim->consumed ? -ENODEV : ret;
 }
 
-static bool gs8_descriptors(struct usb_device *udev);
-
-/* The bus iterator pins the driver registration. Keep the original module for the
+/* The bus iterator pins the driver registration. Keep xpad's module for the
  * entire exchange, including a possible rollback after a failed native probe.
  */
-static int gs8_handoff(struct device_driver *stock, void *data)
+static int gs8_handoff(struct device_driver *xpad, void *data)
 {
 	struct gs8_claim *claim = data;
 	struct usb_device *udev = claim->udev;
 	struct usb_interface *intf = claim->intf;
 	struct device_driver *native = &gs8_driver.driver;
-	struct device_driver *from = claim->release ? native : stock;
-	struct device_driver *to = claim->release ? stock : native;
+	struct device_driver *from = claim->release ? native : xpad;
+	struct device_driver *to = claim->release ? xpad : native;
 	struct device *dev = &intf->dev;
 	int ret = -ENODEV;
-	bool direct = claim->id.pid == GS8_DIRECT_PID;
 
-	if (strcmp(stock->name, direct ? "usbhid" : "xpad"))
+	if (strcmp(xpad->name, "xpad"))
 		return 0;
-	/* Generic HID cannot decode the extended report after closing.
-	 * Require controller power-off before removal, never claim a return.
-	 */
-	if (claim->release && direct)
-		return -EOPNOTSUPP;
-	if (!try_module_get(stock->owner))
+	if (!try_module_get(xpad->owner))
 		return -ENODEV;
 	usb_lock_device(udev);
 	if (gs8_layout(udev, &claim->id) != intf)
@@ -357,8 +319,7 @@ static int gs8_handoff(struct device_driver *stock, void *data)
 		ret = -EBUSY;
 		goto out;
 	}
-	if ((direct && !gs8_descriptors(udev)) ||
-	    dev->bus->match(dev, stock) <= 0 ||
+	if (dev->bus->match(dev, xpad) <= 0 ||
 	    (!claim->release && dev->bus->match(dev, native) <= 0))
 		goto out;
 	device_release_driver(dev);
@@ -367,7 +328,7 @@ static int gs8_handoff(struct device_driver *stock, void *data)
 	/* attach takes the parent lock internally. Never detach a new winner.
 	 * The pinned interface cannot be replaced by a replug at the same port.
 	 */
-	ret = claim->release ? device_driver_attach(stock, dev) : gs8_acquire(claim);
+	ret = claim->release ? device_driver_attach(xpad, dev) : gs8_acquire(claim);
 	usb_lock_device(udev);
 	if (gs8_layout(udev, &claim->id) != intf) {
 		ret = -ENODEV;
@@ -384,15 +345,15 @@ static int gs8_handoff(struct device_driver *stock, void *data)
 		int rollback;
 
 		usb_unlock_device(udev);
-		rollback = device_driver_attach(stock, dev);
+		rollback = device_driver_attach(xpad, dev);
 		usb_lock_device(udev);
 		if (rollback || gs8_layout(udev, &claim->id) != intf ||
-		    dev->driver != stock || intf->condition != USB_INTERFACE_BOUND)
+		    dev->driver != xpad || intf->condition != USB_INTERFACE_BOUND)
 			ret = -EREMOTEIO;
 	}
 out:
 	usb_unlock_device(udev);
-	module_put(stock->owner);
+	module_put(xpad->owner);
 	return ret;
 }
 
@@ -622,14 +583,11 @@ static int gs8_rx_start(struct gs8 *g)
 	return ret;
 }
 
-#include "gs8_receiver.h"
-
 static int gs8_make_inputs(struct gs8 *g)
 {
 	struct usb_device *udev = interface_to_usbdev(g->intf);
 	static const unsigned int axes[] = {ABS_X, ABS_Y, ABS_RX, ABS_RY};
 	struct input_dev *pad = g->pad, *sensor = g->sensor;
-	int limit = g->direct ? GS8_DIRECT_GYRO_LIMIT : GS8_GYRO_LIMIT;
 	struct gs8_ff *ff;
 	unsigned int i;
 	int ret;
@@ -657,8 +615,7 @@ static int gs8_make_inputs(struct gs8 *g)
 	input_set_abs_params(pad, ABS_RZ, 0, 255, 0, 0);
 	input_set_abs_params(pad, ABS_HAT0X, -1, 1, 0, 0);
 	input_set_abs_params(pad, ABS_HAT0Y, -1, 1, 0, 0);
-	if (!g->direct)
-		input_set_capability(pad, EV_FF, FF_RUMBLE);
+	input_set_capability(pad, EV_FF, FF_RUMBLE);
 
 	sensor->name = "GameSir G7 Pro Motion Sensors";
 	sensor->phys = g->sensor_phys;
@@ -667,13 +624,11 @@ static int gs8_make_inputs(struct gs8 *g)
 	sensor->dev.parent = &g->intf->dev;
 	__set_bit(INPUT_PROP_ACCELEROMETER, sensor->propbit);
 	for (i = 0; i < 3; i++) {
-		input_set_abs_params(sensor, ABS_RX + i, -limit, limit, 0, 0);
+		input_set_abs_params(sensor, ABS_RX + i, -GS8_GYRO_LIMIT, GS8_GYRO_LIMIT, 0, 0);
 		input_abs_set_res(sensor, ABS_RX + i, GS8_GYRO_RES);
 		input_set_abs_params(sensor, ABS_X + i, -32768, 32767, 0, 0);
 		input_abs_set_res(sensor, ABS_X + i, GS8_ACCEL_RES);
 	}
-	if (g->direct)
-		return 0;
 	ff = kzalloc_obj(*ff, GFP_KERNEL);
 	if (!ff)
 		return -ENOMEM;
@@ -716,40 +671,25 @@ static int gs8_probe(struct usb_interface *intf, const struct usb_device_id *id)
 	if (!g)
 		return -ENOMEM;
 	g->id = instance;
-	g->direct = instance.pid == GS8_DIRECT_PID;
 	g->intf = intf;
 	spin_lock_init(&g->rx_lock);
 	INIT_WORK(&g->lost, gs8_signal_lost);
 	g->rx = usb_alloc_urb(0, GFP_KERNEL);
-	g->rx_data = kmalloc(g->direct ? 64 : GS8_RX_SIZE, GFP_KERNEL);
-	g->tx_data = kmalloc(g->direct ? GS8_DIRECT_START_SIZE : GS8_FF_SIZE, GFP_KERNEL);
+	g->rx_data = kmalloc(GS8_RX_SIZE, GFP_KERNEL);
+	g->tx_data = kmalloc(GS8_FF_SIZE, GFP_KERNEL);
 	g->pad = input_allocate_device();
 	g->sensor = input_allocate_device();
 	ret = -ENOMEM;
 	if (!g->rx || !g->rx_data || !g->tx_data || !g->pad || !g->sensor)
 		goto free_inputs;
 	usb_fill_int_urb(g->rx, udev, usb_rcvintpipe(udev, 2), g->rx_data,
-			 g->direct ? 64 : GS8_RX_SIZE,
-			 g->direct ? gs8_complete_direct : gs8_complete, g, in->bInterval);
+			 GS8_RX_SIZE, gs8_complete, g, in->bInterval);
 	ret = gs8_make_inputs(g);
 	if (ret)
 		goto free_inputs;
 	ret = input_register_device(g->sensor);
 	if (ret)
 		goto free_inputs;
-	if (g->direct) {
-		init_completion(&g->first);
-		INIT_DELAYED_WORK(&g->watchdog, gs8_timeout_direct);
-		ret = input_register_device(g->pad);
-		if (ret)
-			goto unregister_sensor;
-		g->published = true;
-		ret = gs8_start_direct(g);
-		if (ret)
-			goto unregister_sensor;
-		usb_set_intfdata(intf, g);
-		return 0;
-	}
 	ret = gs8_feed_start(g);
 	if (ret)
 		goto unregister_sensor;
@@ -797,12 +737,8 @@ static void gs8_disconnect(struct usb_interface *intf)
 	struct gs8 *g = usb_get_intfdata(intf);
 
 	usb_set_intfdata(intf, NULL);
-	if (g->direct) {
-		gs8_stop_direct(g);
-	} else {
-		gs8_pause(g);
-		gs8_feed_stop(&g->feed);
-	}
+	gs8_pause(g);
+	gs8_feed_stop(&g->feed);
 	input_unregister_device(g->pad);
 	input_unregister_device(g->sensor);
 	gs8_free(g);
@@ -813,10 +749,7 @@ static int gs8_suspend(struct usb_interface *intf, pm_message_t message)
 	struct gs8 *g = usb_get_intfdata(intf);
 
 	g->suspended = true;
-	if (g->direct)
-		gs8_stop_direct(g);
-	else
-		gs8_pause(g);
+	gs8_pause(g);
 	return 0;
 }
 
@@ -828,8 +761,6 @@ static int gs8_resume(struct usb_interface *intf)
 	g->suspended = false;
 	if (gs8_layout(interface_to_usbdev(intf), &g->id) != intf)
 		return -ENODEV;
-	if (g->direct)
-		return gs8_start_direct(g);
 	ret = gs8_feed_resume(&g->feed);
 	if (ret)
 		return ret;
@@ -842,12 +773,7 @@ static int gs8_resume(struct usb_interface *intf)
 
 static int gs8_pre_reset(struct usb_interface *intf)
 {
-	struct gs8 *g = usb_get_intfdata(intf);
-
-	if (g->direct)
-		gs8_stop_direct(g);
-	else
-		gs8_pause(g);
+	gs8_pause(usb_get_intfdata(intf));
 	return 0;
 }
 
@@ -863,7 +789,7 @@ static void gs8_shutdown(struct usb_interface *intf)
 	struct gs8 *g = usb_get_intfdata(intf);
 
 	if (g)
-		gs8_pre_reset(intf);
+		gs8_pause(g);
 }
 
 /* Deliberately no hotplug alias, dynamic id or automatic driver handoff. */
@@ -905,4 +831,4 @@ static void __exit gs8_exit(void)
 module_init(gs8_init);
 module_exit(gs8_exit);
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("Managed GameSir G7 Pro 8K HID or XInput gamepad and motion pair");
+MODULE_DESCRIPTION("Managed GameSir G7 Pro 8K XInput and motion pair");

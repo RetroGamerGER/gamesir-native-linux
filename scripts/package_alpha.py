@@ -22,7 +22,6 @@ DKMS_SOURCE_FILES = (
     'kernel/gs8_motion.c', 'experimental/gs8_motion/gs8_motion.c',
     'experimental/gs8_motion/gs8_motion.h', 'experimental/gs8_motion/gs8_feed.h',
     'experimental/gs8_motion/gs8_hid.h',
-    'experimental/gs8_motion/gs8_direct.h', 'experimental/gs8_motion/gs8_receiver.h',
     'kernel/Kbuild', 'kernel/gs_native_usb.c', 'kernel/gs_hid.c', 'kernel/gs_hid.h',
     'kernel/gs_protocol.c', 'kernel/gs_sensor.c', 'kernel/gs_runtime.c', 'kernel/gs_startup.c',
     'src/gs_protocol.c', 'src/gs_protocol.h', 'src/gs_g7_receivers.h', 'src/gs_sensor.c', 'src/gs_sensor.h',

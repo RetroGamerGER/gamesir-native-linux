@@ -67,6 +67,7 @@ class ManagerTest(unittest.TestCase):
         self.descriptor.write_bytes(bytes.fromhex('06 00 ff 09 01 a1 01 75 08 95 3f '
                                                    '85 0f 91 02 85 10 81 02 85 12 81 02 c0'))
         self.requests = []
+        self.send_request = m.request
         self.replace('request', self.request)
         self.replace('published', lambda device: True)
 
@@ -107,74 +108,15 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(ast.dump(func), ast.dump(ast.parse(inspect.getsource(m._vendor_descriptor)).body[0]))
         pairs, = (ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
                   and getattr(n.targets[0], 'id', None) == '_PAIRS')
-        self.assertEqual({i for _,a,b in pairs for i in (a,b)}, (set(m.REVISIONS) - {m.DIRECT}) | m.EXPERIMENTAL)
+        self.assertEqual({i for _,a,b in pairs for i in (a,b)}, set(m.REVISIONS) | m.EXPERIMENTAL)
 
-    def direct(self):
-        for key, value in dict(idProduct='10b8', bcdDevice='0137', speed='12',
-                               product='GameSir-G7 Pro 8K').items():
-            (self.device/key).write_text(value)
+    def test_skip_hid_before_descriptor_or_binding_checks(self):
+        # A stale unit from an older package may still be queued on upgrade.
+        (self.device/'idProduct').write_text('10b8')
         self.bind(self.a, 'usbhid')
-        paths = []
-        for i, sub in enumerate((self.a, self.b)):
-            hid = sub/f'0003:3537:10B8.000{i}'
-            hid.mkdir()
-            self.bind(hid, 'hid-generic')
-            paths.append(hid/'report_descriptor')
-            paths[-1].write_bytes(bytes([i]))
-        self.replace('DIRECT_HASHES', tuple(m.hashlib.sha256(p.read_bytes()).hexdigest() for p in paths))
-        return paths
-
-    def test_direct_10b8_claim_with_checked_descriptors_only(self):
-        paths = self.direct()
-        for i, p in enumerate(paths):
-            p.write_bytes(b'wrong')
-            m.attach(self.device, 4, 0)
-            p.write_bytes(bytes([i]))
-            self.bind(p.parent, 'other')
-            m.attach(self.device, 4, 0)
-            self.bind(p.parent, 'hid-generic')
-        for key, bad in [('bcdDevice','0229'), ('bcdDevice','0143'), ('speed','480'), ('product','Gamepad')]:
-            before = (self.device/key).read_text()
-            (self.device/key).write_text(bad)
-            m.attach(self.device, 4, 0)
-            (self.device/key).write_text(before)
-        self.bind(self.a, 'xpad')
-        m.attach(self.device, 4, 0)
-        self.bind(self.a, 'usbhid')
-        m.attach(self.device, 5, 0)
-        self.assertFalse(self.requests)
-        m.attach(self.device, 4, 0)
-        self.assertEqual(self.requests, [('acquire', (1, 4, 0x10b8,
-            self.device.stat().st_ino, self.a.stat().st_ino, self.b.stat().st_ino))])
-        m.attach(self.device, 4, 0)
-        self.assertEqual(len(self.requests), 1)
-        self.assertEqual(m.owner(self.b), 'usbhid')
-
-    def test_direct_upgrade_and_hotplug_use_same_checked_route(self):
-        paths = self.direct()
-        (self.device/'bcdDevice').write_text('0142')
-        # A known USB revision alone must never suffice for either interface.
-        for i, path in enumerate(paths):
-            path.write_bytes(b'changed')
-            m.attach(self.device, 4, 0)
-            path.write_bytes(bytes([i]))
-        self.assertFalse(self.requests)
-        with patch.object(m.os, 'geteuid', return_value=0):
-            m.main('boot')
-            m.main('1-3.1_004')
-        self.assertEqual(self.requests, [('acquire', (1, 4, 0x10b8,
-                         self.device.stat().st_ino, self.a.stat().st_ino, self.b.stat().st_ino))])
-        self.assertEqual((m.owner(self.a), m.owner(self.b)), ('gs8_motion', 'usbhid'))
-        (m.DRIVER/self.a.name).symlink_to(self.a)
-        with self.assertRaisesRegex(RuntimeError, 'Power off'):
-            m.release_all()
-        self.assertEqual(len(self.requests), 1)
-
-    def test_direct_unknown_firmware_keeps_stock_even_with_matching_descriptors(self):
-        self.direct()
-        with patch.object(m, 'descriptor', side_effect=AssertionError('unexpected probe')), \
+        with patch.object(m, 'snapshot', side_effect=AssertionError('unexpected probe')), \
                 patch.object(m.os, 'geteuid', return_value=0):
-            for bcd in ('0000', '0136', '0138', '0141', '0143', '0242', 'ffff', '01420', 'no'):
+            for bcd in ('0000', '0137', '0142', '0229', '0242', 'ffff'):
                 with self.subTest(revision=bcd):
                     (self.device/'bcdDevice').write_text(bcd)
                     m.main('boot')
@@ -182,36 +124,56 @@ class ManagerTest(unittest.TestCase):
                     self.assertFalse(self.requests)
                     self.assertEqual((m.owner(self.a), m.owner(self.b)), ('usbhid', 'usbhid'))
 
-    def test_direct_revision_change_before_request_keeps_stock(self):
-        self.direct()
-        (self.device/'bcdDevice').write_text('0142')
-        def revision_changed(*args):
-            (self.device/'bcdDevice').write_text('0143')
-            return True
-        with patch.object(m, 'compatible', side_effect=revision_changed), self.assertRaises(RuntimeError):
-            m.attach(self.device, 4, 0)
-        self.assertFalse(self.requests)
-        self.assertEqual((m.owner(self.a), m.owner(self.b)), ('usbhid', 'usbhid'))
+    def test_stale_hid_token_cannot_reach_driver(self):
+        for action in ('acquire', 'release_xpad'):
+            with self.assertRaises(ValueError):
+                self.send_request(action, (1, 4, 0x10b8, 100, 101, 102))
+            self.assertFalse((m.DRIVER/action).exists())
 
-    def test_direct_publication_failure_never_requests_xpad(self):
-        self.direct()
-        self.replace('published', lambda p: False)
-        with patch.object(m.time, 'monotonic', side_effect=[1, 4]), self.assertRaises(RuntimeError):
-            m.attach(self.device, 4, 0)
-        self.assertEqual([action for action, _ in self.requests], ['acquire'])
-        self.assertEqual(m.owner(self.a), 'gs8_motion')
+    def test_legacy_hid_binding_blocks_release_before_any_xinput_device(self):
+        self.bind(self.a, 'gs8_motion')
         (m.DRIVER/self.a.name).symlink_to(self.a)
-        with self.assertRaisesRegex(RuntimeError, 'Power off'):
-            m.release_all()
-        self.assertEqual(len(self.requests), 1)
+        # Second device sorts after the XInput device. Preflight both first.
+        other = m.USB/'1-4'
+        legacy = other/'1-4:1.0'
+        legacy.mkdir(parents=True)
+        self.bind(legacy, 'gs8_motion')
+        (m.DRIVER/legacy.name).symlink_to(legacy)
+        (other/'idVendor').write_text('3537')
+        (other/'idProduct').write_text('10b8')
+        for bcd in ('0137', '0142', 'ffff'):
+            (other/'bcdDevice').write_text(bcd)
+            with self.assertRaisesRegex(RuntimeError, 'Power off'):
+                m.release_all()
+            self.assertFalse(self.requests)
+            self.assertEqual((m.owner(self.a), m.owner(legacy)), ('gs8_motion', 'gs8_motion'))
+        # A stock device does not block maintenance of a different controller.
+        (m.DRIVER/legacy.name).unlink()
+        self.bind(legacy, 'usbhid')
+        m.release_all()
+        self.assertEqual([a for a, _ in self.requests], ['release_xpad'])
+        self.assertEqual((m.owner(self.a), m.owner(legacy)), ('xpad', 'usbhid'))
 
-    def test_direct_never_claim_after_descriptor_race(self):
-        self.direct()
+    def test_recheck_before_xinput_claim(self):
         def replace_device(*args):
-            (self.device/'devnum').write_text('5')
+            (self.device/'idProduct').write_text('10b8')
+            self.bind(self.a, 'usbhid')
             return True
         with patch.object(m, 'compatible', side_effect=replace_device), self.assertRaises(RuntimeError):
             m.attach(self.device, 4, 0)
+        self.assertFalse(self.requests)
+        self.assertEqual(m.owner(self.a), 'usbhid')
+
+    def test_recheck_before_xinput_release(self):
+        self.bind(self.a, 'gs8_motion')
+        (m.DRIVER/self.a.name).symlink_to(self.a)
+        original = m.snapshot
+        def replace_device(*args):
+            result = original(*args)
+            self.bind(self.a, 'usbhid')
+            return result
+        with patch.object(m, 'snapshot', side_effect=replace_device), self.assertRaises(RuntimeError):
+            m.release_all()
         self.assertFalse(self.requests)
 
     def test_release_all_requires_matching_instance_and_xpad(self):
@@ -279,10 +241,13 @@ class ManagerTest(unittest.TestCase):
     def test_exact_firmware_pairs_and_add_rules(self):
         rules = Path(__file__).with_name('70-gamesir-8k-motion.rules').read_text()
         pairs = re.findall(r'ATTR\{idProduct\}=="([^"]+)", ATTR\{bcdDevice\}=="([^"]+)"', rules)
-        expected = {'0927': ('0229', '0242'), '0928': ('0137', '0142'), '10b8': ('0137', '0142')}
+        expected = {'0927': ('0229', '0242'), '0928': ('0137', '0142')}
         self.assertEqual(len(pairs), len(expected))
         self.assertEqual({pid: tuple(v.split('|')) for pid, v in pairs}, expected)
         self.assertEqual(m.REVISIONS, expected)
+        products = re.findall(r'ATTR\{idProduct\}=="([^"]+)"', rules)
+        self.assertEqual({p for group in products for p in group.split('|')}, set(expected) | m.EXPERIMENTAL)
+        self.assertNotIn('10b8', rules.lower())
         for pid, bcd in [('0927','0242'), ('0928','0142')]:
             with self.subTest(pid=pid):
                 self.bind(self.a, 'xpad')
