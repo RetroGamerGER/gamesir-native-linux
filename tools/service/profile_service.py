@@ -83,7 +83,8 @@ def parse(data):
         q = json.loads(data.decode('ascii'), object_pairs_hook=unique)
     except (RecursionError, ValueError):
         raise ProfileError('invalid') from None
-    require(type(q) is dict and q.keys() in (COMMON, SAVE) and
+    require(type(q) is dict and q.keys() in (COMMON, COMMON | {'firmware'}, SAVE) and
+            ('firmware' not in q or q['firmware'] is True) and
             type(q['version']) is int and q['version'] == 1 and type(q['daemon']) is int and
             type(q['pid']) is str and type(q['instance']) is str and HEX.fullmatch(q['instance']) and
             type(q['bank']) is int and 0 <= q['bank'] <= 4, 'invalid')

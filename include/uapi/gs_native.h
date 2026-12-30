@@ -131,6 +131,8 @@ struct gsn_input_publish {
 #define GSN_TMR_EXIT 4
 #define GSN_TMR_RELEASE 5
 #define GSN_TMR_RENEW 6
+/* Separate opt-in operation. Existing Start remains stick-only. */
+#define GSN_TMR_START_TRIGGERS 7
 struct gsn_tmr_request {
 	__u32 abi_version;
 	__u32 operation;
@@ -172,6 +174,10 @@ struct gsn_tmr_status {
 #define GSN_PROFILE_CURRENT 1
 #define GSN_PROFILE_READ 2
 #define GSN_PROFILE_WRITE 3
+/* Read-only. length=16, no bank/address. Four UTF-16LE digits per version,
+ * controller first. Eight trailing zero bytes if no receiver was reported.
+ */
+#define GSN_PROFILE_FIRMWARE 4
 struct gsn_profile {
 	__u32 abi_version;
 	__u32 operation;

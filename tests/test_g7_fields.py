@@ -39,7 +39,7 @@ class Fields(unittest.TestCase):
 
     def test_decodes_all_known_fields_with_native_encodings(self):
         expected = dict(rate=1000, vib_left=21, vib_right=22, vib_lt=23, vib_rt=24,
-                        left_bits=11, right_bits=12, left_sensitivity=60, right_sensitivity=40,
+                        stick_bits=11, vib_lt_mode=2, vib_rt_mode=1, left_sensitivity=60, right_sensitivity=40,
                         left_invert_x=1, left_invert_y=0, right_invert_x=0, right_invert_y=1,
                         lt_hair=1, rt_hair=2, l4=17, l5=31, r4=18, r5=32, gyro=0,
                         dock_auto=1, sleep=10, dock_brightness=65)
@@ -58,12 +58,12 @@ class Fields(unittest.TestCase):
                          [(32, 0x1F6, bytes(1)), (32, 0x1F7, bytes([25])), (32, 0x1F9, bytes([15]))])
 
     def test_intentional_whitelist(self):
-        eligible = {0x20, 0x21, 0x22, 0x23, 0x30, 0x32, 0x52, 0x151, 0x152, 0x153,
+        eligible = {0x20, 0x21, 0x22, 0x23, 0x30, 0x32, 36, 37, 45, 317, 349, 435, 436, 468, 0x151, 0x152, 0x153,
                     0x171, 0x172, 0x173, 0xD8, 0xF4, 0x19C, 0x1B7}
         for address in (0x13F, 0x15F, 0xCF, 0xEB):
             eligible.update(range(address, address+4))
         expected = {(addr, 1) for addr in eligible}
-        expected.update((addr, 2) for addr in (0xB2, 0xB9, 0xC0, 0xC7))
+        expected.update((addr, 2) for addr in (43, 136, 0xB2, 0xB9, 0xC0, 0xC7))
         expected.update((addr, 10) for addr in (0xDC, 0xF8, 0x144, 0x164))
         for bank in (1, 2, 3, 4, 32):
             actual = {(addr, n) for addr in range(512) for n in (0, 1, 2, 4, 10, 12, 55)
@@ -101,7 +101,7 @@ class Fields(unittest.TestCase):
                 self.assertEqual(self.plan(**{prefix+'_max': 99}), [(3, address+1, bytes([99]))])
 
     def test_curve_presets_are_ten_bytes_for_sticks_and_triggers(self):
-        expected = ('00 64 00 00 28 29 80 80 d7 d6', '01 64 00 00 5e 17 b0 4f e8 a1', '02 64 00 00 28 09 80 80 d7 f6')
+        expected = ('00 64 00 00 28 29 80 80 d7 d6', '01 64 00 00 5e 17 b0 4f e8 a1', '02 64 00 00 28 4c 80 80 d7 b2')
         for side, address in (('left', 0x144), ('right', 0x164), ('lt', 0xDC), ('rt', 0xF8)):
             for index in (1, 2, 0):
                 rows = self.plan(**{side + '_curve': index})
@@ -109,8 +109,45 @@ class Fields(unittest.TestCase):
                 self.p[address:address+10] = rows[0][2]
         self.assertEqual(self.p[0x102], 0xCC)
 
+    def test_exact_linear_variant_and_legacy_s_roundtrip(self):
+        for side, address in (('left', 324), ('right', 356), ('lt', 220), ('rt', 248)):
+            key = side + '_curve'
+            point = '39408080c6bf' if side in ('lt', 'rt') else '2a407180b8bf'
+            for variant, data in ((3, '00640000' + point), (4, '0264000028098080d7f6')):
+                self.p[address:address+10] = bytes.fromhex(data)
+                before = bytes(self.p)
+                self.assertEqual(fields.decode(self.p, self.d)[key], variant)
+                for choice in (2, variant):
+                    [(bank, offset, value)] = self.plan(**{key: choice})
+                    self.assertEqual((bank, offset), (3, address))
+                    self.p[offset:offset+10] = value
+                self.assertEqual(self.p, before)
+        self.assertFalse(fields.allowed_curve(220, bytes.fromhex('006400002a407180b8bf')))
+        self.assertFalse(fields.allowed_curve(324, bytes.fromhex('0064000039408080c6bf')))
+
+    def test_measured_flags_and_compound_fields(self):
+        for name, addr, on in (('dpad_lock', 45, [1]), ('dpad_swap', 43, [1, 1]),
+                               ('x_as_a', 136, [1, 9]), ('aim_invert_y', 435, [1]),
+                               ('aim_invert_yaw', 436, [1]), ('tilt_invert_x', 468, [1]),
+                               ('left_raw', 317, [1]), ('right_raw', 349, [1])):
+            self.assertNotIn(name, fields.decode(self.p, self.d))
+            with self.assertRaises(ProfileError):
+                self.plan(**{name: 1})
+            self.p[addr:addr+len(on)] = bytes(len(on))
+            self.assertEqual(self.plan(**{name: 1}), [(3, addr, bytes(on))])
+            with self.assertRaises(ProfileError):
+                self.plan(**{name: 2})
+            self.p[addr:addr+len(on)] = bytes(on)
+            self.assertEqual(self.plan(**{name: 0}), [(3, addr, bytes(len(on)))])
+        for name, addr in (('vib_lt_mode', 36), ('vib_rt_mode', 37)):
+            for mode in range(3):
+                self.p[addr] = (mode + 1) % 3
+                self.assertEqual(self.plan(**{name: mode}), [(3, addr, bytes([mode]))])
+            with self.assertRaises(ProfileError):
+                self.plan(**{name: 3})
+
     def test_custom_blank_and_invalid_curve_are_not_overwritten(self):
-        for raw in (bytes(10), bytes.fromhex('03 64 00 00 30 30 60 60 90 90'),
+        for raw in (bytes(10), bytes.fromhex('00 64 00 00 31 30 60 60 90 90'), bytes.fromhex('03 64 00 00 30 30 60 60 90 90'),
                     bytes.fromhex('00 64 00 00 80 30 60 60 90 90')):
             self.p[0xDC:0xE6] = raw
             self.assertNotIn('lt_curve', fields.decode(self.p, self.d))
@@ -119,10 +156,10 @@ class Fields(unittest.TestCase):
             self.assertEqual(self.plan(lt_min=4), [(3, 0xCF, bytes([4]))])
 
     def test_modes_resolutions_and_inversions(self):
-        rows = self.plan(lt_hair=2, rt_hair=0, left_bits=8, right_bits=10,
+        rows = self.plan(lt_hair=2, rt_hair=0, stick_bits=8,
                          left_invert_x=0, right_invert_y=0, left_sensitivity=10, right_sensitivity=90)
         self.assertEqual({a: v[0] for _, a, v in rows}, {
-            0xD8: 0x82, 0xF4: 0, 0x32: 4, 0x52: 2, 0x151: 0, 0x172: 0, 0x153: 10, 0x173: 90})
+            0xD8: 0x82, 0xF4: 0, 0x32: 4, 0x151: 0, 0x172: 0, 0x153: 10, 0x173: 90})
         self.assertEqual(self.plan(rt_hair=1), [(3, 0xF4, bytes([0x81]))])
 
     def test_paddles_own_only_two_bytes(self):
@@ -163,7 +200,7 @@ class Fields(unittest.TestCase):
         self.p[0x171] = 255
         self.d[0x1F7] = 0
         data = fields.decode(self.p, self.d)
-        for key in ('rate', 'left_bits', 'vib_lt', 'left_min', 'left_max', 'rt_hair', 'right_invert_x', 'sleep'):
+        for key in ('rate', 'stick_bits', 'vib_lt', 'left_min', 'left_max', 'rt_hair', 'right_invert_x', 'sleep'):
             self.assertNotIn(key, data)
             with self.assertRaisesRegex(ProfileError, 'invalid'):
                 self.plan(**{key: 1})
@@ -187,8 +224,8 @@ class Fields(unittest.TestCase):
                 self.plan(vib_left=value)
         for args in ({}, {'gyro': 3}, {'profile': 2}, {'raw': b'a'}, {'l4': 21}, {'l5': 255},
                      {'left_min': 95}, {'right_max': 1}, {'lt_min': 5.2}, {'rt_max': 101}, {'rt_anti_max': 1},
-                     {'rt_anti_min': -1}, {'left_bits': 7}, {'right_bits': 13}, {'left_invert_y': 2},
-                     {'left_curve': 3}, {'right_curve': -1}, {'lt_hair': 0x81}, {'dock_auto': 2},
+                     {'rt_anti_min': -1}, {'stick_bits': 7}, {'stick_bits': 13}, {'left_bits': 8}, {'right_bits': 10}, {'left_invert_y': 2},
+                     {'left_curve': 5}, {'right_curve': -1}, {'lt_hair': 0x81}, {'dock_auto': 2},
                      {'sleep': 0}, {'sleep': 256}, {'dock_brightness': 101}, {'vib_right': 22},
                      {1: 'not a field'}):
             with self.assertRaisesRegex(ProfileError, 'invalid'):
@@ -197,7 +234,7 @@ class Fields(unittest.TestCase):
     def test_several_changes_do_not_modify_the_input_or_unselected_bytes(self):
         before = bytes(self.p), bytes(self.d)
         edits = dict(vib_left=30, vib_right=75, vib_lt=50, vib_rt=0, dock_brightness=100,
-                     left_bits=12, right_bits=8, lt_min=10, lt_max=45, l4=9, r5=2, gyro=2, rt_curve=1)
+                     stick_bits=12, lt_min=10, lt_max=45, l4=9, r5=2, gyro=2, rt_curve=1)
         plan = self.plan(**edits)
         self.assertEqual(before, (bytes(self.p), bytes(self.d)))
         expected = fields.decode(*before) | edits

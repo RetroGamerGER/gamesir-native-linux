@@ -18,10 +18,15 @@ PADDLES = {'l4': 0xB2, 'l5': 0xB9, 'r4': 0xC0, 'r5': 0xC7}
 _TARGETS = (*range(1, 21), 31, 32)
 _HAIR = (0, 0x81, 0x82)
 # Linear, concave, S-curve at full strength. All four axes use the same
-# three-point encoding. The third is the generated preset at intensity 100.
+# three-point encoding. Use measured Nexus points, including the S curve.
 CURVES = tuple(bytes.fromhex(value) for value in (
     '00 64 00 00 28 29 80 80 d7 d6', '01 64 00 00 5e 17 b0 4f e8 a1',
-    '02 64 00 00 28 09 80 80 d7 f6'))
+    '02 64 00 00 28 4c 80 80 d7 b2'))
+# Recognize and restore the *exact* variant across sessions. A linear curve
+# reported as type 0 alone does not identify its original control points.
+_ALT_STICK = bytes.fromhex('00 64 00 00 2a 40 71 80 b8 bf')
+_ALT_TRIGGER = bytes.fromhex('00 64 00 00 39 40 80 80 c6 bf')
+_LEGACY_S = bytes.fromhex('02 64 00 00 28 09 80 80 d7 f6')
 _AXES = {'left': (0x13F, 0x144), 'right': (0x15F, 0x164),
          'lt': (0xCF, 0xDC), 'rt': (0xEB, 0xF8)}
 _DOCK = 0x20
@@ -31,17 +36,26 @@ _PERCENT = range(101)
 _PROFILE_FIELDS = {
     'vib_left': (0x20, _PERCENT), 'vib_right': (0x21, _PERCENT),
     'vib_lt': (0x22, _PERCENT), 'vib_rt': (0x23, _PERCENT),
-    'rate': (0x30, RATES), 'left_bits': (0x32, range(8, 13)), 'right_bits': (0x52, range(8, 13)),
+    'vib_lt_mode': (36, range(3)), 'vib_rt_mode': (37, range(3)),
+    'dpad_lock': (45, (0, 1)),
+    # Only byte 50 was observed for all five resolutions. Never write 82.
+    'rate': (0x30, RATES), 'stick_bits': (0x32, range(8, 13)),
+    'left_raw': (317, (0, 1)), 'right_raw': (349, (0, 1)),
+    'aim_invert_y': (435, (0, 1)), 'aim_invert_yaw': (436, (0, 1)),
+    'tilt_invert_x': (468, (0, 1)),
     'left_invert_x': (0x151, (0, 1)), 'left_invert_y': (0x152, (0, 1)),
     'right_invert_x': (0x171, (0, 1)), 'right_invert_y': (0x172, (0, 1)),
     'left_sensitivity': (0x153, _PERCENT), 'right_sensitivity': (0x173, _PERCENT),
     'lt_hair': (0xD8, range(3)), 'rt_hair': (0xF4, range(3)),
 }
+_PAIRS = {'dpad_swap': (43, (bytes(2), bytes((1, 1)))),
+          'x_as_a': (136, (bytes(2), bytes((1, 9))))}
 _DOCK_FIELDS = {'dock_auto': (0x1F6, (0, 1)), 'sleep': (0x1F7, range(1, 256)),
                 'dock_brightness': (0x1F9, _PERCENT)}
 _DOCK_WIDTH = {a: 1 for a, _ in _DOCK_FIELDS.values()}
 _PROFILE_WIDTH = {a: 1 for a, _ in _PROFILE_FIELDS.values()}
 _PROFILE_WIDTH.update(dict.fromkeys(PADDLES.values(), 2))
+_PROFILE_WIDTH.update({a: 2 for a, _ in _PAIRS.values()})
 _PROFILE_WIDTH.update({_AIM: 1, _TARGET: 1})
 for _zone, _curve in _AXES.values():
     _PROFILE_WIDTH.update(dict.fromkeys(range(_zone, _zone + 4), 1))
@@ -55,8 +69,17 @@ def writable(bank, address, length):
             and (_DOCK_WIDTH if bank == _DOCK else _PROFILE_WIDTH).get(address) == length)
 
 
+_PRESETS = {addr: (*CURVES, _ALT_TRIGGER if side in ('lt', 'rt') else _ALT_STICK, _LEGACY_S)
+            for side, (_, addr) in _AXES.items()}
+
+
+def allowed_curve(address, data):
+    return (type(address) is int and type(data) in (bytes, bytearray)
+            and data in _PRESETS.get(address, ()))
+
+
 def valid_curve(block):
-    """Only existing presets with a readable three-point shape are editable."""
+    """Shape check only for the existing Aim configuration. Never a write gate."""
     return (type(block) in (bytes, bytearray) and len(block) == 10 and block[0] < 3
             and block[1] <= 100 and block[2:4] == bytes(2) and 0 < block[4] < block[6] < block[8] < 255)
 
@@ -93,6 +116,10 @@ def decode(profile_blob, dock_blob):
         raise ProfileError('protocol')
     out = {}
     _values(profile_blob, _PROFILE_FIELDS, out)
+    for key, (address, choices) in _PAIRS.items():
+        pair = profile_blob[address:address+2]
+        if pair in choices:
+            out[key] = choices.index(pair)
     if dock_blob is not None:
         _values(dock_blob, _DOCK_FIELDS, out)
     for side, (zone, curve) in _AXES.items():
@@ -104,8 +131,9 @@ def decode(profile_blob, dock_blob):
             low, high = profile_blob[offset:offset+2]
             if low < high <= 100:
                 out[prefix + '_min'], out[prefix + '_max'] = low, high
-        if valid_curve(profile_blob[curve:curve+10]):
-            out[side + '_curve'] = profile_blob[curve]
+        points = profile_blob[curve:curve+10]
+        if allowed_curve(curve, points):
+            out[side + '_curve'] = _PRESETS[curve].index(points)
     for key, address in PADDLES.items():
         kind, code = profile_blob[address:address+2]
         if kind == 0:
@@ -173,6 +201,11 @@ def plan(bank, profile_blob, dock_blob, changes):
             elif key.endswith('_hair'):
                 raw = _HAIR[raw]
             add(b, address, bytes((raw,)))
+    for key, (address, choices) in _PAIRS.items():
+        if key in edits:
+            if edits[key] not in range(len(choices)):
+                raise ProfileError('invalid')
+            add(bank, address, choices[edits[key]])
     for side, (zone, curve) in _AXES.items():
         for offset, prefix in ((zone, side), (zone + 2, side + '_anti')):
             if prefix + '_min' not in edits and prefix + '_max' not in edits:
@@ -187,9 +220,9 @@ def plan(bank, profile_blob, dock_blob, changes):
                 add(bank, addr, bytes((value,)))
         key = side + '_curve'
         if key in edits:
-            if edits[key] not in range(len(CURVES)):
+            if edits[key] not in range(len(_PRESETS[curve])):
                 raise ProfileError('invalid')
-            add(bank, curve, CURVES[edits[key]])
+            add(bank, curve, _PRESETS[curve][edits[key]])
     for key, address in PADDLES.items():
         if key in edits:
             code = edits[key]

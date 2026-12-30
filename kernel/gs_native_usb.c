@@ -338,12 +338,15 @@ static int gsn_send(struct gsn_device *g, const u8 *packet, int len, bool stop)
 	allowed = g->rt.output_enabled && gs_pid_native(g->rt.pid) &&
 		(stop || (!g->stopping && g->rt.state == GS_RUNNING && g->rt.session_active &&
 			  READ_ONCE(g->intf->condition) == USB_INTERFACE_BOUND));
-	if (packet && len == 64 && packet[0] == 0x0f &&
-	    (packet[4] == 3 || packet[4] == 4 || packet[4] == 0x0b))
+	if (packet && len >= 5 && packet[0] == 0x0f &&
+	    ((len == 64 && (packet[4] == 3 || packet[4] == 4 || packet[4] == 0x0b)) ||
+	     (len == 5 && packet[3] == 1 && packet[4] == 9)))
 		allowed = allowed && gsn_profile_arm(g);
-	if (packet && len == 64 && packet[0] == 0x0f && packet[4] == 0xfe) {
+	if (packet && len >= 5 && packet[0] == 0x0f && packet[4] == 0xfe) {
 		gs_tmr_check(&g->tmr, ktime_get_ns());
-		allowed = allowed && experimental_tmr && g->tmr.held && !g->tmr.error;
+		allowed = allowed && experimental_tmr && g->tmr.held && !g->tmr.error &&
+			(g->tmr.target == 12 ? (len == 7 && g->rt.pid == 0x105e) :
+			 (len == 64 && g->tmr.target == 3));
 	}
 	ret = 0;
 	if (allowed && !packet &&
@@ -827,10 +830,23 @@ static bool gsn_profile_rx(struct gsn_device *g, const u8 *d, int len)
 		return false;
 	q = w->request;
 	if (q->operation == GSN_PROFILE_CURRENT && d[4] == 0x0c) {
-		if (d[5] < 1 || d[5] > 4)
+		/* Shift can be reported but is never an addressable bank. */
+		if (d[5] < 1 || d[5] > 5)
 			g->profile_error = -EPROTO;
 		else
 			q->data[0] = d[5];
+	} else if (q->operation == GSN_PROFILE_FIRMWARE && d[4] == 0x0a) {
+		unsigned int i, end = memchr_inv(d + 13, 0, 8) ? 21 : 13;
+
+		/* Ignore malformed reports. No arbitrary strings or tail data
+		 * cross the ABI. Firmware numbers never decide compatibility.
+		 */
+		if (memchr_inv(d + end, 0, 64 - end))
+			return true;
+		for (i = 5; i < end; i += 2)
+			if (d[i] < '0' || d[i] > '9' || d[i + 1])
+				return true;
+		memcpy(q->data, d + 5, 16);
 	} else if (q->operation == GSN_PROFILE_READ && d[4] == 0x05 &&
 		   d[5] == q->bank && d[6] == q->address >> 8 &&
 		   d[7] == (q->address & 255) && d[8] == q->length) {
@@ -2706,8 +2722,10 @@ static int gsn_tmr_control(struct gsn_device *g, unsigned int cmd, void __user *
 		memcpy(out.report, g->tmr.report, 64);
 	} else if (request.abi_version != GSN_ABI_VERSION || request.reserved[0] ||
 		   request.reserved[1] || request.operation < GSN_TMR_ACQUIRE ||
-		   request.operation > GSN_TMR_RENEW) {
+		   request.operation > GSN_TMR_START_TRIGGERS) {
 		ret = -EINVAL;
+	} else if (request.operation == GSN_TMR_START_TRIGGERS && g->rt.pid != 0x105e) {
+		ret = -EOPNOTSUPP;
 	} else if (!request.port_token || !request.instance_token ||
 		   request.port_token != g->identity.port ||
 		   request.instance_token != g->identity.instance) {
@@ -2721,8 +2739,13 @@ static int gsn_tmr_control(struct gsn_device *g, unsigned int cmd, void __user *
 		return copy_to_user(user, &out, sizeof(out)) ? -EFAULT : 0;
 	if (ret != 1)
 		return ret;
-	gs_tmr_packet(packet, gsn_sequence(g), request.operation);
-	ret = gsn_send(g, packet, sizeof(packet), false); /* Exactly once. */
+	ret = gs_tmr_packet(packet, gsn_sequence(g), request.operation);
+	if (ret > 0) {
+		/* Target is fixed for this maintenance FD under io_lock. */
+		if (g->tmr.target == 12)
+			ret = 7;
+		ret = gsn_send(g, packet, ret, false); /* Exactly once. */
+	}
 	spin_lock_irqsave(&g->lock, flags);
 	if (ret)
 		gs_tmr_fail(&g->tmr, ret);
@@ -2755,15 +2778,22 @@ static bool gsn_profile_byte(unsigned int bank, unsigned int address, u8 v)
 	case 0x153:
 	case 0x173:
 		return v <= 100;
+	case 0x24:
+	case 0x25:
 	case 0x30:
 		return v <= 2;
 	case 0x32:
-	case 0x52:
 		return v <= 4;
+	case 0x2d:
+	case 0x13d:
 	case 0x151:
 	case 0x152:
+	case 0x15d:
 	case 0x171:
 	case 0x172:
+	case 0x1b3:
+	case 0x1b4:
+	case 0x1d4:
 		return v <= 1;
 	case 0xd8:
 	case 0xf4:
@@ -2787,11 +2817,14 @@ static bool gsn_profile_write(struct gsn_profile *prev, const struct gsn_profile
 	static const u8 curves[][10] = {
 		{0, 100, 0, 0, 40, 41, 128, 128, 215, 214},
 		{1, 100, 0, 0, 94, 23, 176, 79, 232, 161},
-		{2, 100, 0, 0, 40, 9, 128, 128, 215, 246}
+		{2, 100, 0, 0, 40, 9, 128, 128, 215, 246},
+		{2, 100, 0, 0, 40, 76, 128, 128, 215, 178},
+		{0, 100, 0, 0, 57, 64, 128, 128, 198, 191}, /* trigger factory */
+		{0, 100, 0, 0, 42, 64, 113, 128, 184, 191} /* stick factory */
 	};
 	static const u8 sticks[] = {13, 12, 12, 11};
 	static const u8 triggers[] = {19, 20, 20, 19};
-	unsigned int a = q->address, n = q->length, tail = 0, suffix = 0;
+	unsigned int a = q->address, n = q->length, tail = 0, suffix = 0, i;
 	const u8 *v = q->data, *continuation;
 
 	if (q->bank != prev->bank || (a & 255) + n > 256)
@@ -2823,15 +2856,27 @@ static bool gsn_profile_write(struct gsn_profile *prev, const struct gsn_profile
 			return gsn_profile_byte(q->bank, a, v[0]);
 		if (q->bank == 32)
 			return false;
+		if (a == 0x2b) /* Swap both controls together or neither. */
+			return n == 2 && v[0] <= 1 && v[0] == v[1] &&
+				prev->data[0] <= 1 && prev->data[0] == prev->data[1];
+		if (a == 0x88) /* Only X -> A and the unmodified default. */
+			return n == 2 && ((!v[0] && !v[1]) || (v[0] == 1 && v[1] == 9)) &&
+				((!prev->data[0] && !prev->data[1]) ||
+				 (prev->data[0] == 1 && prev->data[1] == 9));
 		if (a == 0xb2 || a == 0xb9 || a == 0xc0 || a == 0xc7)
 			return n == 2 && ((!v[0] && !v[1]) || (v[0] == 1 &&
 				((v[1] >= 1 && v[1] <= 20) || v[1] == 31 || v[1] == 32)));
 		if ((a != 0xdc && a != 0xf8 && a != 0x144 && a != 0x164) ||
-		    n != (a == 0xf8 ? 8 : 10) || v[0] >= ARRAY_SIZE(curves) ||
-		    memcmp(v, curves[v[0]], n))
+		    n != (a == 0xf8 ? 8 : 10))
+			return false;
+		/* Every allowed eight-byte RT prefix has one exact two-byte tail. */
+		for (i = 0; i < ARRAY_SIZE(curves); i++)
+			if (!memcmp(v, curves[i], n))
+				break;
+		if (i == ARRAY_SIZE(curves) || (i == 4 && a >= 0x100) || (i == 5 && a < 0x100))
 			return false;
 		tail = 10 - n;
-		continuation = curves[v[0]] + n;
+		continuation = curves[i] + n;
 	}
 	if (tail) {
 		next->operation = GSN_PROFILE_WRITE;
@@ -2863,6 +2908,8 @@ static int gsn_profile_validate(struct gsn_device *g, struct gsn_profile *q,
 		return -EPROTO;
 	if (q->operation == GSN_PROFILE_CURRENT)
 		return !q->bank && !q->address && q->length == 1 ? 0 : -EINVAL;
+	if (q->operation == GSN_PROFILE_FIRMWARE)
+		return !q->bank && !q->address && q->length == 16 ? 0 : -EINVAL;
 	if (!q->length || q->address > limit - q->length ||
 	    (q->bank != 32 && (q->bank < 1 || q->bank > 4)))
 		return -EINVAL;
@@ -2920,9 +2967,9 @@ static int gsn_profile_transfer(struct gsn_device *g, struct gsn_profile_wait *w
 			return ret;
 	}
 	packet[2] = gsn_sequence(g);
-	if (q->operation == GSN_PROFILE_CURRENT) {
+	if (q->operation == GSN_PROFILE_CURRENT || q->operation == GSN_PROFILE_FIRMWARE) {
 		packet[3] = 1;
-		packet[4] = 0x0b;
+		packet[4] = q->operation == GSN_PROFILE_CURRENT ? 0x0b : 0x09;
 	} else {
 		packet[3] = write ? 0x3c : 5;
 		packet[4] = write ? 3 : 4;
@@ -2933,7 +2980,7 @@ static int gsn_profile_transfer(struct gsn_device *g, struct gsn_profile_wait *w
 		if (write)
 			memcpy(packet + 9, q->data, q->length);
 	}
-	ret = gsn_send(g, packet, 64, false);
+	ret = gsn_send(g, packet, q->operation == GSN_PROFILE_FIRMWARE ? 5 : 64, false);
 	if (ret)
 		return ret;
 	if (write) {
@@ -3707,4 +3754,4 @@ MODULE_DESCRIPTION("Opt-in GameSir G7 Pro alpha USB gamepad/IIO/four-motor drive
 MODULE_LICENSE("GPL");
 MODULE_VERSION("0.1.0.alpha3");
 /* Distinguish the paired DKMS generation from the standalone -38 build. */
-MODULE_INFO(gamesir_package, "43");
+MODULE_INFO(gamesir_package, "44");

@@ -32,6 +32,42 @@ def _where(bank, address, length):
     return bytes((bank, address >> 8, address & 255, length))
 
 
+def firmware_versions(data):
+    """GIP 0a response body, or its bounded 16-byte ioctl representation."""
+    if type(data) is not bytes or len(data) not in (16, 59) or any(data[16:]):
+        return None
+    result = {}
+    for offset, key in ((0, 'controller'), (8, 'receiver')):
+        raw = data[offset:offset+8]
+        if offset and not any(raw):
+            break
+        digits = raw[::2]
+        if any(raw[1::2]) or not digits.isdigit() or digits == b'0000':
+            return None
+        version = digits.decode('ascii')
+        result[key] = f'{int(version[:2])}.{version[2]}.{version[3]}'
+    return result
+
+
+def allowed_payload(bank, address, data):
+    """Additional wire constraints shared by both profile adapters."""
+    import g7_fields
+    if not g7_fields.writable(bank, address, len(data)):
+        return False
+    if bank != 32:
+        if len(data) == 10:
+            return g7_fields.allowed_curve(address, data)
+        if address == 0x2b:
+            return data in (b'\0\0', b'\x01\x01')
+        if address == 0x88:
+            return data in (b'\0\0', b'\x01\x09')
+        if address in (0x24, 0x25):
+            return data[0] <= 2
+        if address in (0x2d, 0x13d, 0x15d, 0x1b3, 0x1b4, 0x1d4):
+            return data[0] <= 1
+    return True
+
+
 class Protocol:
     """One worker per handle. Only reads may retry. Never switch profiles."""
 
@@ -106,13 +142,16 @@ class Protocol:
         if len(packet) > 64:
             self._fail('protocol')
         try:
-            sent = self.io.write(packet.ljust(64, b'\0'))
+            # The captured firmware query is exactly five bytes on IF0.
+            if packet[3:] != b'\x01\x09':
+                packet = packet.ljust(64, b'\0')
+            sent = self.io.write(packet)
         except ProfileError:
             self._closed = True
             raise
         except OSError:
             self._fail('changed')
-        if sent is not None and sent is not True and sent != 64:
+        if sent is not None and sent is not True and sent != len(packet):
             self._fail('protocol')
         self._sent = self.clock()
 
@@ -163,9 +202,18 @@ class Protocol:
 
     def profile(self):
         current = self._query(0x01, b'\x0b', b'\x0c')[0]
+        if current == 5:
+            self._fail('shift')
         if current not in (1, 2, 3, 4):
             self._fail('protocol')
         return current
+
+    def firmware(self):
+        # Optional last query after a successful read. Never retry or send
+        # anything else on this handle if a receiver does not answer.
+        self.keepalive()
+        self._send(0x01, b'\x09')
+        return firmware_versions(self._pump(.25, b'\x0a'))
 
     def select(self, bank):
         # The physical button chooses the active profile. An editor instead
@@ -189,15 +237,13 @@ class Protocol:
             raise ProfileError('unsupported')
         data = bytes(data)
         _check_range(bank, address, len(data))
-        if not g7_fields.writable(bank, address, len(data)):
+        if not allowed_payload(bank, address, data):
             raise ProfileError('unsupported')
         if bank != 0x20:
             if address in g7_fields.PADDLES.values() and not data[0]:
                 # Allocate two bytes, but disable the mapping with a single
                 # zero. Its old target code may be stale in a recovery record.
                 data = bytes(2)
-            if len(data) == 10 and not g7_fields.valid_curve(data):
-                raise ProfileError('unsupported')
         self._check()
         self._heartbeat()
         if bank != 0x20 and address in _SUFFIX:
@@ -282,4 +328,9 @@ def exchange(protocol, request):
             if attempted:
                 raise ProfileError('uncertain') from None
             raise
-    return dict(bank=bank, current=current, original=[x.hex() for x in before])
+    result = dict(bank=bank, current=current, original=[x.hex() for x in before])
+    if changes is None and request.get('firmware') is True:
+        versions = protocol.firmware()
+        if versions:
+            result['firmware'] = versions
+    return result

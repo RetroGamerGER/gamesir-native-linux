@@ -13,13 +13,13 @@ import stat
 import struct
 import time
 
-import g7_fields
-from g7_protocol import ProfileError, _check_range, _SUFFIX, exchange, require
+from g7_protocol import (ProfileError, _check_range, _SUFFIX, allowed_payload,
+                         exchange, firmware_versions, require)
 
 PIDS = frozenset(('109c', '106b', '105e', '10bb', '10a8', '1004'))
 PACKET = struct.Struct('=IIQQQIIII56s')
 IOCTL = (3 << 30) | (PACKET.size << 16) | (ord('G') << 8) | 0x7d
-EPOCH, CURRENT, READ, WRITE = range(4)
+EPOCH, CURRENT, READ, WRITE, FIRMWARE = range(5)
 MAX_SECONDS = 20
 
 
@@ -38,6 +38,11 @@ class NativeProfile:
         try:
             self.ioctl(self.fd, IOCTL, packet, True)
         except OSError as exc:
+            # Querying versions is the last operation of a read-only FD.
+            # Older modules reject this extra operation before any USB I/O.
+            if op == FIRMWARE and exc.errno in (errno.EINVAL, errno.ENOTTY, errno.EOPNOTSUPP,
+                                                errno.ETIMEDOUT, errno.EPROTO):
+                return None
             code = {errno.ENOTTY: 'unsupported', errno.EOPNOTSUPP: 'unsupported',
                     errno.ETIMEDOUT: 'timeout', errno.EBUSY: 'busy',
                     errno.EPROTO: 'protocol', errno.EAGAIN: 'offline',
@@ -57,8 +62,12 @@ class NativeProfile:
 
     def profile(self):
         bank = self._command(CURRENT, length=1)[0]
+        require(bank != 5, 'shift')
         require(1 <= bank <= 4, 'protocol')
         return bank
+
+    def firmware(self):
+        return firmware_versions(self._command(FIRMWARE, length=16))
 
     def read(self, bank, address, length):
         _check_range(bank, address, length)
@@ -69,11 +78,9 @@ class NativeProfile:
         # exchange() computes the plan from a fresh device snapshot. Only
         # logical field writes arrive here. The kernel checks the final wire
         # records again, including neighbouring bytes and page continuations.
-        require(type(data) is bytes and g7_fields.writable(bank, address, len(data)), 'invalid')
+        require(type(data) is bytes and allowed_payload(bank, address, data), 'invalid')
         _check_range(bank, address, len(data))
         if bank != 32:
-            if len(data) == 10:
-                require(g7_fields.valid_curve(data), 'invalid')
             if address in _SUFFIX:
                 data += self.read(bank, address + 1, _SUFFIX[address])
         while data:

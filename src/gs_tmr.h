@@ -18,7 +18,7 @@
 #define GS_TMR_LEASE_NS 2000000000ULL
 struct gs_tmr {
 	gs_u64 epoch, generation, number, received_ns, deadline_ns;
-	unsigned int phase;
+	unsigned int phase, target;
 	int error, held, handle, used;
 	gs_u8 report[64];
 };
@@ -59,9 +59,12 @@ static inline void gs_tmr_receive(struct gs_tmr *t, const gs_u8 *d,
 {
 	if (n != 64 || d[0] != 0x10 || d[1] || d[3] != 0x3c || d[4] != 0xe0)
 		return;
-	if ((d[30] | d[31]) & ~3u) {
+	if (t->target == 12 ? ((d[30] && d[30] != 12) || (d[31] & ~d[30])) :
+	    ((d[30] | d[31]) & ~3u)) {
 		if (t->held)
 			gs_tmr_fail(t, -EPROTO);
+		else if (t->number)
+			gs_tmr_invalidate(t, -EPROTO);
 		return;
 	}
 	if (t->number && now <= t->received_ns) {
@@ -125,15 +128,20 @@ static inline int gs_tmr_command(struct gs_tmr *t, unsigned int op,
 		t->deadline_ns = now + GS_TMR_LEASE_NS;
 		return 0;
 	}
-	if (op == GSN_TMR_START && t->phase == 1) {
+	if ((op == GSN_TMR_START || op == GSN_TMR_START_TRIGGERS) && t->phase == 1) {
 		/* Do not join an already active calibration initiated elsewhere. */
 		if (t->report[30] || t->report[31])
 			return -EBUSY;
+		t->target = op == GSN_TMR_START_TRIGGERS ? 12 : 3;
 		t->phase = 2;
 		return 1;
 	}
 	if ((op == GSN_TMR_FINISH || op == GSN_TMR_EXIT) && t->phase == 2) {
-		if (op == GSN_TMR_FINISH && (t->report[30] & t->report[31]) != 3)
+		/* No trigger Exit was observed. Cancellation only drops the lease. */
+		if (op == GSN_TMR_EXIT && t->target == 12)
+			return -EOPNOTSUPP;
+		if (op == GSN_TMR_FINISH && (!t->target || t->report[30] != t->target ||
+					     t->report[31] != t->target))
 			return -EAGAIN;
 		t->phase = op == GSN_TMR_FINISH ? 3 : 4;
 		return 1;
@@ -148,6 +156,7 @@ static inline void gs_tmr_close(struct gs_tmr *t)
 	t->held = 0;
 	t->handle = 0;
 	t->used = 0;
+	t->target = 0;
 	if (!t->error) {
 		t->phase = 0;
 		t->generation = 0;
@@ -155,19 +164,22 @@ static inline void gs_tmr_close(struct gs_tmr *t)
 	}
 }
 
-/* EXPERIMENTAL USB candidate: standard short GIP length=3, zero padding to
- * match existing vendor OUT64. Provider bytes are proven; Windows provider's
- * complete USB framing/ACK behavior still needs a separately approved capture.
+/* Keep the established padded stick transport. Trigger start/finish use
+ * the seven-byte short GIP transfer observed on the 105e receiver.
  */
 static inline int gs_tmr_packet(gs_u8 out[64], gs_u8 sequence, unsigned int op)
 {
-	if (op < GSN_TMR_START || op > GSN_TMR_EXIT)
+	if ((op < GSN_TMR_START || op > GSN_TMR_EXIT) && op != GSN_TMR_START_TRIGGERS)
 		return -EINVAL;
 	memset(out, 0, 64);
 	out[0] = 0x0f;
 	out[2] = sequence;
 	out[3] = 3;
 	out[4] = 0xfe;
+	if (op == GSN_TMR_START_TRIGGERS) {
+		out[6] = 12;
+		return 7;
+	}
 	out[5] = op - GSN_TMR_START;
 	out[6] = op == GSN_TMR_START ? 3 : 0;
 	return 64;

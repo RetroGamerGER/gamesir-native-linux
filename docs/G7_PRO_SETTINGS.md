@@ -6,6 +6,38 @@ G7 Pro (`3537:109c`) las die App Profil 1 mit 42 Werten und der Einstellung
 500 Hz ohne Pause aus. Die [8K-Version](G7_PRO_8K.md) hat einen eigenen
 Zugang. Dafür gibt es bisher ausschließlich simulierte Tests.
 
+## Neuer lokaler Teststand ab alpha46 mit Treiber `-44`
+
+Die Windows-Aufnahmen des normalen G7 Pro zeigen zwei Firmwarestände für
+den Controller (6.2.8 und 6.3.9) und den Empfänger (6.0.7 und 6.1.5).
+Die App zeigt die gemeldeten Versionen nach dem Lesen an. Fehlende
+Versionsangaben und unbekannte Versionsnummern sperren keine Profile.
+Die App installiert keine Firmware. Bei gemeldetem Shift-Profil die
+Shift-Taste loslassen und **Neu lesen** wählen. Profil 5 bleibt geschützt.
+
+* **Sticks** bietet eine Auflösungsauswahl für die beobachtete Einstellung
+  an Position 50. Position 82 bleibt unverändert. Links und rechts lassen
+  sich getrennt auf Kreis oder Rohdaten stellen.
+* **Trigger** und **Sticks** verwenden die gemessenen S-Kurvenpunkte.
+  Für die genaue Rückkehr zu einer früheren Kurve die ursprünglich
+  angezeigte Variante wählen, beispielsweise **Linear (Variante)**.
+  Unbekannte oder leere Kurven werden nicht ersetzt.
+* **Tasten** bietet zusätzlich zur bisherigen Belegung die Diagonalsperre,
+  den Tausch von Stick und Steuerkreuz und die bestätigte Zuordnung X auf A.
+  Andere vorhandene Zuordnungen für X bleiben unangetastet.
+* **Vibration** trennt die Stärke der vier Motoren von den Betriebsarten
+  Aus, Erzwingen und Synchronisieren für LT und RT.
+* **Gyro** erlaubt die belegten Umkehrungen beim Zielen und Neigen.
+  Sie betreffen die Zuordnung im Controller. Die Linux-Sensordaten
+  bleiben davon unabhängig.
+
+Die getrennte Triggerkalibrierung ist experimentell und nur für den
+per Funk aufgezeichneten Empfänger `3537:105e` vorgesehen. Erst nach
+Bestätigung starten. Nach Abbruch oder unbestätigtem Abschluss den
+Controller aus- und wieder einschalten. Ein eigener Abbruchbefehl
+für Trigger ist nicht belegt. Die bestehenden Stick-Befehle bleiben
+getrennt. Alle Neuerungen müssen unter Linux noch am Gerät geprüft werden.
+
 ## Funkbetrieb
 
 1. Die AppImage starten und den Treiber installieren oder aktualisieren.

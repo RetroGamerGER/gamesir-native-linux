@@ -15,7 +15,8 @@ REQUEST = struct.Struct('=IIQQQQII')
 STATUS = struct.Struct('=IIIIiIQQQQQQQ64s')
 GET = (2 << 30) | (STATUS.size << 16) | (ord('G') << 8) | 0x7b
 COMMAND = (1 << 30) | (REQUEST.size << 16) | (ord('G') << 8) | 0x7c
-OPERATIONS = {'acquire': 1, 'Start': 2, 'Finish': 3, 'Exit': 4, 'release': 5, 'renew': 6}
+OPERATIONS = {'acquire': 1, 'Start': 2, 'Finish': 3, 'Exit': 4, 'release': 5, 'renew': 6,
+              'StartTriggers': 7}
 
 
 def decode_status(data):

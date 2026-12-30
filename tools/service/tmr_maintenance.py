@@ -30,6 +30,7 @@ class Run:
     error: str = ''
     cleanup_error: str = ''
     acquisition_attempted: bool = False
+    mask: int = 3
 
 
 class Maintenance:
@@ -176,7 +177,7 @@ class Maintenance:
             except Exception as exc:
                 self.settle(port, str(exc))
                 raise TmrError(str(exc)) from exc
-        if action not in ('poll', 'Start', 'Finish', 'Exit', 'release') or value.keys() != {'version', 'tmr', 'port', 'lease'}:
+        if action not in ('poll', 'Start', 'StartTriggers', 'Finish', 'Exit', 'release') or value.keys() != {'version', 'tmr', 'port', 'lease'}:
             raise TmrError('Only scoped TMR operations are accepted')
         run = self.runs.get(port)
         if (run is None or type(value['lease']) is not str
@@ -201,20 +202,26 @@ class Maintenance:
                 run.backend.command('renew', run.target, run.generation)
                 run.deadline = self.manager.clock() + 2
             else:
-                expected = {'Start': ('ready', 1), 'Finish': ('started', 2), 'Exit': ('started', 2)}[action]
+                expected = (('ready', 1) if action in ('Start', 'StartTriggers') else ('started', 2))
                 if (run.state, status['phase']) != expected:
                     raise TmrError('Calibration operation is not in sequence')
+                if action == 'StartTriggers':
+                    if run.device.pid != '105e':
+                        raise TmrError('Trigger calibration not supported on this receiver')
+                    run.mask = 12
+                if action == 'Exit' and run.mask == 12:
+                    raise TmrError('Cannot send an unverified trigger exit')
                 if action == 'Finish':
                     data = bytes.fromhex(status['report'])
-                    if len(data) != 64 or (data[30] & data[31]) != 3:
-                        raise TmrError('Both sticks are not ready')
+                    if len(data) != 64 or data[30] != run.mask or data[31] != run.mask:
+                        raise TmrError('Calibration target is not ready')
                 run.state = 'consumed'  # Before submission, including uncertain outcomes.
                 run.backend.command(action, run.target, run.generation)
                 self.selection(port)  # Full post-submit audit; never retry on failure.
-                run.state = {'Start': 'started', 'Finish': 'finished', 'Exit': 'exited'}[action]
+                run.state = {'Start': 'started', 'StartTriggers': 'started', 'Finish': 'finished', 'Exit': 'exited'}[action]
             status = run.backend.get()
             self.validate(run, status)
-            expected_phase = {'Start': 2, 'Finish': 3, 'Exit': 4}.get(action)
+            expected_phase = {'Start': 2, 'StartTriggers': 2, 'Finish': 3, 'Exit': 4}.get(action)
             if expected_phase is not None and status['phase'] != expected_phase:
                 raise TmrError('Operation completion is not confirmed')
             return {'status': status, 'state': run.state}
