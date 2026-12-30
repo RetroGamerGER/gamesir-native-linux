@@ -12,6 +12,7 @@ from test_eight_settings import Pad
 from compact import CompactModel, EMPTY
 from desktop_client import DesktopController
 from desktop_ui import create_desktop
+from eight_hid import EXPERIMENTAL_MOTION, WIRED
 from eight_model import EightModel, Channel, EightError, inventory
 from PySide6.QtCore import QCoreApplication, QEvent, QObject
 from PySide6.QtGui import QGuiApplication
@@ -187,6 +188,27 @@ class Desktop8K(unittest.TestCase):
         self.assertEqual(self.pad.pulses, ['left'])
         self.access.authorize.assert_not_called()
 
+    def test_experimental_editions_show_bilingual_warning_without_phantom_setup(self):
+        self.open()
+        self.eight.timer.stop()
+        self.eight.usb = 'missing'
+        for pid in sorted(EXPERIMENTAL_MOTION):
+            with self.subTest(pid=pid):
+                info = dict(self.info, pid=pid, kind='wired' if pid in WIRED else 'receiver')
+                self.eight.info = info
+                self.eight.sample = dict(self.pad.sample(), **info, gyro=[90., 0., 0.],
+                                         motion=[(time.monotonic(), (90., 0., 0.))])
+                self.eight._motion(info)
+                self.assertTrue(self.eight.view['canGyro'])
+                self.assertTrue(self.eight.view['experimentalMotion'])
+                self.assertFalse(self.eight.view['canSetup'])
+                self.eight.setupUsb()
+                self.setup.setLanguage('de')
+                self.assertIn('Gyro experimentell', self.eight.view['hint'])
+                self.setup.setLanguage('en')
+                self.assertIn('Experimental gyro', self.eight.view['hint'])
+        self.access.authorize.assert_not_called()
+
     def test_motion_cube_follows_reports_with_stick_mapping_off(self):
         self.info.update(pid='0928', kind='receiver', name='Phantom Blade Zero')
         base = self.pad.sample()
@@ -198,6 +220,7 @@ class Desktop8K(unittest.TestCase):
         self.connect()
         self.assertEqual(self.eight.settings['gyro'], 0)
         self.assertTrue(self.eight.view['canGyro'])
+        self.assertFalse(self.eight.view['experimentalMotion'])
         self.assertNotIn('motion', self.eight.view)
         self.assertFalse(self.eight.gyroAxes)
         dialog = self.engine.window.findChild(QObject, 'eightDialog')

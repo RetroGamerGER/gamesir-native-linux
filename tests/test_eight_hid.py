@@ -229,7 +229,8 @@ class Rig(unittest.TestCase):
             self.advance(timeout)
         return ([55] if self.queue else [], [], [])
 
-    def create(self, pid='1035', port='3-2.1', name='Xbox 360 Controller for Windows', desc=DESCRIPTOR):
+    def create(self, pid='1035', port='3-2.1', name='Xbox 360 Controller for Windows', desc=DESCRIPTOR,
+               layout=False):
         usb = self.usb / port
         usb.mkdir()
         for key, value in (('idVendor', '3537'), ('idProduct', pid), ('busnum', '3'),
@@ -240,14 +241,15 @@ class Rig(unittest.TestCase):
         (interface / 'driver').symlink_to(self.root / 'usbhid')
         for field, value in [('bInterfaceClass', '03'), ('bInterfaceNumber', '01'), ('bAlternateSetting', ' 0')]:
             (interface / field).write_text(value)
-        if pid in ('0927', '0928'):
+        if layout or pid in ('0927', '0928'):
+            (usb / 'authorized').write_text('1')
             xpad = usb / (port + ':1.0')
             xpad.mkdir()
             (xpad / 'driver').symlink_to(self.root / 'xpad')
             for path, number, klass, sub, proto, ep, size in (
                     (xpad, '00', 'ff', '5d', '01', 2, '0020'),
                     (interface, '01', '03', '00', '00', 4, '0040')):
-                for field, value in [('bInterfaceClass', klass), ('bInterfaceNumber', number),
+                for field, value in [('authorized', '1'), ('bInterfaceClass', klass), ('bInterfaceNumber', number),
                                      ('bAlternateSetting', ' 0'), ('bInterfaceSubClass', sub),
                                      ('bInterfaceProtocol', proto)]:
                     (path / field).write_text(value)
@@ -257,6 +259,7 @@ class Rig(unittest.TestCase):
                     (endpoint / 'bEndpointAddress').write_text(f'{address:02x}')
                     (endpoint / 'bmAttributes').write_text('03')
                     (endpoint / 'wMaxPacketSize').write_text(size)
+                    (endpoint / 'bInterval').write_text('01')
         hid = interface / ('0003:3537:' + pid.upper() + '.0001')
         raw = hid / 'hidraw' / 'hidraw2'
         raw.mkdir(parents=True)
@@ -319,6 +322,7 @@ class Inventory(Rig):
         self.assertEqual(h.RECEIVERS, {k for _, k in pairs})
         self.assertEqual(h.WIRED & h.RECEIVERS, set())
         self.assertEqual(h.PHANTOM, {'0927', '0928'})
+        self.assertEqual(h.EXPERIMENTAL_MOTION, (h.WIRED | h.RECEIVERS) - h.PHANTOM)
         self.assertFalse(h.PREVIEW & (h.WIRED | h.RECEIVERS))
 
     def test_inventory_ignores_standard_models_and_ambiguous_names(self):
@@ -389,9 +393,10 @@ class Inventory(Rig):
 
 
 class Session(Rig):
-    def test_motion_whitelist_both_phantom_links_and_other_firmware(self):
+    def test_phantom_revisions_and_vendor_only_control_without_motion(self):
         for pid, rev, yes in [('0927', '0229', True), ('0928', '0137', True),
-                              ('0928', '0138', False), ('1035', '0137', False)]:
+                              ('0927', '0137', False), ('0928', '0138', False),
+                              ('1035', '0137', False)]:  # no IF0 in this fixture
             with self.subTest(pid=pid, rev=rev):
                 usb = self.create(pid)
                 (usb / 'bcdDevice').write_text(rev)
@@ -406,9 +411,17 @@ class Session(Rig):
                 usb.rename(self.root / (pid + rev))
         self.assertTrue(all(b[1] in (11, 242) for b in self.writes))
 
-    def test_motion_feed_requires_new_driver_and_same_lifetime(self):
-        usb = self.create('0928')
-        (usb / 'bcdDevice').write_text('0137')
+    def test_motion_on_all_fourteen_links_requires_matching_driver_and_lifetime(self):
+        for pid in sorted(h.WIRED | h.RECEIVERS):
+            with self.subTest(pid=pid):
+                usb = self.create(pid, layout=True)
+                (usb / 'bcdDevice').write_text(imu.REVISIONS.get(pid, '01AF'))
+                self.check_motion_feed(usb)
+                self.queue.clear()
+                usb.rename(self.root / pid)
+        self.assertTrue(all(b[1] in (11, 242) for b in self.writes))
+
+    def check_motion_feed(self, usb):
         owner = usb / '3-2.1:1.0/driver'
         self.message = movement(1000)
         old = self.session()
@@ -428,6 +441,45 @@ class Session(Rig):
             self.assertEqual(fresh.sample()['error'], 'changed')
             self.assertEqual(len(sent), 1)
             self.assertEqual(closed, [74])
+
+    def test_experimental_revision_and_layout_guards_preserve_vendor_hid(self):
+        usb = self.create('1035', layout=True)
+        (usb / 'bcdDevice').write_text('0123')
+        self.message = movement(1000)
+        for field, value in (
+                ('bcdDevice', ''), ('bcdDevice', 'ab1'), ('bcdDevice', '11r3'),
+                ('bcdDevice', '00100'), ('authorized', '0'),
+                ('3-2.1:1.0/authorized', '0'), ('3-2.1:1.1/authorized', '0'),
+                ('3-2.1:1.0/bInterfaceProtocol', '02'), ('3-2.1:1.1/bInterfaceSubClass', '01'),
+                ('3-2.1:1.0/ep_02/bInterval', '0'), ('3-2.1:1.0/ep_82/wMaxPacketSize', '0040'),
+                ('3-2.1:1.1/ep_04/bmAttributes', '02'), ('3-2.1:1.1/ep_84/bInterval', ''),
+                ('3-2.1:1.1/ep_84/bEndpointAddress', '85')):
+            with self.subTest(field=field, value=value):
+                saved = (usb / field).read_text()
+                (usb / field).write_text(value)
+                session = self.session()
+                sample = session.sample()
+                self.assertTrue(sample['connected'])
+                self.assertFalse(sample.get('gyro') or sample.get('motion') or sample.get('linuxMotion'))
+                self.assertEqual(session.profile(), 1)
+                session.close()
+                (usb / field).write_text(saved)
+        for rev in ('0000', 'ffff'):
+            (usb / 'bcdDevice').write_text(rev)
+            session = self.session()
+            self.assertTrue(session.sample()['gyro'])
+            (usb / 'bcdDevice').write_text('1234')
+            self.assertEqual(session.sample()['error'], 'changed')
+
+    def test_matching_motion_layout_cannot_authorize_another_pid(self):
+        for pid in ('10b8', '10c9', 'f00d'):
+            with self.subTest(pid=pid):
+                usb = self.create(pid, layout=True, name='GameSir G7 Pro 8K')
+                (usb / 'bcdDevice').write_text('0137')
+                self.assertNotIn('motionRevision', h.scan())
+                self.assertFalse(self.session().sample()['connected'])
+                usb.rename(self.root / pid)
+        self.assertFalse(self.opens or self.writes)
 
     def test_all_fourteen_active_identities_and_zero_accidental_changes(self):
         for pid in sorted(h.WIRED | h.RECEIVERS):

@@ -35,6 +35,7 @@ _PAIRS = (
 WIRED = frozenset(a for _, a, b in _PAIRS)
 RECEIVERS = frozenset(b for _, a, b in _PAIRS)
 PHANTOM = frozenset(('0927', '0928'))
+EXPERIMENTAL_MOTION = (WIRED | RECEIVERS) - PHANTOM
 PREVIEW = frozenset()
 _NAMES = {pid: name for name, a, b in _PAIRS for pid in (a, b)}
 _UNVERIFIED = frozenset('10c9 10ca 10cb 10cc 10cd 10ce 10fb 10fc 10fd 10fe'.split())
@@ -69,7 +70,7 @@ def _instance(device, pid):
     return hashlib.sha256(value.encode()).hexdigest(), devnum
 
 
-def _phantom_layout(device):
+def _motion_layout(device):
     """Only the XInput + vendor HID configuration. Leave both drivers bound."""
     interfaces = [device / f'{device.name}:1.{i}' for i in (0, 1)]
     _require(_text(device / 'bConfigurationValue') == '1' and
@@ -78,14 +79,34 @@ def _phantom_layout(device):
         (('xpad', 'gs8_motion'), (0, 0, 0xff, 0x5d, 1), [(2, 3, 32), (0x82, 3, 32)]),
         (('usbhid',), (1, 0, 3, 0, 0), [(4, 3, 64), (0x84, 3, 64)]),
     )
-    for interface, (driver, identity, endpoints) in zip(interfaces, expected):
+    owners = [(interface / 'driver').readlink().name for interface in interfaces]
+    for interface, owner, (drivers, identity, endpoints) in zip(interfaces, owners, expected):
         fields = ('bInterfaceNumber', 'bAlternateSetting', 'bInterfaceClass',
                   'bInterfaceSubClass', 'bInterfaceProtocol')
         ep_fields = ('bEndpointAddress', 'bmAttributes', 'wMaxPacketSize')
-        _require((interface / 'driver').readlink().name in driver and
+        _require(owner in drivers and
                  tuple(int(_text(interface / key), 16) for key in fields) == identity and
                  sorted(tuple(int(_text(ep / k), 16) for k in ep_fields)
                         for ep in interface.glob('ep_*')) == endpoints, 'unverified')
+    return owners[0]
+
+
+def _motion_revision(device, pid):
+    """Keep the original HID controls available when only motion cannot be verified."""
+    try:
+        revision = _text(device / 'bcdDevice')
+        if (pid not in _NAMES or not re.fullmatch('[0-9a-fA-F]{4}', revision)
+                or pid in PHANTOM and revision != eight_motion.REVISIONS[pid]):
+            return None
+        interfaces = [device / f'{device.name}:1.{i}' for i in (0, 1)]
+        if not all(_text(path / 'authorized') == '1' for path in (device, *interfaces)):
+            return None
+        if not all(0 < int(_text(interface / f'ep_{address:02x}' / 'bInterval'), 16) <= 255
+                   for interface, out in zip(interfaces, (2, 4)) for address in (out, 0x80 + out)):
+            return None
+        return revision
+    except (OSError, ValueError, EightError):
+        return None
 
 
 def _candidate(device):
@@ -118,16 +139,26 @@ def _candidate(device):
             elif 'g7pro8k' not in product:
                 return None
         kind = 'unverified'
+    owner = ''
     try:
-        if pid in PHANTOM:
-            _phantom_layout(device)
+        if pid in _NAMES:
+            try:
+                owner = _motion_layout(device)
+            except (OSError, ValueError, EightError):
+                if pid in PHANTOM:
+                    raise
+                # The six earlier profiles independently verify vendor HID.
+                # A different XInput layout may not enable the sensor path.
         instance, number = _instance(device, pid)
     except (OSError, ValueError, EightError):
         instance, number, kind = '', 0, 'unverified'
     info = dict(pid=pid, port=device.name, name=name, kind=kind, instance=instance, devnum=number)
-    if pid in PHANTOM and instance:
-        if (device / (device.name + ':1.0') / 'driver').readlink().name == 'gs8_motion':
+    if owner and instance:
+        if owner == 'gs8_motion':
             info['motionDriver'] = True
+        revision = _motion_revision(device, pid)
+        if revision is not None:
+            info['motionRevision'] = revision
     return info
 
 
@@ -283,9 +314,11 @@ class Session:
         _require(PORT.fullmatch(self.info['port']) and self._device == USB / self.info['port']
                  and self.info.get('instance') and
                  _instance(self._device, pid)[0] == self.info['instance'], 'changed')
-        if pid in PHANTOM:
+        if pid in PHANTOM or 'motionRevision' in self.info:
             driver = (self._device / (self.info['port'] + ':1.0') / 'driver').readlink().name
             _require(driver == ('gs8_motion' if self.info.get('motionDriver') else 'xpad'), 'changed')
+        if 'motionRevision' in self.info:
+            _require(_text(self._device / 'bcdDevice') == self.info['motionRevision'], 'changed')
         if self._fd is not None:
             _require(os.path.samestat(self._handle, self._node.lstat()) and
                      os.path.samestat(self._raw_stamp, self._raw.stat()), 'changed')
@@ -305,12 +338,8 @@ class Session:
             return
         _require(scan() == self.info, 'changed')
         pid = self.info['pid']
-        if pid in PHANTOM:
-            try:
-                if _text(self._device / 'bcdDevice') == eight_motion.REVISIONS[pid]:
-                    self._motion = eight_motion.Motion(self._device, self.info.get('motionDriver', False))
-            except (OSError, ValueError):
-                pass  # Leave existing controls available on an unknown revision.
+        if pid in _NAMES and 'motionRevision' in self.info:
+            self._motion = eight_motion.Motion(self._device, self.info.get('motionDriver', False))
         self._raw = _vendor(self._device, pid)
         self._raw_stamp = self._raw.stat()
         self._node = DEV / self._raw.name

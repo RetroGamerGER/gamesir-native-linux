@@ -115,3 +115,25 @@ verwendet ein eigenes DKMS-Modul und eine sitzungsgebundene Zugriffsregel.
 Beim Start und beim Einstecken prüft der Dienst die Geräteinstanz. Die
 AppImage selbst und der reguläre Treiber `-38` bleiben davon unabhängig.
 Für die Bewegungsdaten in Linux muss alpha39 mit der Phantom verbunden bleiben.
+
+## Erweiterte alpha39 für sieben 8K-Editionen
+
+| Edition | USB-Kabel | Empfänger | Stand der Gyro-Prüfung |
+|---|---|---|---|
+| Phantom Blade Zero | `0927` | `0928` | Hardware mit Geräteversion 0229 bzw. 0137 |
+| Black | `1034` | `1035` | experimentell |
+| White | `0913` | `0914` | experimentell |
+| Royal2 | `1032` | `1033` | experimentell |
+| Championship | `10b7` | `10b9` | experimentell |
+| Aimlabs | `10c5` | `10c6` | experimentell |
+| Nioh 3 | `10c7` | `10c8` | experimentell |
+
+Alle Kennungen gehören zum Hersteller `3537`. Die sechs weiteren Editionen
+verwenden vorläufig die Messwerte für Achsen, Umrechnung und Zeitbasis
+der Phantom. Der Würfel und die Linux-Sensorübergabe setzen ein passendes
+USB-Layout und plausible Daten voraus. Die Anzeige nennt diesen Stand
+experimentell. Die Simulation bestätigt den Programmablauf. Achsen,
+Richtung und Empfindlichkeit auf echten Geräten sind noch offen.
+Die alternative Kennung `10b8` und der Ruhezustand `0575` lösen keine
+Übergabe aus. Die bisherige USB-Kompatibilitätseinstellung der Phantom
+bleibt auf `0927` und `0928` beschränkt.

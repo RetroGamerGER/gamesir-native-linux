@@ -284,9 +284,23 @@ class EightDashboardTests(unittest.TestCase):
         self.assertFalse(self.api.motion)
         self.assertFalse(self.api.calls)
 
+    def test_experimental_motion_label_does_not_hide_cube_or_mapping(self):
+        self.api.push(pid='1035', experimentalMotion=True, canGyro=True, gyro=[2, 0, 0])
+        self.click('Editgyro')
+        self.assertTrue(self.item('Gyro').property('live'))
+        self.assertEqual(self.item('Choice_gyro').property('currentText'), 'Aus')
+        intro = self.item('Explanation')
+        self.assertTrue(intro.isVisible())
+        self.assertIn('noch ungeprüft', intro.property('text'))
+        self.api.push(de=False)
+        self.assertIn('Untested on this edition', intro.property('text'))
+        self.click('Cancel')
+        self.assertFalse(self.api.calls)
+
     def test_linux_sensor_status_only_for_explicit_driver_confirmation(self):
         self.api.push(pid='0928', canGyro=True, gyro=[0, 0, 0])
         self.click('Editgyro')
+        self.assertNotIn('experimentell', self.item('Explanation').property('text'))
         status = self.item('LinuxMotion')
         self.assertFalse(status.isVisible())
         self.api.push(linuxMotion='true')

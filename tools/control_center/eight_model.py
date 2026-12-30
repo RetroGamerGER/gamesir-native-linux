@@ -10,7 +10,7 @@ from PySide6.QtGui import QGuiApplication
 from compact import EMPTY, Task
 from compact_catalog import APP_VERSION
 from desktop_inputs import unrecognized_usb
-from eight_hid import PHANTOM, EightError, Session, scan
+from eight_hid import EXPERIMENTAL_MOTION, PHANTOM, EightError, Session, scan
 from gyro_pose import GyroPose
 import eight_access
 import eight_settings
@@ -484,6 +484,10 @@ class EightModel(QObject):
                             'Diagnostics only. Copy USB details and report your edition.')))
         ready = self.usb == 'ready'
         setup = supports_setup(self.info) and self.usb in ('missing', 'repair')
+        experimental = can and self.info.get('pid') in EXPERIMENTAL_MOTION
+        if experimental:
+            hint = tr('Gyro experimentell · Für diese Edition fehlt noch der Hardwaretest.',
+                      'Experimental gyro · This edition still needs a hardware test.')
         if self.info.get('pid') in PHANTOM and can:
             hint = '' if live else tr('Eingaben und Profil auslesen.', 'Read inputs and profile.')
         if self.note == 'permission':
@@ -510,7 +514,7 @@ class EightModel(QObject):
                     instance=self.info.get('instance', ''), port=self.info.get('port', ''),
                     status=status, hint=hint, message=message, busy=bool(self.action), canRead=can,
                     canSave=kind in ('receiver', 'wired') and live and bool(self.settings),
-                    canGyro=self.gyro_seen and live,
+                    canGyro=self.gyro_seen and live, experimentalMotion=experimental,
                     charging=self.sample.get('charging', False), settings=self.settings,
                     canSetup=setup, usbReady=ready, needsAccess=self.note == 'permission',
                     canGrant=can and not setup and not self.rule and self.note == 'permission',

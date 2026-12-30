@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """8K HID motion, measured on the two Phantom Blade Zero links.
 
+On the other six editions the same wire format and units are experimental.
+The session checks the explicit PID, firmware and USB layout before use.
 The display is independent of the optional kernel sensor feed. Never
 synthesize movement from sticks or the profile's aim-assist setting.
 """

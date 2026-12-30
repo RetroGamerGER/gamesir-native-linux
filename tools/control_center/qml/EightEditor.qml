@@ -82,6 +82,9 @@ Popup {
                 + (number > 1000 ? t("\n\nÜber 1000 Hz können bei Proton-Spielen Eingabeverzögerungen auftreten.",
                                      "\n\nRates above 1000 Hz may cause input lag in Proton games.") : "")
         case "gyro":
+            if (canGyro && info.experimentalMotion)
+                return t("Gyro experimentell · Diese Edition ist noch ungeprüft. Der Würfel reagiert unabhängig von der Stick-Zuordnung. „Zentrieren“ setzt nur die Ansicht zurück.",
+                         "Experimental gyro · Untested on this edition. The cube works independently of stick mapping. Recenter resets the view only.")
             if (canGyro)
                 return t("Drehe den Controller. Der Würfel reagiert unabhängig von der Stick-Zuordnung. „Zentrieren“ setzt nur die Ansicht zurück.",
                          "Turn the controller. The cube works independently of stick mapping. Recenter resets the view only.")
@@ -286,6 +289,7 @@ Popup {
                     }
                 }
                 Copy8 {
+                    objectName: "eightExplanation"
                     width: parent.width
                     color: editor.dashboard.muted
                     text: editor.review && editor.settings
