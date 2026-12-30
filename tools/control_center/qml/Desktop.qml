@@ -17,6 +17,8 @@ ApplicationWindow {
     readonly property var panel: typeof compact === "undefined" ? null : compact
     readonly property var extra: typeof eightModel === "undefined" ? null : eightModel
     readonly property bool isEight: !!extra && extra.view.visible && !updating
+    readonly property bool offerEight: !!extra && extra.view.available && !isEight
+        && !reviewing && !v.working && !firstRun && !updating
     onIsEightChanged: if (scroll && scroll.contentItem) scroll.contentItem.contentY = 0
     readonly property bool reviewing: v.review !== ""
     readonly property bool scheduled: v.state === "scheduled"
@@ -93,11 +95,10 @@ ApplicationWindow {
             spacing: 0
 
             ActionButton {
-                objectName: "showEight"
+                objectName: "showEightSetup"
                 Layout.alignment: Qt.AlignRight
                 Layout.rightMargin: 16
-                visible: !!win.extra && win.extra.view.available && !win.isEight
-                         && !win.reviewing && !win.v.working && !win.firstRun
+                visible: win.offerEight && !win.dashboard
                 text: "G7 Pro 8K  ›"
                 onClicked: win.extra.switchDevice()
             }
@@ -120,6 +121,8 @@ ApplicationWindow {
                 sourceComponent: ControllerDashboard {
                     nativeMode: true
                     api: win.panel
+                    offerEight: win.offerEight
+                    onSwitchToEight: win.extra.switchDevice()
                 }
             }
 

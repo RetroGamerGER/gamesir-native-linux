@@ -15,7 +15,7 @@ from desktop_plan import TARGET
 from desktop_ui import create_desktop
 from eight_hid import EXPERIMENTAL_MOTION, WIRED, RECEIVERS
 from eight_model import EightModel, Channel, EightError, inventory
-from PySide6.QtCore import QCoreApplication, QEvent, QObject
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
 
@@ -709,11 +709,52 @@ class Desktop8K(unittest.TestCase):
         self.wait(lambda: self.eight.task is None)
         self.factory.assert_called_once()
 
+    def test_saved_8k_rule_keeps_standard_footer_inside_window(self):
+        # A previous 8K setup leaves this rule even with only the G7 Pro plugged in.
+        self.info = {}
+        self.access.installed.return_value = True
+        self.open('ready', eight_rule=True, steam=True, tmr=True)
+        win = self.engine.window
+        switch = win.findChild(QObject, 'showEight')
+        manage = win.findChild(QObject, 'compactManage')
+        for language in ('de', 'en'):
+            self.setup.setLanguage(language)
+            for height in (604, 820, 562):
+                win.resize(938, height)
+                QTest.qWait(40)
+                self.assertTrue(switch.isVisible())
+                for name in ('Steam', 'Gamescope', 'Updates', 'Manage'):
+                    button = win.findChild(QObject, 'compact' + name)
+                    self.assertTrue(button.isVisible())
+                    bottom = button.mapToScene(QPointF(button.width(), button.height()))
+                    self.assertLessEqual(bottom.y(), win.height(), (language, name, height))
+                    self.assertLessEqual(bottom.x(), win.width())
+        center = manage.mapToScene(QPointF(manage.width() / 2, manage.height() / 2))
+        QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, center.toPoint())
+        self.wait(lambda: win.findChild(QObject, 'compactDriverPanel').property('visible'))
+        self.factory.assert_not_called()
+
+    def test_small_native_window_can_reach_footer_and_switch_by_keyboard(self):
+        self.open('active')
+        win = self.engine.window
+        win.resize(320, 360)
+        QTest.qWait(40)
+        for name in ('compactManage', 'showEight'):
+            button = win.findChild(QObject, name)
+            button.forceActiveFocus(Qt.TabFocusReason)
+            QTest.qWait(60)
+            top = button.mapToScene(QPointF())
+            self.assertTrue(button.isVisible() and button.hasActiveFocus())
+            self.assertGreaterEqual(top.y(), 0)
+            self.assertGreaterEqual(top.x(), 0)
+            self.assertLessEqual(top.y() + button.height(), win.height())
+            self.assertLessEqual(top.x() + button.width(), win.width())
+
     def test_native_in_use_requires_explicit_switch(self):
         self.open('active')
         self.assertFalse(self.eight.visible)
         self.assertTrue(self.engine.window.findChild(QObject, 'showEight').isVisible())
-        self.eight.switchDevice()
+        self.engine.window.findChild(QObject, 'showEight').click()
         self.assertTrue(self.eight.visible)
         self.connect()
         self.eight.switchDevice()

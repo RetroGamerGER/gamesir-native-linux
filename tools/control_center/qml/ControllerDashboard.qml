@@ -9,6 +9,8 @@ Rectangle {
     required property bool nativeMode
     required property var api
     property var editor: null
+    property bool offerEight: false
+    signal switchToEight()
     readonly property string prefix: nativeMode ? "compact" : "eight"
     objectName: prefix + "Dashboard"
     readonly property var info: api.view
@@ -162,7 +164,8 @@ Rectangle {
                 Layout.preferredWidth: 24; Layout.preferredHeight: 24
             }
             Copy8 {
-                text: screen.t("GameSir für Linux", "GameSir for Linux")
+                text: screen.offerEight && screen.width < 400 ? "GameSir"
+                    : screen.t("GameSir für Linux", "GameSir for Linux")
                 font.weight: Font.DemiBold
                 font.pixelSize: screen.tiny ? 12 : 13
             }
@@ -179,6 +182,16 @@ Rectangle {
                 }
             }
             Item { Layout.fillWidth: true }
+            // Keep the device switch in the toolbar. A separate row above
+            // this full-height dashboard pushes the footer past the viewport.
+            Action8 {
+                objectName: "showEight"
+                visible: screen.offerEight
+                text: screen.tiny ? "8K  ›" : "G7 Pro 8K  ›"
+                Accessible.name: screen.t("Zum G7 Pro 8K", "Switch to G7 Pro 8K")
+                implicitHeight: 28
+                onClicked: screen.switchToEight()
+            }
             Copy8 {
                 visible: !screen.tiny
                 text: screen.nativeMode ? screen.info.appVersion : screen.info.version
