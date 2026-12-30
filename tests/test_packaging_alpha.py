@@ -77,6 +77,9 @@ class FakeHost(remove.Host):
     def module_loaded(self):
         return self.loaded
 
+    def check_direct_input(self):
+        pass
+
     def motion_loaded(self):
         return False
 
@@ -474,6 +477,22 @@ class FirstInstallTests(unittest.TestCase):
 
 
 class RemovalTests(unittest.TestCase):
+    def test_direct_receiver_requires_power_off_before_any_changes(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(remove, 'MOTION_DRIVER', Path(tmp)):
+            d = Path(tmp)/'8-6'
+            a = d/'8-6:1.0'
+            a.mkdir(parents=True)
+            (Path(tmp)/a.name).symlink_to(a)
+            (d/'idProduct').write_text('10b8\n')
+            host = remove.Host()
+            with patch.object(host, 'run') as command:
+                for disable in (True, False):
+                    with self.assertRaisesRegex(remove.RemovalBlocked, 'Power off'):
+                        remove.prepare_removal(host, disable=disable)
+                command.assert_not_called()
+            (d/'idProduct').write_text('0928\n')
+            host.check_direct_input()
+
     def test_motion_release_requires_verified_handoff_before_unloading_or_disabling(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(remove, 'MOTION_LOCK', Path(tmp)/'motion.lock'):

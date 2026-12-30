@@ -3,3 +3,4 @@
 ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="3537", ATTR{idProduct}=="0927", ATTR{bcdDevice}=="0229", TAG+="systemd", ENV{SYSTEMD_WANTS}+="gamesir-8k-motion@%k_%E{DEVNUM}.service"
 ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="3537", ATTR{idProduct}=="0928", ATTR{bcdDevice}=="0137", TAG+="systemd", ENV{SYSTEMD_WANTS}+="gamesir-8k-motion@%k_%E{DEVNUM}.service"
 ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="3537", ATTR{idProduct}=="0913|0914|1032|1033|1034|1035|10b7|10b9|10c5|10c6|10c7|10c8", TAG+="systemd", ENV{SYSTEMD_WANTS}+="gamesir-8k-motion@%k_%E{DEVNUM}.service"
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="3537", ATTR{idProduct}=="10b8", ATTR{bcdDevice}=="0137", TAG+="systemd", ENV{SYSTEMD_WANTS}+="gamesir-8k-motion@%k_%E{DEVNUM}.service"

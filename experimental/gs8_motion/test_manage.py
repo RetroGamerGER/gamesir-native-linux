@@ -106,7 +106,69 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(ast.dump(func), ast.dump(ast.parse(inspect.getsource(m._vendor_descriptor)).body[0]))
         pairs, = (ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
                   and getattr(n.targets[0], 'id', None) == '_PAIRS')
-        self.assertEqual({i for _,a,b in pairs for i in (a,b)}, set(m.REVISIONS) | m.EXPERIMENTAL)
+        self.assertEqual({i for _,a,b in pairs for i in (a,b)}, (set(m.REVISIONS) - {m.DIRECT}) | m.EXPERIMENTAL)
+
+    def direct(self):
+        for key, value in dict(idProduct='10b8', bcdDevice='0137', speed='12',
+                               product='GameSir-G7 Pro 8K').items():
+            (self.device/key).write_text(value)
+        self.bind(self.a, 'usbhid')
+        paths = []
+        for i, sub in enumerate((self.a, self.b)):
+            hid = sub/f'0003:3537:10B8.000{i}'
+            hid.mkdir()
+            self.bind(hid, 'hid-generic')
+            paths.append(hid/'report_descriptor')
+            paths[-1].write_bytes(bytes([i]))
+        self.replace('DIRECT_HASHES', tuple(m.hashlib.sha256(p.read_bytes()).hexdigest() for p in paths))
+        return paths
+
+    def test_direct_10b8_claim_with_checked_descriptors_only(self):
+        paths = self.direct()
+        for i, p in enumerate(paths):
+            p.write_bytes(b'wrong')
+            m.attach(self.device, 4, 0)
+            p.write_bytes(bytes([i]))
+            self.bind(p.parent, 'other')
+            m.attach(self.device, 4, 0)
+            self.bind(p.parent, 'hid-generic')
+        for key, bad in [('bcdDevice','0229'), ('speed','480'), ('product','Gamepad')]:
+            before = (self.device/key).read_text()
+            (self.device/key).write_text(bad)
+            m.attach(self.device, 4, 0)
+            (self.device/key).write_text(before)
+        self.bind(self.a, 'xpad')
+        m.attach(self.device, 4, 0)
+        self.bind(self.a, 'usbhid')
+        m.attach(self.device, 5, 0)
+        self.assertFalse(self.requests)
+        m.attach(self.device, 4, 0)
+        self.assertEqual(self.requests, [('acquire', (1, 4, 0x10b8,
+            self.device.stat().st_ino, self.a.stat().st_ino, self.b.stat().st_ino))])
+        m.attach(self.device, 4, 0)
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(m.owner(self.b), 'usbhid')
+
+    def test_direct_publication_failure_never_requests_xpad(self):
+        self.direct()
+        self.replace('published', lambda p: False)
+        with patch.object(m.time, 'monotonic', side_effect=[1, 4]), self.assertRaises(RuntimeError):
+            m.attach(self.device, 4, 0)
+        self.assertEqual([action for action, _ in self.requests], ['acquire'])
+        self.assertEqual(m.owner(self.a), 'gs8_motion')
+        (m.DRIVER/self.a.name).symlink_to(self.a)
+        with self.assertRaisesRegex(RuntimeError, 'Power off'):
+            m.release_all()
+        self.assertEqual(len(self.requests), 1)
+
+    def test_direct_never_claim_after_descriptor_race(self):
+        self.direct()
+        def replace_device(*args):
+            (self.device/'devnum').write_text('5')
+            return True
+        with patch.object(m, 'compatible', side_effect=replace_device), self.assertRaises(RuntimeError):
+            m.attach(self.device, 4, 0)
+        self.assertFalse(self.requests)
 
     def test_release_all_requires_matching_instance_and_xpad(self):
         self.bind(self.a, 'gs8_motion')

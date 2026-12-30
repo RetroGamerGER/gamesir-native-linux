@@ -19,6 +19,7 @@ struct usb_device_id {
 	u16 match_flags, idVendor, idProduct, bcdDevice_lo, bcdDevice_hi;
 	u8 bInterfaceClass, bInterfaceSubClass, bInterfaceProtocol, bInterfaceNumber;
 };
+#define USB_SPEED_FULL 2
 #define USB_STATE_CONFIGURED 5
 #define USB_INTERFACE_BOUND 2
 #define USB_INTERFACE_UNBOUND 0
@@ -75,7 +76,8 @@ struct usb_device {
 	struct usb_interface *ifs[2];
 	struct usb_device *parent;
 	struct fake_bus *bus;
-	int authorized, state;
+	int authorized, state, speed;
+	const char *product;
 };
 struct input_dev {
 	int keys[KEY_CNT], axes[ABS_CNT], count;
@@ -192,6 +194,12 @@ static void input_report_abs(struct input_dev *d, int k, int x)
 static void input_sync(struct input_dev *d)
 {
 	d->count++;
+}
+static bool descriptors_ok = true;
+static bool gs8_descriptors(struct usb_device *d)
+{
+	assert(parent_lock == d);
+	return descriptors_ok;
 }
 /* ADAPTER FUNCTIONS */
 
@@ -371,15 +379,21 @@ static void test_profiles(void)
 	struct gs8_id id;
 	char line[64];
 
-	assert(ARRAY_SIZE(gs8_ids) == ARRAY_SIZE(products) + 1);
+	assert(ARRAY_SIZE(gs8_ids) == ARRAY_SIZE(products) + 2);
 	for (unsigned pid = 0; pid < 65536; pid++) {
-		bool expected = false;
+		bool expected = pid == GS8_DIRECT_PID;
 		for (unsigned n = 0; n < ARRAY_SIZE(products); n++)
 			expected |= products[n] == pid;
 		int len = snprintf(line, sizeof(line), "1 5 %u 100 101 102\n", pid);
 		assert((gs8_parse(&id, line, len) == 0) == expected);
 		assert(!!gs8_profile(pid) == expected);
 	}
+	const struct usb_device_id *direct = gs8_profile(GS8_DIRECT_PID);
+	assert(direct && direct->idVendor == 0x3537 && direct->match_flags == 7);
+	assert(direct->bInterfaceClass == USB_CLASS_HID && !direct->bInterfaceSubClass &&
+	       !direct->bInterfaceProtocol && !direct->bInterfaceNumber);
+	for (unsigned rev = 0; rev < 65536; rev++)
+		assert(gs8_version(GS8_DIRECT_PID, rev) == (rev == 0x0137));
 	for (unsigned n = 0; n < ARRAY_SIZE(products); n++) {
 		unsigned pid = products[n];
 		const struct usb_device_id *profile = gs8_profile(pid);
@@ -396,7 +410,9 @@ static void test_profiles(void)
 
 static void test_layout(unsigned pid)
 {
-	struct device_driver usbhid = {"usbhid", NULL}, xpad = {"xpad", &module_refs};
+	bool direct = pid == GS8_DIRECT_PID;
+	struct device_driver usbhid = {"usbhid", &module_refs}, xpad = {"xpad", &module_refs};
+	struct device_driver *stock = direct ? &usbhid : &xpad;
 	struct fake_bus bus = {1, match};
 	struct gs8_id id = {1, 5, pid, 100, 101, 102};
 	unsigned rev = pid == 0x0927 ? 0x0229 : pid == 0x0928 ? 0x0137 : 0x1234;
@@ -409,9 +425,19 @@ static void test_layout(unsigned pid)
 	struct usb_host_config cfg = {{1, 2}};
 	struct usb_device parent = {0};
 	struct usb_device dev = {{NULL, {100}, &bus}, 5, {0x3537, pid, rev},
-				 &cfg, {&i, &j}, &parent, &bus, 1, USB_STATE_CONFIGURED};
+				 &cfg, {&i, &j}, &parent, &bus, 1, USB_STATE_CONFIGURED,
+				 USB_SPEED_FULL, "GameSir-G7 Pro 8K"};
+	if (direct) {
+		dev.descriptor.bcdDevice = rev = 0x0137;
+		a.desc = (struct usb_interface_descriptor){0, 0, 3, 0, 0, 2};
+		ends[0].desc.wMaxPacketSize = ends[1].desc.wMaxPacketSize = 64;
+		ends[1].desc.bInterval = 10;
+		i.dev.driver = stock;
+		selected = &i;
+	} else {
+		test_handoff(&dev, id);
+	}
 	assert(gs8_layout(&dev, &id) == &i);
-	test_handoff(&dev, id);
 	struct gs8_claim claim = {.udev = &dev, .id = id, .intf = &i, .task = current};
 	unsigned before = detaches;
 #define WRONG(v, bad)                                                                              \
@@ -419,8 +445,8 @@ static void test_layout(unsigned pid)
 		__typeof__(v) old = (v);                                                           \
 		v = (bad);                                                                         \
 		assert(!gs8_layout(&dev, &id));                                                    \
-		assert(gs8_handoff(&xpad, &claim) == -ENODEV);                                     \
-		assert(detaches == before && i.dev.driver == &xpad);                               \
+		assert(gs8_handoff(stock, &claim) == -ENODEV);                                     \
+		assert(detaches == before && i.dev.driver == stock);                               \
 		v = old;                                                                           \
 	} while (0)
 	WRONG(dev.dev.kobj.sd, 905);
@@ -438,9 +464,18 @@ static void test_layout(unsigned pid)
 	WRONG(dev.devnum, 13);
 	WRONG(dev.descriptor.idVendor, 0x045e);
 	WRONG(dev.descriptor.idProduct, pid == 0x0928 ? 0x0927 : 0x0928);
-	if (pid == 0x0927 || pid == 0x0928)
+	if (direct || pid == 0x0927 || pid == 0x0928)
 		WRONG(dev.descriptor.bcdDevice, rev + 1);
-	WRONG(dev.descriptor.idProduct, 0x10b8);
+	if (!direct)
+		WRONG(dev.descriptor.idProduct, 0x10b8);
+	else {
+		WRONG(dev.product, NULL);
+		WRONG(dev.product, "Other");
+		WRONG(dev.speed, 3);
+		WRONG(ends[1].desc.bInterval, 1);
+		WRONG(ends[0].desc.bInterval, 10);
+		WRONG(a.desc.bInterfaceClass, 255);
+	}
 	WRONG(dev.actconfig, NULL);
 	WRONG(cfg.desc.bNumInterfaces, 3);
 	WRONG(cfg.desc.bConfigurationValue, 0);
@@ -466,11 +501,27 @@ static void test_layout(unsigned pid)
 		WRONG(d->bEndpointAddress, ends[n ^ 1].desc.bEndpointAddress);
 		WRONG(d->bEndpointAddress, 0x83);
 		WRONG(d->bmAttributes, 1);
-		WRONG(d->wMaxPacketSize, n < 2 ? 64 : 32);
+		WRONG(d->wMaxPacketSize, n < 2 && !direct ? 64 : 32);
 		WRONG(d->bInterval, 0);
 	}
 #undef WRONG
 	assert(gs8_layout(&dev, &id) == &i);
+	if (direct) {
+		assert(!gs8_handoff(&xpad, &claim));
+		descriptors_ok = false;
+		assert(gs8_handoff(&usbhid, &claim) == -ENODEV && detaches == before);
+		descriptors_ok = true;
+		probe_fails = true;
+		assert(gs8_handoff(&usbhid, &claim) == -EIO && i.dev.driver == &usbhid);
+		claim.consumed = probe_fails = false;
+		assert(gs8_handoff(&usbhid, &claim) == 1 && i.dev.driver == &gs8_driver.driver);
+		assert(j.dev.driver == &usbhid && detaches == before + 2);
+		claim.release = true;
+		assert(gs8_handoff(&usbhid, &claim) == -EOPNOTSUPP);
+		assert(i.dev.driver == &gs8_driver.driver && detaches == before + 2);
+		assert(!gs8_pending && !parent_lock && !module_refs);
+		selected = NULL;
+	}
 }
 
 /* Exhaust every two-byte header and each possible 16-bit input word. */
@@ -546,8 +597,9 @@ int main(void)
 	test_profiles();
 	for (unsigned n = 0; n < ARRAY_SIZE(products); n++)
 		test_layout(products[n]);
+	test_layout(GS8_DIRECT_PID);
 	test_pad();
 	test_ff();
 	test_idle();
-	puts("PASS: 14 products, revisions, claim parsing, handoff/rollback, USB layout, identity, idle/recovery, XInput, neutralization and FF encoding");
+	puts("PASS: 14 products, direct 10b8, revisions, claim parsing, handoff/rollback, USB layout, identity, idle/recovery, XInput, neutralization and FF encoding");
 }

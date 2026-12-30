@@ -1,11 +1,43 @@
-# G7 Pro 8K · autonomous motion in driver -39
+# G7 Pro 8K · autonomous motion in driver -40
 
 The regular DKMS package builds gs_native and gs8_motion together. The
 AppImage is optional during play. The separate alpha39 DKMS installation
 is incompatible with this package and requires a separate migration.
 Do not install the new sources using the prototype's dkms.conf.
 
-## Activation and ownership
+## Direct HID input over 2.4 GHz
+
+The receiver observed with Phantom Blade Zero in HID mode has product ID
+`3537:10b8`, firmware revision `0137`, full USB speed, and two specific
+report descriptors. The ID alone does not identify the edition. The manager
+and module check both descriptors before a handoff. Only the gamepad
+interface (IF0) changes from usbhid to gs8_motion. The composite interface
+(IF1) stays with usbhid and receives no commands from this driver.
+
+Once both Linux input nodes exist, the driver listens first. If necessary
+it sends the [SDL extended-input request](https://github.com/libsdl-org/SDL/blob/a7d62f06fb3f1266f2ff9d455aff9b7f833c3521/src/joystick/hidapi/SDL_hidapi_gamesir.c#L176-L197)
+on IF0 once per start or resume. It requires a valid 37-byte report within
+a bounded wait. Failed probes attempt to restore usbhid on the same instance.
+The kernel reports ordinary inputs, separate L4/R4/L5/R5 buttons and a
+paired motion sensor without needing the app. A 200 ms silence releases
+keys and centers axes. The app reads Linux input events. It does not send
+a second start request. Battery, profiles, polling-rate control and rumble
+are unavailable through this path.
+
+**Power off the controller before removing, repairing or replacing a driver
+that owns a 10b8 receiver.** Leave the receiver plugged in. Extended reports
+can persist after closing a reader, and generic HID cannot interpret them.
+If normal input fails after a probe error, power the controller off and on.
+There is no established command to restore simple reports. No return to xpad
+or change to 0928 is requested. A failed handoff is not a verified recovery.
+
+A separate wireless hardware diagnostic verified the raw gyro and buttons,
+and recovery after a controller power cycle. The integrated driver, trigger
+scaling, axis orientation and application mappings need physical confirmation.
+The IMU scale uses SDL's assumptions. Four distinct Linux buttons do not
+guarantee named paddle mappings in every game.
+
+## XInput activation and ownership
 
 * The systemd boot job and USB add rule select 14 explicit USB IDs. The
   manager checks the firmware, report descriptor and current bindings.
@@ -36,7 +68,7 @@ Do not install the new sources using the prototype's dkms.conf.
   standard gamepad separately. A live reading does not prove a specific
   game's mapping. There is no writable motion device. The app can read
   the same HID reports independently for its cube and profile controls.
-* The alternative mode 10b8 and idle 0575 remain excluded. On Phantom,
+* Idle 0575 stays excluded. On Phantom,
   0927/0229 and 0928/0137 are the cable and wireless combinations measured
   during alpha39 development. Six other editions are experimental.
   [Earlier hardware observations](../../docs/PHANTOM_ALPHA39.md)
@@ -47,7 +79,7 @@ Close clients before unbinding or updating. The file
 /etc/gamesir-8k-motion.disabled blocks new managed claims only. During
 package removal or upgrade the guard calls the installed gs8_manage.py
 release-all under the pairing lock. It requires verified return to xpad for
-each matching interface. Failed or ambiguous handoffs block removal.
+each matching XInput interface. Failed or ambiguous handoffs block removal.
 Exclusive maintenance software must have the interface to itself. Do not
 force a rebind or unload. The optional profile-to-stick mapping is unrelated
 to native Linux sensor output.
@@ -60,6 +92,8 @@ Run from the repository root with Python 3, Clang and GCC.
 python3 -IB experimental/gs8_motion/test_adapter.py
 python3 -B experimental/gs8_motion/test_manage.py
 python3 -IB experimental/gs8_motion/test_motion.py
+python3 -IB experimental/gs8_motion/test_direct.py
+python3 -IB experimental/gs8_motion/test_receiver.py
 udevadm verify experimental/gs8_motion/70-gamesir-8k-motion.rules
 systemd-analyze verify experimental/gs8_motion/gamesir-8k-motion@.service
 ```

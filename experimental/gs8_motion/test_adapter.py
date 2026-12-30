@@ -49,7 +49,7 @@ def source():
         return matches[0]
 
     parts = ['static const unsigned int products[] = {' + app_products() + '};',
-             unique(r'^#define GS8_DEVICE\(.*?^static const struct usb_device_id gs8_ids\[\] = \{.*?^\};'),
+             unique(r'^#define GS8_DIRECT_PID .*?^#define GS8_DEVICE\(.*?^static const struct usb_device_id gs8_ids\[\] = \{.*?^\};'),
              unique(r'^struct gs8_id \{.*?^\};'),
              unique(r'^struct gs8_claim \{.*?^\};'),
              unique(r'^static const unsigned int gs8_keys\[\] = \{.*?^\};')]

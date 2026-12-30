@@ -93,6 +93,15 @@ class Host:
     def motion_loaded(self):
         return MOTION.is_dir()
 
+    def check_direct_input(self):
+        # The 10b8 streaming format survives driver close. Its verified
+        # return path is controller power-off. Fail before stopping services.
+        for interface in MOTION_DRIVER.glob('*:1.0'):
+            if not interface.is_symlink():
+                raise RemovalBlocked('Unknown 8K binding')
+            if (interface.resolve(strict=True).parent/'idProduct').read_text().strip() == '10b8':
+                raise RemovalBlocked('Power off the G7 Pro 8K controller before changing the driver')
+
     def release_motion(self):
         """Only release the packaged 8K module via its checked instance protocol."""
         if (MOTION / 'version').read_text().strip() != '0.1.0.alpha3':
@@ -121,6 +130,7 @@ class Host:
 
 def prepare_removal(host, *, disable=False):
     """Return controllers, stop service, unload only the verified unused module."""
+    host.check_direct_input()
     before = host.service_state()
     phase = (before['ActiveState'], before['SubState'])
     if (before['LoadState'] != 'loaded' or phase not in

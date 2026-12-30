@@ -3,4 +3,4 @@
 #include "../experimental/gs8_motion/gs8_motion.c"
 
 MODULE_VERSION("0.1.0.alpha3");
-MODULE_INFO(gamesir_package, "39");
+MODULE_INFO(gamesir_package, "40");

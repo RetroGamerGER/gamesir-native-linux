@@ -1,0 +1,463 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Single-threaded USB and input model. Times are synthetic. Exercises
+ * lifecycle and publication order without accessing any system device.
+ */
+#include <assert.h>
+#include <errno.h>
+#include <limits.h>
+#include <linux/input.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+#include "gs8_motion.h"
+
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef int32_t s32;
+struct input_dev {
+	int keys[KEY_CNT], axes[ABS_CNT];
+	unsigned syncs;
+};
+struct device_driver { const char *name; };
+struct device {
+	int *bus;
+	struct device_driver *driver;
+	struct device *children[2];
+	bool locked;
+};
+struct hid_device {
+	struct device dev;
+	unsigned bus, vendor, product, dev_rsize, rsize;
+	const u8 *rdesc, *dev_rdesc;
+};
+struct usb_device { struct usb_interface *ifs[2]; };
+struct usb_interface { struct usb_device usb; struct device dev; };
+struct urb {
+	void *context;
+	int status, actual_length, submit_error;
+	unsigned submissions;
+	bool queued;
+};
+struct work_struct { int dummy; };
+struct delayed_work { struct work_struct work; bool armed; };
+struct gs8 {
+	struct usb_interface *intf;
+	struct input_dev *pad, *sensor;
+	struct urb *rx;
+	u8 rx_data[64], tx_data[64];
+	bool rx_lock, reading, seen, published;
+	unsigned invalid, first;
+	struct delayed_work watchdog;
+	unsigned long deadline;
+};
+
+static struct gs8 g;
+static struct usb_interface intf;
+static struct urb rx;
+static struct input_dev pad, sensor;
+static unsigned long jiffies;
+static unsigned sent, killed, cancelled;
+static int send_result, sent_bytes;
+enum response {
+	NONE, STREAMING, AFTER_REQUEST, ACK_ONLY, DISCONNECTED, RESUBMIT_FAILED,
+	EARLY_PACKET, EARLY_ERROR
+};
+static enum response response;
+
+#define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
+#define BIT(i) (1u << (i))
+#define DIV_ROUND_CLOSEST(x, y) (((x) + ((x) < 0 ? -(y)/2 : (y)/2)) / (y))
+#define spin_lock_irqsave(l,f) do { assert(!*(l)); *(l) = true; (f) = 1; } while (0)
+#define spin_unlock_irqrestore(l,f) do { assert((f) == 1 && *(l)); *(l) = false; } while (0)
+#define container_of(p,t,m) ((t *)((char *)(p) - offsetof(t,m)))
+#define to_delayed_work(w) container_of(w, struct delayed_work, work)
+#define msecs_to_jiffies(ms) (ms)
+#define time_after_eq(a,b) ((long)((a) - (b)) >= 0)
+#define system_percpu_wq NULL
+#define GFP_ATOMIC 1
+#define reinit_completion(c) (*(c) = 0)
+#define complete(c) (++*(c))
+#define interface_to_usbdev(iface) (&(iface)->usb)
+#define usb_sndintpipe(usb, n) (n)
+#define dev_warn(...) ((void)0)
+#define to_hid_device(dev) container_of(dev, struct hid_device, dev)
+#define usb_ifnum_to_if(d, i) ((d)->ifs[i])
+#define device_lock(d) do { assert(!(d)->locked); (d)->locked = true; } while (0)
+#define device_unlock(d) do { assert((d)->locked); (d)->locked = false; } while (0)
+#define SHA256_DIGEST_SIZE 32
+static int hid_bus_type;
+
+/* Fixture descriptors stand in for their precomputed fingerprints.
+ * The filter, interface indexing and match count are production code.
+ */
+static void sha256(const u8 *desc, unsigned len, u8 *hash)
+{
+	assert(len == SHA256_DIGEST_SIZE);
+	memcpy(hash, desc, len);
+}
+
+static int device_for_each_child(struct device *d, void *arg,
+				 int (*fn)(struct device *, void *))
+{
+	for (unsigned i = 0; i < ARRAY_SIZE(d->children); i++) {
+		if (!d->children[i])
+			continue;
+		int ret = fn(d->children[i], arg);
+		assert(!d->children[i]->locked);
+		if (ret)
+			return ret;
+	}
+	return 0;
+}
+
+static void input_report_key(struct input_dev *dev, unsigned key, int value)
+{
+	assert(g.rx_lock && g.published && dev == &pad && key < KEY_CNT);
+	assert(value == 0 || value == 1);
+	dev->keys[key] = value;
+}
+
+static void input_report_abs(struct input_dev *dev, unsigned axis, int value)
+{
+	assert(g.rx_lock && g.published && axis < ABS_CNT);
+	dev->axes[axis] = value;
+}
+
+static void input_sync(struct input_dev *dev)
+{
+	assert(g.rx_lock && g.published);
+	dev->syncs++;
+}
+
+static void mod_delayed_work(void *wq, struct delayed_work *job, unsigned long delay)
+{
+	assert(!wq && job == &g.watchdog && g.rx_lock);
+	assert(delay == 200 && g.deadline == jiffies + delay);
+	job->armed = true;
+}
+
+static void cancel_delayed_work_sync(struct delayed_work *job)
+{
+	assert(!g.rx_lock && !g.reading && !rx.queued && job == &g.watchdog);
+	job->armed = false;
+	cancelled++;
+}
+
+static int usb_submit_urb(struct urb *u, int flags)
+{
+	assert(!u->queued && g.rx_lock && g.reading && flags == GFP_ATOMIC);
+	u->submissions++;
+	u->queued = !u->submit_error;
+	return u->submit_error;
+}
+
+static int usb_interrupt_msg(struct usb_device *usb, int ep, const u8 *buf,
+			     int size, int *done, int timeout)
+{
+	assert(usb == &intf.usb && ep == 2 && size == 64 && timeout == 250);
+	assert(!g.rx_lock && g.reading && g.published && rx.queued && !g.seen);
+	assert(buf[0] == 0xa2 && buf[1] == 1);
+	for (int i = 2; i < size; i++)
+		assert(!buf[i]);
+	sent++;
+	*done = sent_bytes;
+	return send_result;
+}
+
+static void usb_kill_urb(struct urb *u);
+static int wait_for_completion_timeout(unsigned *first, unsigned timeout);
+
+/* ACTUAL DRIVER */
+#include "gs8_receiver.h"
+
+static void descriptors(void)
+{
+	static const u8 hashes[2][SHA256_DIGEST_SIZE] = { /* DIGESTS */ };
+	struct usb_interface interfaces[2] = {0};
+	struct usb_device dev = { .ifs = { &interfaces[0], &interfaces[1] } };
+	struct device_driver generic = { "hid-generic" };
+	struct device other = {0};
+	struct hid_device h[2];
+
+	assert(!gs8_descriptors(&dev));
+	for (int i = 0; i < 2; i++) {
+		h[i] = (struct hid_device){
+			.dev = { .bus = &hid_bus_type, .driver = &generic },
+			.bus = BUS_USB, .vendor = 0x3537, .product = 0x10b8,
+			.rdesc = hashes[i], .dev_rdesc = hashes[i],
+			.rsize = SHA256_DIGEST_SIZE, .dev_rsize = SHA256_DIGEST_SIZE
+		};
+		interfaces[i].dev.children[0] = &h[i].dev;
+		interfaces[i].dev.children[1] = &other;
+	}
+	assert(gs8_descriptors(&dev));
+	generic.name = "another-driver";
+	assert(!gs8_descriptors(&dev));
+	generic.name = "hid-generic";
+	for (int i = 0; i < 2; i++) {
+		struct hid_device saved = h[i];
+		struct hid_device second = saved;
+
+		interfaces[i].dev.children[1] = &second.dev;
+		assert(!gs8_descriptors(&dev));
+		interfaces[i].dev.children[1] = NULL;
+		dev.ifs[i] = NULL;
+		assert(!gs8_descriptors(&dev));
+		dev.ifs[i] = &interfaces[i];
+#define REJECT(field, value) do { h[i].field = (value); \
+	assert(!gs8_descriptors(&dev)); h[i] = saved; } while (0)
+		REJECT(dev.bus, NULL);
+		REJECT(dev.driver, NULL);
+		REJECT(vendor, 0xffff);
+		REJECT(product, 0x0928);
+		REJECT(bus, BUS_BLUETOOTH);
+		REJECT(rdesc, NULL);
+		REJECT(dev_rdesc, NULL);
+		REJECT(rsize, 0);
+		REJECT(dev_rsize, 31);
+		REJECT(dev_rdesc, hashes[1-i]);
+#undef REJECT
+		h[i].rdesc = h[i].dev_rdesc = hashes[1-i];
+		assert(!gs8_descriptors(&dev));
+		h[i].rsize = h[i].dev_rsize = 4097;
+		assert(!gs8_descriptors(&dev));
+		h[i] = saved;
+		assert(gs8_descriptors(&dev));
+	}
+}
+
+static void finish(int status, int length)
+{
+	assert(rx.queued && !g.rx_lock);
+	rx.queued = false;
+	rx.status = status;
+	rx.actual_length = length;
+	gs8_complete_direct(&rx);
+	assert(!g.rx_lock);
+}
+
+static void usb_kill_urb(struct urb *u)
+{
+	assert(u == &rx && !g.rx_lock && !g.reading && !g.seen);
+	if (u->queued)
+		finish(-ENOENT, 0);
+	assert(!u->queued);
+	killed++;
+}
+
+/* Inject a completion in either wait window. The first wait allows
+ * an already active controller to resume without another USB command.
+ */
+static int wait_for_completion_timeout(unsigned *first, unsigned timeout)
+{
+	assert(!g.rx_lock && first == &g.first);
+	assert(timeout == 40 || timeout == 950);
+	if (timeout == 40) {
+		assert(!*first);
+		/* Packet arrives after the wait expires, before the next check. */
+		if (response == EARLY_PACKET || response == EARLY_ERROR) {
+			jiffies += timeout;
+			finish(response == EARLY_PACKET ? 0 : -ENODEV, 37);
+			return 0;
+		}
+		if (response == STREAMING)
+			finish(0, 37);
+		if (response == DISCONNECTED)
+			finish(-ENODEV, 0);
+	} else if (response == ACK_ONLY) {
+		finish(0, 3);
+	} else if (response == AFTER_REQUEST || response == RESUBMIT_FAILED) {
+		if (response == RESUBMIT_FAILED)
+			rx.submit_error = -ESHUTDOWN;
+		finish(0, 37);
+	}
+	if (!*first) {
+		jiffies += timeout;
+		return 0;
+	}
+	(*first)--;
+	return 1;
+}
+
+static void reset(enum response mode)
+{
+	static const u8 packet[37] = {
+		0x43, 0xa1, 0xc8, 0xdb, 0xfc, 0xd2, 0x03,
+		0x80, 0, 0x7f, 0xff, 0x12, 0x34, 0xed, 0xcc, 1, 255,
+		0x20, 0, 0xe0, 0, 0, 7, 0, 16, 0xff, 0xf0, 0, 32
+	};
+
+	assert(!rx.queued && !g.watchdog.armed && !g.rx_lock);
+	pad = sensor = (struct input_dev){ 0 };
+	rx = (struct urb){ .context = &g };
+	g = (struct gs8){ .intf = &intf, .pad = &pad, .sensor = &sensor,
+			  .rx = &rx, .published = true };
+	memcpy(g.rx_data, packet, sizeof(packet));
+	memset(g.tx_data, 0xff, sizeof(g.tx_data));
+	sent = killed = cancelled = 0;
+	send_result = 0;
+	sent_bytes = 64;
+	response = mode;
+	jiffies = 100;
+}
+
+static void live(void)
+{
+	const unsigned keys[] = {
+		BTN_START, BTN_SELECT, BTN_A, BTN_B, BTN_X, BTN_Y, BTN_MODE,
+		BTN_TL, BTN_TR, BTN_THUMBL, BTN_THUMBR, BTN_TRIGGER_HAPPY1,
+		BTN_TRIGGER_HAPPY2, BTN_TRIGGER_HAPPY3, BTN_TRIGGER_HAPPY4,
+		BTN_TRIGGER_HAPPY5, KEY_RECORD
+	};
+
+	assert(g.seen && g.reading && rx.queued && g.watchdog.armed);
+	assert(pad.syncs && pad.syncs == sensor.syncs);
+	for (unsigned i = 0; i < ARRAY_SIZE(keys); i++)
+		assert(pad.keys[keys[i]]);
+	assert(pad.axes[ABS_HAT0X] == 1 && pad.axes[ABS_HAT0Y] == -1);
+	assert(pad.axes[ABS_X] == -32768 && pad.axes[ABS_Y] == -32768);
+	assert(pad.axes[ABS_RX] == 4660 && pad.axes[ABS_RY] == 4659);
+	assert(pad.axes[ABS_Z] == 1 && pad.axes[ABS_RZ] == 255);
+	assert(sensor.axes[ABS_X] == 8192 && sensor.axes[ABS_Y] == -8192);
+	assert(sensor.axes[ABS_Z] == 7 && sensor.axes[ABS_RX] == 1000);
+	assert(sensor.axes[ABS_RY] == -1000 && sensor.axes[ABS_RZ] == 2000);
+}
+
+static void neutral(void)
+{
+	assert(!g.seen && !g.rx_lock);
+	for (unsigned i = 0; i < KEY_CNT; i++)
+		assert(!pad.keys[i]);
+	for (unsigned i = 0; i < ABS_CNT; i++)
+		assert(!pad.axes[i] && !sensor.axes[i]);
+}
+
+static void stopped(void)
+{
+	neutral();
+	assert(!g.reading && !rx.queued && !g.watchdog.armed);
+}
+
+static void stream(void)
+{
+	reset(AFTER_REQUEST);
+	assert(!gs8_start_direct(&g) && sent == 1);
+	live();
+	/* No clock field. Identical samples are still fresh USB transfers. */
+	for (int i = 0; i < 1000; i++) {
+		jiffies++;
+		finish(0, 37);
+		assert(g.deadline == jiffies + 200);
+	}
+	assert(pad.syncs == 1001 && rx.submissions == 1002);
+	/* Invalid traffic does not extend the last live report. */
+	unsigned long deadline = g.deadline;
+	jiffies++;
+	g.rx_data[1] ^= 1;
+	finish(0, 37);
+	g.rx_data[1] ^= 1;
+	for (int n = 0; n <= 64; n++)
+		if (n != 37)
+			finish(0, n);
+	assert(g.deadline == deadline && pad.syncs == 1001);
+	jiffies = deadline - 1;
+	gs8_timeout_direct(&g.watchdog.work);
+	live();
+	jiffies++;
+	gs8_timeout_direct(&g.watchdog.work);
+	neutral();
+	assert(g.reading && rx.queued && pad.syncs == 1002 && sensor.syncs == 1002);
+	gs8_timeout_direct(&g.watchdog.work);
+	assert(pad.syncs == 1002);
+	finish(0, 37);
+	live();
+	gs8_stop_direct(&g);
+	stopped();
+	assert(killed == 1 && cancelled == 1 && sent == 1);
+	/* Quiesced callbacks must not resurrect the input pair. */
+	unsigned reports = pad.syncs;
+	rx.status = 0;
+	rx.actual_length = 37;
+	gs8_complete_direct(&rx);
+	gs8_timeout_direct(&g.watchdog.work);
+	stopped();
+	assert(pad.syncs == reports);
+	response = STREAMING;
+	jiffies = ULONG_MAX - 100;
+	assert(!gs8_start_direct(&g) && sent == 1);
+	live();
+	jiffies += 199;
+	gs8_timeout_direct(&g.watchdog.work);
+	live();
+	jiffies++;
+	gs8_timeout_direct(&g.watchdog.work);
+	neutral();
+	gs8_stop_direct(&g);
+	stopped();
+}
+
+static void failures(void)
+{
+	reset(NONE);
+	rx.submit_error = -ENOMEM;
+	assert(gs8_start_direct(&g) == -ENOMEM && !sent);
+	stopped();
+	reset(DISCONNECTED);
+	assert(gs8_start_direct(&g) < 0 && !sent);
+	stopped();
+	reset(EARLY_PACKET);
+	assert(!gs8_start_direct(&g) && !sent);
+	live();
+	gs8_stop_direct(&g);
+	stopped();
+	reset(EARLY_ERROR);
+	assert(gs8_start_direct(&g) < 0 && !sent);
+	stopped();
+	reset(ACK_ONLY);
+	assert(gs8_start_direct(&g) == -ETIMEDOUT && sent == 1 && !pad.syncs);
+	stopped();
+	reset(NONE);
+	send_result = -EPIPE;
+	sent_bytes = 0;
+	assert(gs8_start_direct(&g) == -EPIPE && sent == 1);
+	stopped();
+	reset(AFTER_REQUEST);
+	send_result = -ETIMEDOUT;
+	sent_bytes = 0;
+	assert(!gs8_start_direct(&g) && sent == 1);
+	live();
+	gs8_stop_direct(&g);
+	stopped();
+	reset(RESUBMIT_FAILED);
+	assert(gs8_start_direct(&g) < 0 && sent == 1);
+	stopped();
+	reset(STREAMING);
+	assert(!gs8_start_direct(&g) && !sent);
+	for (int i = 0; i < 7; i++)
+		finish(-EILSEQ, 37);
+	live();
+	finish(0, 37);
+	assert(g.invalid == 0);
+	for (int i = 0; i < 7; i++)
+		finish(-EPROTO, 0);
+	live();
+	finish(-ETIME, 0);
+	neutral();
+	assert(!g.reading && !rx.queued);
+	gs8_stop_direct(&g);
+	stopped();
+	reset(STREAMING);
+	assert(!gs8_start_direct(&g) && !sent);
+	finish(-ESHUTDOWN, 0);
+	neutral();
+	gs8_stop_direct(&g);
+	stopped();
+}
+
+int main(void)
+{
+	descriptors();
+	stream();
+	failures();
+	return 0;
+}

@@ -2,6 +2,7 @@
 """Bounded, per-enumeration handoff for known G7 Pro 8K devices."""
 from pathlib import Path
 import fcntl
+import hashlib
 import os
 import re
 import sys
@@ -13,7 +14,10 @@ BASE = Path('/sys/module/gs_native')
 DEV = Path('/dev')
 LOCK = Path('/run/gamesir-8k-motion.lock')
 DISABLED = Path('/etc/gamesir-8k-motion.disabled')
-REVISIONS = {'0927': '0229', '0928': '0137'}
+DIRECT = '10b8'
+DIRECT_HASHES = ('98660523bfa80c1f97c8dac159b69dbd58c3edec7b2c2ebc4d567452747ca0df',
+                 '2dd0865b1f3b93b5861a59f25f9b3c4ee30ad04551e768824a633d2717f9b09e')
+REVISIONS = {'0927': '0229', '0928': '0137', DIRECT: '0137'}
 EXPERIMENTAL = frozenset('0913 0914 1032 1033 1034 1035 10b7 10b9 10c5 10c6 10c7 10c8'.split())
 PORT = re.compile(r'[1-9][0-9]{0,2}-[1-9][0-9]{0,2}(?:\.[1-9][0-9]{0,2}){0,6}')
 
@@ -37,6 +41,8 @@ def target(device, expected):
         return None
     bcd = field(device/'bcdDevice')
     if not re.fullmatch('[0-9a-f]{4}', bcd) or bcd != REVISIONS.get(pid, bcd):
+        return None
+    if pid == DIRECT and (field(device/'product') != 'GameSir-G7 Pro 8K' or field(device/'speed') != '12'):
         return None
     bus = int(field(device/'busnum'))
     num = int(field(device/'devnum'))
@@ -96,20 +102,31 @@ def _vendor_descriptor(desc):
     return not stack and sizes == expected
 
 
-def compatible(device, pid):
-    interface = device / f'{device.name}:1.1'
+def descriptor(device, pid, index, driver):
+    interface = device / f'{device.name}:1.{index}'
     paths = [p for p in interface.glob('0003:3537:*')
              if not p.is_symlink() and re.fullmatch(
                  rf'0003:3537:{pid:04x}\.[0-9a-f]{{4,}}', p.name, re.I)]
     if not paths:
         raise FileNotFoundError('HID descriptor not ready')
     if len(paths) != 1:
-        return False
-    if owner(paths[0]) != 'gs8_sensors':
+        return None
+    if owner(paths[0]) != driver:
         raise FileNotFoundError('Waiting for the managed HID driver')
     with (paths[0]/'report_descriptor').open('rb') as f:
-        descriptor = f.read(4097)
-    return len(descriptor) <= 4096 and _vendor_descriptor(descriptor)
+        data = f.read(4097)
+    return data if 0 < len(data) <= 4096 else None
+
+
+def compatible(device, pid):
+    if pid == int(DIRECT, 16):
+        for i, expected in enumerate(DIRECT_HASHES):
+            data = descriptor(device, pid, i, 'hid-generic')
+            if not data or hashlib.sha256(data).hexdigest() != expected:
+                return False
+        return True
+    data = descriptor(device, pid, 1, 'gs8_sensors')
+    return bool(data and _vendor_descriptor(data))
 
 
 def request(action, token):
@@ -141,16 +158,18 @@ def attach(device, expected, deadline):
         return
     if not identity:
         return
+    direct = identity[2] == int(DIRECT, 16)
+    stock = 'usbhid' if direct else 'xpad'
     while True:
         try:
             token, (first, second) = snapshot(device, identity)
             if first == 'gs8_motion':
                 return
-            if (first and first != 'xpad') or (second and second != 'usbhid'):
+            if (first and first != stock) or (second and second != 'usbhid'):
                 return
             if first and second:
                 if not compatible(device, identity[2]):
-                    print(device.name, 'unknown HID format, keeping xpad')
+                    print(device.name, 'unknown HID format, keeping', stock)
                     return
                 break
         except FileNotFoundError:
@@ -160,7 +179,7 @@ def attach(device, expected, deadline):
             print(device.name, 'interfaces not ready, leaving existing ownership unchanged')
             return
         time.sleep(.10)
-    if DISABLED.exists():
+    if DISABLED.exists() or snapshot(device, identity) != (token, (stock, 'usbhid')):
         return
     # The kernel owns detach and probe rollback. Never issue port-name unbinds.
     try:
@@ -184,7 +203,11 @@ def attach(device, expected, deadline):
             time.sleep(.05)
     except Exception:
         # Exact token only. A replacement must never be touched.
-        request('release_xpad', token)
+        if direct:
+            # There is no verified command to restore the simple HID stream.
+            print(device.name, '10b8 not confirmed. Power the controller off and on.', flush=True)
+        else:
+            request('release_xpad', token)
         raise
 
 
@@ -199,6 +222,7 @@ def devices(instance):
 
 def release_all():
     """Package guard only. Never return an unchecked or replacement device."""
+    pending = []
     for interface in sorted(DRIVER.glob('*:*')):
         if not interface.is_symlink():
             continue
@@ -212,6 +236,10 @@ def release_all():
         token, state = snapshot(device, identity)
         if state != ('gs8_motion', 'usbhid'):
             raise RuntimeError('Unexpected interface owners')
+        if identity[2] == int(DIRECT, 16):
+            raise RuntimeError('Power off the 10b8 controller before changing the driver')
+        pending.append((device, identity, token))
+    for device, identity, token in pending:
         request('release_xpad', token)
         if snapshot(device, identity) != (token, ('xpad', 'usbhid')):
             raise RuntimeError('Unconfirmed 8K return to xpad')
