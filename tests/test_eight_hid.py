@@ -15,7 +15,6 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/control_center'))
 import eight_hid as h
 import eight_motion as imu
-import desktop_inputs as inputs
 
 
 # Vendor-defined FF00 page, 63-byte reports (64 including ID).
@@ -236,7 +235,7 @@ class Rig(unittest.TestCase):
         (interface / 'driver').symlink_to(self.root / 'usbhid')
         for field, value in [('bInterfaceClass', '03'), ('bInterfaceNumber', '01'), ('bAlternateSetting', ' 0')]:
             (interface / field).write_text(value)
-        if layout or pid in ('0927', '0928'):
+        if layout or pid in h.WIRED | h.RECEIVERS:
             (usb / 'authorized').write_text('1')
             xpad = usb / (port + ':1.0')
             xpad.mkdir()
@@ -311,206 +310,6 @@ class Rig(unittest.TestCase):
         return 64
 
 
-class DirectReceiver(Rig):
-    """Only verified evdev inputs are eligible, never IF1 or a raw HID node."""
-
-    def setUp(self):
-        super().setUp()
-        self.device = self.create('10b8', name='GameSir-G7 Pro 8K', layout=True)
-        (self.device / 'bcdDevice').write_text('0137')
-        (self.device / 'speed').write_text('12')
-        interface = self.device / '3-2.1:1.0'
-        self.interface = interface
-        self.bind('gs8_motion')
-        for field in ('bInterfaceClass', 'bInterfaceSubClass', 'bInterfaceProtocol'):
-            (interface / field).write_text('03' if field == 'bInterfaceClass' else '00')
-        for ep in ('ep_02', 'ep_82'):
-            (interface / ep / 'wMaxPacketSize').write_text('0040')
-        (interface / 'ep_02/bInterval').write_text('0a')
-        (interface / 'motion_state').write_text('live')
-        (interface / 'pad_state').write_text('confirmed')
-        self.nodes = Nodes()
-        self.handles = {}
-        self.buttons = {304, 316, 167, 704, 707}
-        self.controls = [-32768, -32768, 255, 32767, 32767, 128]
-        self.rates = [-2048000, 61500, 2048000]
-        self.gyro_resolution = 1000
-        for i, name in enumerate(('GameSir G7 Pro 8K', 'GameSir G7 Pro Motion Sensors')):
-            d = interface / 'input' / f'input{i}'
-            ev = f'event{i}'
-            (d / ev).mkdir(parents=True)
-            (d / ev / 'dev').write_text(f'13:{64+i}')
-            strings = [name, f'usb-0000:03:00.0-2.1/input{i}', 'gsn-3-2.1:1.0-0123456789abcdef']
-            for key, value in zip(('name', 'phys', 'uniq'), strings):
-                (d / key).write_text(value)
-            info = SimpleNamespace(st_mode=stat.S_IFCHR, st_dev=7, st_ino=i, st_rdev=os.makedev(13, 64+i))
-            self.nodes[ev] = SimpleNamespace(index=i, strings=strings, lstat=lambda st=info: st)
-        os_fake = SimpleNamespace(**vars(os))
-        os_fake.open = self.open_event
-        os_fake.fstat = lambda fd: self.handles[fd].lstat()
-        os_fake.access = lambda node, mode: self.access and mode == os.R_OK
-        os_fake.close = self.handles.pop
-        os_fake.geteuid = lambda: self.uid
-        self.enterContext(patch.multiple(inputs, INPUT=self.nodes, os=os_fake,
-                                         fcntl=SimpleNamespace(ioctl=self.ioctl_event)))
-        self.info = h.scan()
-        self.direct = h.DirectSession(self.info)
-        self.addCleanup(self.direct.close)
-
-    def bind(self, name):
-        (self.interface / 'driver').unlink()
-        (self.interface / 'driver').symlink_to(self.root / name)
-
-    def open_event(self, node, flags):
-        self.assertEqual(flags, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
-        self.handles[20+node.index] = node
-        return 20+node.index
-
-    def ioctl_event(self, fd, request, buf):
-        node = self.handles[fd]
-        if request == 0x80084502:
-            return struct.pack('=4H', 3, 0x3537, self.runtime_pid, 0x0137)
-        if request in (0x81004506, 0x81004507, 0x81004508):
-            return node.strings[(request & 255) - 6].encode().ljust(256, b'\0')
-        if request == 0x80604518:
-            self.assertFalse(node.index)
-            return sum(1 << key for key in self.buttons).to_bytes(96, 'little')
-        self.assertEqual(request & ~31, 0x80184540)
-        code = request & 31
-        if node.index:
-            return struct.pack('=6i', self.rates[code-3], -2048000, 2048000, 0, 0, self.gyro_resolution)
-        low, high = (0, 255) if code in (2, 5) else (-1, 1) if code >= 16 else (-32768, 32767)
-        return struct.pack('=6i', {16: 1, 17: -1}.get(code, 0) if code >= 16 else self.controls[code],
-                           low, high, 0, 0, 0)
-
-    def test_driver_only_pad_gyro_and_held_paddles(self):
-        self.assertEqual(self.info['kind'], 'direct')
-        data = self.direct.sample()
-        self.assertTrue(data['connected'] and data['linuxMotion'])
-        self.assertEqual(data['battery'], -1)
-        self.assertEqual(data['gyro'], [-2048., 61.5, 2048.])
-        self.assertEqual(data['motion'][0][1], data['gyro'])
-        self.assertEqual([data[k] for k in ('lx','ly','rx','ry','lt','rt')], [-1.,1.,1.,-1.,1.,128/255])
-        self.assertCountEqual(data['buttons'], ['A', 'Home', 'Share', 'L4', 'R5', 'Up', 'Right'])
-        for bits in range(16):
-            self.buttons = {704 + i for i in range(4) if bits & 1 << i}
-            self.assertCountEqual(self.direct.sample()['buttons'],
-                                  ['Up', 'Right'] + [n for i, n in enumerate(('L4', 'R4', 'L5', 'R5'))
-                                                     if bits & 1 << i])
-        self.direct.close()
-        self.assertFalse(self.handles or self.opens or self.writes)
-
-    def test_direct_is_not_an_hid_or_profile_target(self):
-        vendor = self.session()
-        self.assertFalse(vendor.sample()['connected'])
-        for action in (vendor.profile, lambda: vendor.select(1), lambda: vendor.pulse('left'),
-                       lambda: vendor.read(1, 46, 1), lambda: vendor.write(1, 46, b'\x02')):
-            with self.assertRaises(h.EightError):
-                action()
-        self.assertFalse(self.opens or self.writes or self.handles)
-
-    def test_missing_sensor_or_wrong_pair_keeps_only_pad(self):
-        self.nodes['event1'].strings[2] = 'foreign'
-        data = self.direct.sample()
-        self.assertTrue(data['connected'])
-        self.assertFalse(data['linuxMotion'])
-        self.assertFalse(data['gyro'] or data.get('motion'))
-        self.nodes['event1'].strings[2] = self.nodes['event0'].strings[2]
-        self.gyro_resolution = 100
-        self.assertFalse(self.direct.sample()['gyro'])
-        self.gyro_resolution = 1000
-        self.assertTrue(self.direct.sample()['gyro'])
-        (self.interface/'motion_state').write_text('stopped')
-        self.assertFalse(self.direct.sample()['gyro'])
-
-    def test_no_stale_state_after_stream_loss_or_usb_replacement(self):
-        self.assertTrue(self.direct.sample()['connected'])
-        for field in ('waiting', 'stopped'):
-            (self.interface / 'pad_state').write_text(field)
-            sample = self.direct.sample()
-            self.assertFalse(sample['connected'] or sample['buttons'] or sample['gyro'] or self.handles)
-        (self.interface / 'pad_state').write_text('confirmed')
-        self.assertTrue(self.direct.sample()['connected'])
-        (self.device / 'devnum').write_text('22')
-        self.assertEqual(self.direct.sample()['error'], 'changed')
-        self.assertFalse(self.handles or self.opens or self.writes)
-
-    def test_no_access_on_wrong_layout_permissions_or_new_owner(self):
-        self.uid = 0
-        self.assertEqual(self.direct.sample()['error'], 'permission')
-        self.uid = 1000
-        self.assertTrue(self.direct.sample()['connected'])
-        self.access = False
-        self.assertEqual(self.direct.sample()['error'], 'permission')
-        self.assertFalse(self.handles)
-        self.access = True
-        self.bind('usbhid')
-        self.assertEqual(h.scan()['kind'], 'fallback')
-        self.assertNotIn('directCapable', h.scan())  # No matching descriptor pair.
-        self.assertNotIn('basicHid', h.scan())
-        self.assertFalse(self.direct.sample()['connected'])
-        self.bind('gs8_motion')
-        for file, value in [('bcdDevice', '1.42'), ('speed', '480'), ('authorized', '0'),
-                            ('3-2.1:1.0/ep_02/bInterval', '01'), ('3-2.1:1.1/ep_04/bInterval', '02'),
-                            ('3-2.1:1.0/ep_82/wMaxPacketSize', '0020'), ('product', 'Gamepad')]:
-            path = self.device / file
-            orig = path.read_text()
-            path.write_text(value)
-            self.assertNotIn('directCapable', h.scan())
-            self.assertFalse(self.direct.sample()['connected'])
-            path.write_text(orig)
-        self.assertFalse(self.handles or self.opens or self.writes)
-
-    def test_direct_pair_uses_actual_revision_and_invalidates_old_session(self):
-        self.assertTrue(self.direct.sample()['connected'])
-        for revision in ('0142', '019a', '0137'):
-            with self.subTest(revision=revision):
-                (self.device / 'bcdDevice').write_text(revision)
-                self.assertEqual(self.direct.sample()['error'], 'changed')
-                self.assertFalse(self.handles)
-                info = h.scan()
-                self.assertEqual(info['kind'], 'direct')
-                self.assertEqual(info['motionRevision'], revision)
-                self.assertEqual(info['usbRevision'], revision)
-                self.assertNotIn('basicHid', info)
-                self.direct = h.DirectSession(info)
-                self.addCleanup(self.direct.close)
-                self.assertTrue(self.direct.sample()['linuxMotion'])
-                self.assertIn('L4', self.direct.sample()['buttons'])
-                self.assertFalse(self.opens or self.writes)
-
-    def test_stock_gamepad_with_verified_layout_is_read_only_on_every_revision(self):
-        self.bind('usbhid')
-        pad = dict(lx=.5, ly=-.2, rx=-.1, ry=.1, lt=.45, rt=.87, buttons=['A', 'Right'])
-        with patch.object(inputs, 'basic_hid_layout', return_value=True) as matches, \
-                patch.object(inputs, 'BasicHidInputs') as reader:
-            reader.return_value.sample.return_value = pad
-            for revision in ('0137', '0142', '0143', '0229', '0242', 'abcd'):
-                with self.subTest(revision=revision):
-                    (self.device / 'bcdDevice').write_text(revision)
-                    info = h.scan()
-                    self.assertTrue(info['basicHid'])
-                    self.assertEqual(info['kind'], 'fallback')
-                    self.assertEqual(bool(info.get('directCapable')), revision in ('0137', '0142'))
-                    self.assertNotIn('motionRevision', info)
-                    session = h.DirectSession(info)
-                    data = session.sample()
-                    reader.assert_called_with(self.device, info['instance'])
-                    self.assertTrue(data['connected'])
-                    self.assertFalse(data['linuxMotion'] or data['gyro'] or data.get('motion'))
-                    self.assertEqual(data['buttons'], ['A', 'Right'])
-                    self.assertEqual(data['lx'], .5)
-                    self.bind('gs8_motion')
-                    self.assertFalse(session.sample()['connected'])
-                    self.assertIsNone(session.inputs)
-                    self.bind('usbhid')
-                    matches.return_value = False
-                    self.assertFalse(session.sample()['connected'])
-                    self.assertNotIn('basicHid', h.scan())
-                    matches.return_value = True
-            self.assertFalse(self.handles or self.opens or self.writes)
-
-
 class Inventory(Rig):
     def test_profile_pairs(self):
         pairs = (('10c7', '10c8'), ('10c5', '10c6'), ('1032', '1033'), ('10b7', '10b9'),
@@ -554,8 +353,41 @@ class Inventory(Rig):
             device.rename(self.root / name)
         self.assertFalse(self.opens or self.writes)
 
-    def test_phantom_incomplete_or_wrong_layout_is_diagnostic_only(self):
-        for pid in ('0927', '0928'):
+    def test_shared_id_stays_passive_even_with_a_previous_driver(self):
+        usb = self.create('10b8', name='GameSir-G7 Pro 8K', layout=True)
+        if0 = usb / '3-2.1:1.0'
+        (if0 / 'bInterfaceClass').write_text('03')
+        (if0 / 'bInterfaceSubClass').write_text('00')
+        (if0 / 'bInterfaceProtocol').write_text('00')
+        (if0 / 'pad_state').write_text('confirmed')
+        (if0 / 'motion_state').write_text('live')
+        for owner in ('usbhid', 'gs8_motion'):
+            (if0 / 'driver').unlink()
+            (if0 / 'driver').symlink_to(self.root / owner)
+            for revision in ('0137', '0142', '0229', '0242', 'ffff', ''):
+                with self.subTest(owner=owner, revision=revision):
+                    (usb / 'bcdDevice').write_text(revision)
+                    with patch.object(h, '_motion_layout', side_effect=AssertionError), \
+                         patch.object(h, '_vendor', side_effect=AssertionError):
+                        session = self.session()
+                        info = session.info
+                        self.assertEqual((info['pid'], info['kind'], info['name']), ('10b8', 'fallback', ''))
+                        self.assertEqual(info.get('usbRevision', ''), revision)
+                        self.assertFalse(info.keys() & {'autonomous', 'motionDriver', 'motionRevision'})
+                        self.assertFalse(h.motion_state(info))
+                        self.assertFalse(session.sample()['connected'])
+                        with self.assertRaises(h.EightError):
+                            session.profile()
+        self.assertFalse(self.opens or self.writes)
+
+    def test_switch_is_not_a_gamesir_receiver(self):
+        usb = self.create('2009', name='GameSir-G7 Pro 8K', layout=True)
+        (usb / 'idVendor').write_text('057e')
+        self.assertIsNone(h.scan())
+        self.assertFalse(self.opens or self.writes)
+
+    def test_all_editions_incomplete_or_wrong_layout_is_diagnostic_only(self):
+        for pid in sorted(h.WIRED | h.RECEIVERS):
             usb = self.create(pid)
             for suffix, value in [('0/bInterfaceNumber', '01'), ('0/bInterfaceClass', '03'),
                                   ('0/bInterfaceSubClass', '47'), ('0/bInterfaceProtocol', 'd0'),
@@ -660,7 +492,7 @@ class Session(Rig):
                               ('0927', '0242', True), ('0928', '0142', True),
                               ('0928', '0242', False), ('0927', '0142', False),
                               ('0927', '0137', False), ('0928', '0138', False),
-                              ('1035', '0137', False)]:  # no IF0 in this fixture
+                              ('1035', '0137', True)]:  # Matches the XInput layout.
             with self.subTest(pid=pid, rev=rev):
                 usb = self.create(pid)
                 (usb / 'bcdDevice').write_text(rev)
@@ -805,10 +637,7 @@ class Session(Rig):
                 ('bcdDevice', ''), ('bcdDevice', 'ab1'), ('bcdDevice', '11r3'),
                 ('bcdDevice', '00100'), ('authorized', '0'),
                 ('3-2.1:1.0/authorized', '0'), ('3-2.1:1.1/authorized', '0'),
-                ('3-2.1:1.0/bInterfaceProtocol', '02'), ('3-2.1:1.1/bInterfaceSubClass', '01'),
-                ('3-2.1:1.0/ep_02/bInterval', '0'), ('3-2.1:1.0/ep_82/wMaxPacketSize', '0040'),
-                ('3-2.1:1.1/ep_04/bmAttributes', '02'), ('3-2.1:1.1/ep_84/bInterval', ''),
-                ('3-2.1:1.1/ep_84/bEndpointAddress', '85')):
+                ('3-2.1:1.0/ep_02/bInterval', '0'), ('3-2.1:1.1/ep_84/bInterval', '')):
             with self.subTest(field=field, value=value):
                 saved = (usb / field).read_text()
                 (usb / field).write_text(value)
@@ -984,7 +813,7 @@ class Session(Rig):
         interface = usb / '3-2.1:1.1'
         (interface / '0003:3537:1035.0001/report_descriptor').write_bytes(DESCRIPTOR)
         (interface / 'bInterfaceClass').write_text('ff')
-        self.assertEqual(s.sample()['error'], 'protocol')
+        self.assertEqual(s.sample()['error'], 'changed')
         self.assertFalse(self.opens)
         (interface / 'bInterfaceClass').write_text('03')
         self.runtime_pid = 0x109c

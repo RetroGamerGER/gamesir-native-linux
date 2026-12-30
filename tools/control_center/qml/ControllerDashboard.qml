@@ -21,9 +21,9 @@ Rectangle {
         : live && info.canSave && !working && !info.shift && config.profile > 0 && config.profile <= 4
     readonly property bool physicalProfile: nativeMode && profile.bank > 0 && profile.current !== profile.bank
     readonly property bool restricted: nativeMode && (info.checkOnly || info.unknownOnly || info.paused)
-    readonly property bool direct: !nativeMode && !!info.directMode
-    readonly property bool showProfiles: !nativeMode ? !direct : live && !restricted && profile.kind === "native"
-    readonly property bool showTiles: !nativeMode ? !direct : (live || info.canCalibrate) && !restricted
+    readonly property bool needsXinput: !nativeMode && info.pid === "10b8"
+    readonly property bool showProfiles: !nativeMode ? !needsXinput : live && !restricted && profile.kind === "native"
+    readonly property bool showTiles: !nativeMode ? !needsXinput : (live || info.canCalibrate) && !restricted
     readonly property var ratesHz: nativeMode ? [250, 500, 1000] : [250, 500, 1000, 2000, 4000, 8000]
     readonly property bool small: width < 720
     readonly property bool tiny: width < 520
@@ -39,7 +39,7 @@ Rectangle {
     readonly property color accent: light ? "#08695b" : "#7de1c0"
     readonly property color alert: light ? "#975320" : "#ffca84"
     readonly property color onAccent: light ? "#ffffff" : "#102e29"
-    readonly property bool identified: nativeMode ? !info.unknownOnly : direct ? !!info.verifiedHid
+    readonly property bool identified: nativeMode ? !info.unknownOnly
         : ["wired", "receiver", "preview"].includes(info.kind)
     readonly property string device: nativeMode ? (info.unknownOnly ? "GameSir USB" : "GameSir G7 Pro")
         : info.kind === "multiple" ? t("Mehrere Geräte", "Multiple devices")
@@ -199,8 +199,18 @@ Rectangle {
         }
     }
 
+    XinputGuide {
+        id: guide
+        dashboard: screen
+        visible: screen.needsXinput
+        x: body.x; y: body.y
+        width: body.width
+    }
+
     Column {
         id: body
+        visible: !screen.needsXinput
+        enabled: visible
         x: screen.inset; y: toolbar.height + 14
         width: screen.width - 2 * x
         spacing: screen.gap
@@ -275,7 +285,7 @@ Rectangle {
                     Copy8 {
                         width: parent.width
                         readonly property string linkNameNative: screen.t("Funk", "2.4 GHz")
-                        readonly property string linkName: screen.info.kind === "receiver" || screen.info.hidReceiver ? screen.t("Funk", "2.4 GHz")
+                        readonly property string linkName: screen.info.kind === "receiver" ? screen.t("Funk", "2.4 GHz")
                             : screen.info.kind === "wired" ? screen.t("Kabel", "Cable") : "USB"
                         objectName: screen.prefix + "ReceiverDetail"
                         visible: !!text
@@ -291,12 +301,12 @@ Rectangle {
                         objectName: screen.prefix + "Firmware"
                         visible: !!text
                         width: parent.width
-                        text: screen.nativeMode || (!screen.live && !screen.direct) ? "" : screen.info.firmware || ""
+                        text: screen.nativeMode || !screen.live ? "" : screen.info.firmware || ""
                         color: screen.muted; font.pixelSize: 12; wrapMode: Text.Wrap
                     }
                     Copy8 {
                         objectName: screen.prefix + "Battery"
-                        visible: screen.live && !screen.direct
+                        visible: screen.live
                         width: parent.width
                         text: screen.t("Akku ", "Battery ") + (screen.info.battery < 0 ? "—" : screen.info.battery + " %")
                             + (screen.info.charging ? screen.t(" · lädt", " · charging") : "")
@@ -305,7 +315,7 @@ Rectangle {
                     }
                     Action8 {
                         objectName: "eightSetup"
-                        visible: !screen.nativeMode && !screen.direct && !!screen.info.canSetup && (!screen.info.canRead || !!screen.info.needsAccess)
+                        visible: !screen.nativeMode && !!screen.info.canSetup && (!screen.info.canRead || !!screen.info.needsAccess)
                         enabled: visible && !screen.working
                         highlight: true
                         text: screen.t("USB einrichten", "Set up USB")
@@ -431,64 +441,13 @@ Rectangle {
             }
         }
 
-        Card8 {
-            id: directMotion
-            objectName: "eightDirectMotion"
-            visible: screen.direct && screen.live && !!screen.info.canGyro
-            width: body.width
-            height: directBody.implicitHeight + 24
-            GridLayout {
-                id: directBody
-                columns: screen.tiny ? 1 : 2
-                anchors.centerIn: parent
-                width: parent.width - 30
-                rowSpacing: 10
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 5
-                    Copy8 {
-                        text: screen.t("Gyro · Linux-Sensor", "Gyro · Linux sensor")
-                        font.weight: Font.DemiBold
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 4
-                        Repeater {
-                            model: ["X", "Y", "Z"]
-                            Copy8 {
-                                required property int index
-                                required property string modelData
-                                objectName: "eightDirect" + modelData
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 1
-                                minimumPixelSize: 10; fontSizeMode: Text.HorizontalFit
-                                color: screen.accent
-                                text: modelData + "  " + (screen.direct && screen.info.gyro?.length === 3
-                                    ? screen.info.gyro[index].toLocaleString(Qt.locale(screen.de ? "de" : "en"), "f", 1) + " °/s"
-                                    : "—")
-                            }
-                        }
-                    }
-                }
-                Action8 {
-                    objectName: screen.direct ? "eightEditgyro" : ""
-                    enabled: directMotion.visible && !screen.working && !!screen.editor && screen.editor.canGyro
-                    text: screen.t("Gyro testen", "Test gyro")
-                    symbol: "gyro"
-                    highlight: true
-                    Layout.fillWidth: screen.tiny
-                    onClicked: screen.editor.begin("gyro")
-                }
-            }
-        }
-
         Grid {
             id: configuration
             visible: screen.showTiles
             columns: screen.tiny ? 2 : screen.small ? 3 : 6
             spacing: screen.gap
             Repeater {
-                model: screen.direct ? [] : ["sticks", "triggers", "paddles", "vibration", screen.nativeMode ? "dock" : "light", "gyro"]
+                model: ["sticks", "triggers", "paddles", "vibration", screen.nativeMode ? "dock" : "light", "gyro"]
                 Button {
                     id: tile
                     required property string modelData
@@ -574,7 +533,7 @@ Rectangle {
         id: foot
         width: parent.width
         height: footerControls.height + 24
-        y: Math.max(screen.Window.height - height, body.y + body.height + 12)
+        y: Math.max(screen.Window.height - height, body.y + (screen.needsXinput ? guide.height : body.height) + 12)
         color: screen.flat
         Rectangle { width: parent.width; height: 1; color: screen.edge }
         Flow {
@@ -680,9 +639,9 @@ Rectangle {
             }
             Action8 {
                 objectName: "eightSetupFooter"
-                visible: !screen.nativeMode && !!screen.info.canSetup && (screen.direct || !!screen.info.canRead && !screen.info.needsAccess)
+                visible: !screen.nativeMode && !!screen.info.canSetup && !!screen.info.canRead && !screen.info.needsAccess
                 enabled: visible && !screen.working
-                text: screen.direct ? screen.t("XInput einrichten", "Set up XInput") : screen.t("USB einrichten", "Set up USB")
+                text: screen.t("USB einrichten", "Set up USB")
                 onClicked: screen.editor.begin("phantom")
             }
             Action8 {
@@ -694,7 +653,6 @@ Rectangle {
             Action8 {
                 objectName: "eightSwitch"
                 visible: !screen.nativeMode && screen.info.canSwitch
-                highlight: screen.direct && !!screen.info.hidReceiver && screen.info.kind === "fallback"
                 text: screen.t("Treiber & G7 Pro", "Driver & G7 Pro")
                 onClicked: screen.api.switchDevice()
             }

@@ -23,9 +23,7 @@ Popup {
     readonly property bool liveTarget: info.visible && info.connected && info.canRead
         && !!info.instance && ["receiver", "wired"].includes(info.kind)
     readonly property bool canPulse: liveTarget && !info.busy && !info.shift
-    readonly property bool canGyro: !!info.canGyro && (liveTarget ||
-        (info.visible && info.connected && !!info.instance && info.kind === "direct"
-         && info.pid === "10b8" && !!info.linuxMotion))
+    readonly property bool canGyro: liveTarget && !!info.canGyro
     readonly property bool testingGyro: visible && group === "gyro" && canGyro && !review
     readonly property bool testOnly: (group === "vibration" || group === "gyro") && !settings
     onTestingGyroChanged: dashboard.api.setGyroTest(testingGyro)
@@ -60,11 +58,8 @@ Popup {
         case "phantom":
             return t("Nur für den G7 Pro 8K Phantom Blade Zero. Die App aktiviert die USB-Kompatibilität für Kabel (0927) und Funk (0928) jetzt und bei jedem Systemstart. Lokal angemeldete Benutzer erhalten Zugriff auf die HID-Schnittstelle der unterstützten 8K-Modelle.",
                      "Only for the G7 Pro 8K Phantom Blade Zero. The app enables USB compatibility for cable (0927) and wireless (0928) now and at each boot. Local desktop users get access to the HID interface of supported 8K models.")
-                + (info.kind === "fallback"
-                    ? t("\n\nDie Kennung 10b8 verrät die Edition nicht. Bestätige nur für die Phantom Blade Zero. XInput ist optional. Im HID-Modus kannst du ohne diese Einrichtung spielen.",
-                        "\n\nID 10b8 does not identify the edition. Confirm only for Phantom Blade Zero. XInput is optional. You can play in HID mode without this setup.")
-                    : t("\n\nStecke danach das Kabel oder den Empfänger neu ein.",
-                        "\n\nReconnect the cable or receiver afterwards."))
+                + t("\n\nStecke danach das Kabel oder den Empfänger neu ein.",
+                    "\n\nReconnect the cable or receiver afterwards.")
         case "grant":
             return t("Lokal angemeldete Benutzer erhalten Zugriff auf die HID-Schnittstelle bekannter G7 Pro 8K. Dafür ist eine Systemfreigabe nötig. Stecke den Empfänger oder das Kabel danach neu ein.",
                      "Local desktop users will get access to the HID interface of known G7 Pro 8K controllers. Your system will ask for authorization. Reconnect the receiver or cable afterwards.")
@@ -81,9 +76,6 @@ Popup {
                 + (number > 1000 ? t("\n\nÜber 1000 Hz können bei Proton-Spielen Eingabeverzögerungen auftreten.",
                                      "\n\nRates above 1000 Hz may cause input lag in Proton games.") : "")
         case "gyro":
-            if (canGyro && info.kind === "direct")
-                return t("Kippe und drehe den Controller. Der Würfel zeigt die Bewegung des Linux-Sensors. „Zentrieren“ setzt nur die Ansicht zurück.",
-                         "Tilt and rotate the controller. The cube follows the Linux motion sensor. Recenter resets the view only.")
             if (canGyro && info.experimentalMotion)
                 return t("Gyro experimentell · Diese Edition ist noch ungeprüft. Der Würfel reagiert unabhängig von der Stick-Zuordnung. „Zentrieren“ setzt nur die Ansicht zurück.",
                          "Experimental gyro · Untested on this edition. The cube works independently of stick mapping. Recenter resets the view only.")

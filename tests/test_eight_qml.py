@@ -53,7 +53,7 @@ class EightStub(QObject):
                          battery=81, charging=True, buttons=['A', 'L4', 'R5', 'Down'],
                          lx=.28, ly=-.52, rx=-.35, ry=.46, lt=.42, rt=1., settings=config,
                          message='', hint='USB 3537:1035 · 2,4 GHz', status='Verbunden · Testphase',
-                         version='0.1.0.alpha44')
+                         version='0.1.0.alpha45')
 
     def push(self, **data):
         self.data.update(data)
@@ -231,43 +231,28 @@ class EightDashboardTests(unittest.TestCase):
             self.click('Cancel')
         self.assertFalse(self.api.calls)
 
-    def test_generic_hid_shows_only_basic_controls_and_neutral_revision(self):
-        self.api.push(pid='10b8', directMode=True, verifiedHid=True, basicHid=True,
-                      hidReceiver=False, name='', kind='fallback', firmware='USB-Revision 0229',
-                      settings={}, canRead=False, canSave=False, canRevoke=False, canGyro=False)
-        self.assertEqual(self.item('ReceiverDetail').property('text'), 'USB · 3537:10b8')
-        self.assertEqual(self.item('Firmware').property('text'), 'USB-Revision 0229')
-        self.assertTrue(self.item('KeyA').isVisible())
-        self.assertTrue(self.item('KeyRight').isVisible())
-        for name in ('Battery', 'Reload', 'Profile1', 'Rate1000', 'Revoke', 'Setup', 'SetupFooter',
-                     'DirectMotion', 'Connect'):
-            self.assertFalse(self.item(name).isVisible(), name)
-        self.api.push(basicHid=False, kind='direct', canGyro=True, gyro=[1., 0., 0.])
-        self.assertTrue(self.item('KeyL4').property('pressed'))
-        self.assertTrue(self.item('DirectMotion').isVisible())
+    def test_shared_id_shows_only_the_bilingual_xinput_guide(self):
+        self.api.push(pid='10b8', name='', kind='fallback', connected=False, settings={},
+                      canRead=False, canSave=False, canRevoke=False, canSetup=False, canGyro=False,
+                      status='HID-Modus', firmware='USB-Revision 0142')
+        for de, title, keys in ((True, 'XInput erforderlich', 'Ansicht + Menü'),
+                                (False, 'XInput required', 'View + Menu')):
+            self.api.push(de=de)
+            self.assertTrue(self.item('XinputGuide').isVisible())
+            self.assertTrue(self.item('XinputImage').isVisible())
+            self.assertEqual(self.item('XinputTitle').property('text'), title)
+            self.assertEqual(self.item('XinputKeys').property('text'), keys)
+            steps = self.item('XinputSteps').property('text')
+            self.assertIn('2 Sekunden' if de else '2 seconds', steps)
+            self.assertIn('M-Taste' if de else 'M button', steps)
+            self.assertNotIn('Phantom', self.item('XinputHint').property('text'))
+            for name in ('Battery', 'Reload', 'Profile1', 'Rate1000', 'Revoke', 'Setup', 'SetupFooter',
+                         'Connect'):
+                self.assertFalse(self.item(name).isVisible(), name)
+        self.api.push(pid='1035', name='Black', kind='receiver', connected=True, canRead=True)
+        self.assertFalse(self.item('XinputGuide').isVisible())
+        self.assertTrue(self.item('Reload').isVisible())
         self.assertFalse(self.api.calls)
-
-    def test_direct_hid_is_live_without_profile_or_battery(self):
-        self.api.push(pid='10b8', directMode=True, name='', kind='direct', battery=-1, charging=False,
-                      settings={}, canRead=False, canSave=False, canRevoke=False, canGyro=True,
-                      gyro=[180.5, 0., -23.], linuxMotion=True, canSwitch=True)
-        self.assertTrue(self.item('DirectMotion').isVisible())
-        self.assertIn('180,5', self.item('DirectX').property('text'))
-        self.assertTrue(self.item('KeyL4').property('pressed'))
-        for name in ('Battery', 'Reload', 'Profile1', 'Rate1000', 'Revoke', 'Setup', 'Connect'):
-            self.assertFalse(self.item(name).isVisible(), name)
-        self.assertLessEqual(self.item('Dashboard').height(), 604)
-        self.click('En')
-        self.assertIn('180.5', self.item('DirectX').property('text'))
-        self.click('Editgyro')
-        self.assertTrue(self.item('Gyro').isVisible())
-        self.assertFalse(self.item('Confirm').isVisible())
-        self.click('GyroCenter')
-        self.assertIn('center', self.api.motion)
-        self.api.push(connected=False, canGyro=False, linuxMotion=False, gyro=[])
-        self.assertFalse(self.item('Dialog').property('visible'))
-        self.assertFalse(self.item('DirectMotion').isVisible())
-        self.assertEqual(self.api.calls, [])
 
     def test_explicit_grip_tests_keep_pending_edits(self):
         self.click('Editvibration')
@@ -524,22 +509,23 @@ class EightDashboardTests(unittest.TestCase):
             self.assertFalse(self.item('Connect').isVisible())
         self.assertFalse(self.api.calls)
 
-    def test_phantom_compatibility_requires_confirmation_on_shared_id(self):
+    def test_phantom_compatibility_requires_confirmation_and_cancels_on_shared_id(self):
         self.api.push(connected=False, canSave=False, canRead=False, canSetup=True,
-                      kind='fallback', pid='10b8', settings={}, directMode=True, verifiedHid=True)
+                      kind='unverified', pid='0928', settings={})
         self.assertFalse(self.item('Connect').isVisible())
-        self.click('SetupFooter')
+        self.click('Setup')
         self.click('Cancel')
         self.assertFalse(self.api.calls)
-        self.click('SetupFooter')
-        self.api.push(instance='B')
+        self.click('Setup')
+        self.api.push(instance='B', pid='10b8', kind='fallback', canSetup=False)
         self.assertFalse(self.item('Dialog').property('visible'))
         self.assertFalse(self.api.calls)
-        self.click('SetupFooter')
+        self.api.push(instance='C', pid='0928', kind='unverified', canSetup=True)
+        self.click('Setup')
         self.click('Confirm')
         self.assertEqual(self.api.calls, ['phantom'])
         self.api.push(canSetup=False, usbReady=True)
-        self.assertFalse(self.item('SetupFooter').isVisible())
+        self.assertFalse(self.item('Setup').isVisible())
 
     def test_phantom_setup_footer_keeps_reload_available(self):
         self.api.push(connected=False, canSave=False, canSetup=True, name='Phantom Blade Zero',

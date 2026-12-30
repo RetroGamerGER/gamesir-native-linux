@@ -4,6 +4,8 @@ import QtQuick
 // Static shell with separate caps, so live input only moves two small items.
 Item {
     id: pad
+    property real tilt: -8
+    property string imageName: ""
     property real lx: 0
     property real ly: 0
     property real rx: 0
@@ -16,7 +18,8 @@ Item {
         anchors.centerIn: parent
         width: Math.min(pad.width, pad.height * 360 / 228)
         height: width * 228 / 360
-        rotation: -8
+        objectName: pad.imageName
+        rotation: pad.tilt
         sourceSize: Qt.size(720, 456)
         source: "DesktopController.svg"
 

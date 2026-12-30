@@ -177,8 +177,8 @@ class Desktop8K(unittest.TestCase):
         self.channel.next_scan = 0
         self.wait(lambda: not self.eight.view['connected'])
         self.assertEqual(self.eight.view['firmware'], 'USB revision 0142')
-        self.assertTrue(self.eight.view['directMode'])
-        self.assertFalse(any(self.eight.view[k] for k in ('verifiedHid', 'canRead', 'canSetup')))
+        self.assertIn('View and Menu', self.eight.view['hint'])
+        self.assertFalse(any(self.eight.view[k] for k in ('canRead', 'canSetup')))
         self.pad.firmware.assert_not_called()
         self.assertFalse(self.pad.writes or self.pad.pulses)
 
@@ -299,6 +299,14 @@ class Desktop8K(unittest.TestCase):
         self.factory.assert_not_called()
         for i, pid in enumerate(sorted(WIRED | RECEIVERS), 1):
             with self.subTest(pid=pid):
+                self.info.update(pid='10b8', kind='fallback', instance='hid-' + pid,
+                                 motionDriver=False, autonomous=False)
+                self.channel.next_scan = 0
+                self.eight.poll()
+                self.wait(lambda: self.eight.task is None)
+                self.assertEqual(self.eight.view['pid'], '10b8')
+                self.assertFalse(self.eight.view['connected'] or self.eight.settings or self.eight.gyroAxes)
+                self.assertFalse(self.eight.view['canRead'] or self.eight.view['canSetup'])
                 self.info.update(pid=pid, kind='wired' if pid in WIRED else 'receiver',
                                  instance='device-' + pid, motionDriver=True, autonomous=True)
                 self.pad.active = 1 + i % 4
@@ -447,6 +455,7 @@ class Desktop8K(unittest.TestCase):
         self.assertEqual(len(self.pad.writes), 2)
 
     def test_future_preview_never_selects_writes_or_pulses(self):
+        self.enterContext(patch('eight_model.PREVIEW', frozenset({'ffff'})))
         self.info.update(pid='ffff', kind='preview')
         self.open()
         self.connect()
@@ -580,111 +589,64 @@ class Desktop8K(unittest.TestCase):
             self.assertFalse(model.testing_gyro)
         self.assertFalse(self.pad.writes)
 
-    def test_direct_receiver_requires_no_hid_setup_and_resets_on_sleep(self):
-        self.info.update(kind='direct', pid='10b8', directCapable=True, motionDriver=True,
-                         autonomous=True, motionRevision='0137', name='')
-        native = Mock()
-        self.channel.direct = Mock(return_value=native)
-        gyro = [0., 90., 0.]
-        native.sample.side_effect = lambda: dict(EMPTY, **self.info, connected=True, error='',
-                                                 buttons=['A', 'R4'], gyro=gyro,
-                                                 linuxMotion=True, linuxMotionState='live',
-                                                 motion=[(time.monotonic(), gyro)])
-        self.open('missing', installed=TARGET)
-        self.wait(lambda: self.eight.view['canGyro'])
-        self.assertIn('HID', self.eight.view['status'])
-        self.assertIn('ausschalten', self.eight.view['motionHint'])
-        self.assertEqual(self.eight.view['battery'], -1)
-        self.assertEqual(self.eight.view['settings'], {})
-        self.assertFalse(any(self.eight.view[k] for k in ('canRead','canSave','canGrant','canRevoke','canSetup')))
-        self.eight.reload()
-        self.eight.save(dict(rate=500))
-        self.eight.selectProfile(2)
-        self.eight.setupUsb()
-        self.eight.grant()
-        self.eight.revoke()
-        self.eight.pulse('left')
-        self.assertFalse(self.eight.action)
-        self.channel.direct.assert_called_once()
-        self.engine.window.findChild(QObject, 'eightEditgyro').click()
-        self.wait(lambda: self.eight.gyroAxes and self.eight.gyroAxes[6] > .05)
-        self.info.update(kind='idle', pid='0575', instance='asleep')
-        self.channel.next_scan = 0.
-        self.wait(lambda: not self.eight.view['connected'])
-        self.assertFalse(self.eight.view['canGyro'] or self.eight.gyroAxes or self.eight.view['buttons'])
-        self.factory.assert_not_called()
-        native.close.assert_called_once()
-        self.access.authorize.assert_not_called()
-
-    def test_unrecognized_revision_keeps_basic_inputs_without_authorization_or_upgrade(self):
-        self.info.update(kind='fallback', pid='10b8', basicHid=True, usbRevision='0229', name='')
-        native = Mock()
-        self.channel.direct = Mock(return_value=native)
-        native.sample.return_value = dict(EMPTY, connected=True, error='', buttons=['A'], lx=.4)
-        self.open('repair', version=TARGET, installed='0.1.0.alpha3-41', auto_update=True)
-        self.wait(lambda: self.eight.view['connected'])
-        view = self.eight.view
-        self.assertTrue(view['basicHid'] and view['verifiedHid'] and view['directMode'])
-        self.assertEqual(view['firmware'], 'USB-Revision 0229')
-        self.assertEqual(view['buttons'], ['A'])
-        self.assertEqual(view['lx'], .4)
-        self.assertIn('Linux', view['hint'])
-        self.assertNotIn('Treiber', view['hint'])
-        self.assertFalse(any(view[k] for k in ('hidReceiver', 'canSetup', 'canRead', 'canSave', 'canGyro',
-                                              'canGrant', 'canRevoke')))
-        self.eight.setupUsb()
-        self.eight.save(dict(rate=500))
-        self.eight.reload()
-        self.eight.pulse('left')
-        self.setup.setLanguage('en')
-        self.assertEqual(self.eight.view['firmware'], 'USB revision 0229')
-        self.assertIn('standard Linux inputs', self.eight.view['hint'])
-        self.assertFalse(self.eight.action or self.setup.review)
-        self.factory.assert_not_called()
-        self.access.authorize.assert_not_called()
-
-    def test_0137_existing_direct_driver_needs_no_upgrade(self):
-        self.info.update(kind='fallback', pid='10b8', usbRevision='0137', directCapable=True)
-        self.open('repair', version=TARGET, installed='0.1.0.alpha3-40', auto_update=True)
-        self.assertEqual(self.eight.view['firmware'], 'Empfänger · USB-Revision 0137')
-        self.assertIn('inaktiv', self.eight.view['hint'])
-        self.assertNotIn('Reparieren', self.eight.view['hint'])
-        self.assertFalse(self.setup.review)
-        self.access.authorize.assert_not_called()
-
-    def test_direct_candidate_before_install_uses_review_not_hid(self):
-        self.info.update(kind='fallback', pid='10b8', directCapable=True, usbRevision='0137')
-        self.open()
-        self.assertIn('-40', self.eight.view['hint'])
-        self.assertFalse(self.eight.view['canGrant'])
-        self.assertFalse(self.engine.window.findChild(QObject, 'eightReload').isVisible())
-        self.engine.window.findChild(QObject, 'eightSwitch').click()
-        self.wait(lambda: not self.setup.job)
-        self.assertIn('install', self.setup.actions())
-        self.factory.assert_not_called()
-        self.access.authorize.assert_not_called()
-
-    def test_direct_candidate_can_review_previous_driver_upgrade(self):
-        self.info.update(kind='fallback', pid='10b8', directCapable=True, usbRevision='0142')
-        self.open('repair', version=TARGET, installed='0.1.0.alpha3-41', auto_update=True)
+    def test_shared_hid_is_guidance_only_by_revision_and_with_old_driver(self):
+        self.info.update(pid='10b8', kind='fallback', name='', usbRevision='0142')
+        self.access.usb_status.return_value = 'ready'
+        self.access.installed.return_value = True
+        self.open('repair', version=TARGET, installed='0.1.0.alpha3-42', auto_update=True)
         self.assertTrue(self.eight.visible)
-        self.assertIn('-42', self.eight.view['hint'])
-        switch = self.engine.window.findChild(QObject, 'eightSwitch')
-        self.assertIn(switch.property('text'), self.eight.view['hint'])
-        self.assertIn('Treiber verwalten', self.eight.view['hint'])
-        self.setup.setLanguage('en')
-        self.assertIn('driver -42', self.eight.view['hint'])
-        self.assertIn(switch.property('text'), self.eight.view['hint'])
-        self.assertFalse(self.eight.view['connected'] or self.setup.review)
-        hint = self.eight.view['hint']
-        switch.click()
-        self.wait(lambda: not self.setup.job)
-        self.assertIn('repair', self.setup.actions())
-        for button in ('compactManage', 'compactRepair'):
-            action = self.engine.window.findChild(QObject, button)
-            self.assertIn(action.property('text'), hint)
-            action.click()
-        self.wait(lambda: self.setup.review == 'repair')
+        self.eight.timer.stop()
+        for revision in ('0137', '0142', '0229', '0242', 'ff00', ''):
+            with self.subTest(revision=revision):
+                self.info.update(instance='new' + revision, usbRevision=revision)
+                self.channel.next_scan = 0
+                for _ in range(2):
+                    self.eight.poll()
+                    self.wait(lambda: self.eight.task is None)
+                view = self.eight.view
+                self.assertEqual(view['firmware'], 'USB-Revision ' + revision if revision else '')
+                self.assertEqual(view['name'], '')
+                self.assertIn('Ansicht und Menü', view['hint'])
+                self.assertNotIn('Phantom', view['hint'])
+                self.assertFalse(any(view[k] for k in ('canRead', 'canSave', 'canGrant', 'canRevoke',
+                                                       'canSetup', 'canGyro', 'settings', 'connected')))
+                self.eight.setupUsb()
+                self.eight.reload()
+                self.eight.selectProfile(2)
+                self.eight.save(dict(rate=500))
+                self.eight.pulse('left')
+                self.eight.grant()
+                self.eight.revoke()
+                self.assertFalse(self.eight.action or self.setup.review or self.setup.auto_install)
+        self.factory.assert_not_called()
+        self.access.authorize.assert_not_called()
+
+    def test_shared_id_rejects_all_explicit_commands(self):
+        self.info.update(pid='10b8', kind='fallback', usbRevision='0142')
+        for action in ('grant', 'revoke', 'phantom', 'load', 'pulse', 'profile', 'save'):
+            with self.subTest(action=action):
+                _, sample, settings, note, _ = self.channel.run(self.info.copy(), action)
+                self.assertEqual(note, 'unverified')
+                self.assertFalse(sample['connected'] or settings)
+        self.factory.assert_not_called()
+        self.access.authorize.assert_not_called()
+
+    def test_known_id_with_incompatible_interfaces_never_opens_controls(self):
+        self.info.update(pid='1035', kind='unverified', instance='')
+        self.open()
+        self.eight.timer.stop()
+        for pid in sorted(WIRED | RECEIVERS):
+            with self.subTest(pid=pid):
+                self.info.update(pid=pid)
+                self.channel.next_scan = 0
+                self.eight.poll()
+                self.wait(lambda: self.eight.task is None)
+                view = self.eight.view
+                self.assertIn('XInput', view['status'])
+                self.assertFalse(any(view[k] for k in ('canRead', 'canSave', 'canGrant', 'canGyro', 'connected')))
+                self.assertEqual(view['canSetup'], pid in ('0927', '0928'))
+                self.eight.reload()
+                self.eight.grant()
         self.factory.assert_not_called()
         self.access.authorize.assert_not_called()
 
@@ -694,74 +656,16 @@ class Desktop8K(unittest.TestCase):
         self.assertIn('Linux-Gyro inaktiv', self.eight.view['motionHint'])
         self.assertNotIn('-40', self.eight.view['motionHint'])
 
-    def test_direct_recovers_from_missing_evdev_permission_without_hid_authorization(self):
-        self.info.update(kind='direct', pid='10b8', directCapable=True, motionDriver=True,
-                         autonomous=True, motionRevision='0137', name='')
-        native = Mock()
-        self.channel.direct = Mock(return_value=native)
-        native.sample.return_value = dict(EMPTY, error='permission')
-        self.open('missing', installed=TARGET)
-        self.wait(lambda: self.eight.view['needsAccess'])
-        self.assertIn('Linux-Gamepad', self.eight.view['hint'])
-        self.assertFalse(self.eight.view['canGrant'])
-        native.sample.return_value = dict(EMPTY, **self.info, connected=True, error='', buttons=['R5'])
-        self.eight.poll()
-        self.wait(lambda: self.eight.view['connected'])
-        self.assertFalse(self.eight.view['needsAccess'] or self.eight.view['canGyro'])
-        self.assertEqual(self.eight.view['buttons'], ['R5'])
-        self.assertIn('Linux-Sensor', self.eight.view['hint'])
-        self.factory.assert_not_called()
-        self.access.authorize.assert_not_called()
-
-    def test_setup_fallback_only_changes_usb_after_consent(self):
-        self.info.update(pid='10b8', kind='fallback', directCapable=True, usbRevision='0142')
-        self.open()
-        self.eight.poll()
-        self.wait(lambda: self.eight.view['canSetup'])
-        self.assertIn('-42', self.eight.view['hint'])
-        self.access.authorize.assert_not_called()
-        self.access.authorize.side_effect = EightError('cancelled')
-        self.eight.setupUsb()
-        self.ready()
-        self.assertEqual(self.eight.note, 'cancelled')
-        self.assertFalse(self.eight.view['usbReady'])
-        self.access.authorize.side_effect = None
-        self.access.usb_status.return_value = 'ready'
-        self.eight.setupUsb()
-        self.ready()
-        self.assertTrue(self.eight.view['usbReady'])
-        self.assertNotIn('2 Sekunden', self.eight.view['hint'])
-        self.assertFalse(self.eight.view['canRead'])
-        self.factory.assert_not_called()
-        self.info.update(pid='0928', kind='receiver', instance='fresh')
-        self.eight.poll()
-        self.wait(lambda: self.eight.view['connected'])
-        self.factory.assert_called_once_with(self.info)
-
     def test_changed_device_prevents_usb_setup(self):
-        self.info.update(pid='10b8', kind='fallback', directCapable=True, usbRevision='0142')
+        self.info.update(pid='0928', kind='unverified')
         self.open()
         self.eight.poll()
         self.wait(lambda: self.eight.view['canSetup'])
-        self.info.update(pid='1034', kind='wired', instance='fresh')
+        self.info.update(pid='10b8', kind='fallback', instance='fresh')
         self.eight.setupUsb()
         self.ready()
         self.access.authorize.assert_not_called()
         self.assertFalse(self.eight.view['canSetup'])
-
-    def test_existing_optional_xinput_setup_can_be_removed_from_verified_hid(self):
-        self.info.update(pid='10b8', kind='fallback', directCapable=True, usbRevision='0142')
-        self.access.usb_status.return_value = 'ready'
-        self.open()
-        self.wait(lambda: self.eight.view['canRevoke'])
-        self.access.authorize.assert_not_called()
-        self.access.usb_status.return_value = 'missing'
-        self.eight.revoke()
-        self.ready()
-        self.access.authorize.assert_called_once_with(False)
-        self.assertFalse(self.eight.view['canRevoke'])
-        self.assertTrue(self.eight.view['canSetup'])
-        self.factory.assert_not_called()
 
     def test_10b8_only_diagnosis_until_verified_usb_lifetime(self):
         self.info.update(pid='10b8', kind='fallback')

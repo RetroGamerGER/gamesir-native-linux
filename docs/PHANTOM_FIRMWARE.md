@@ -1,28 +1,41 @@
-# Phantom Blade Zero · Control Center alpha44 and driver -42
+# G7 Pro 8K · Control Center alpha45 and driver -43
 
-## Direct HID input over the receiver
+## XInput for every listed edition
 
-This local build keeps the receiver in HID mode (`3537:10b8`). The
-[driver](../experimental/gs8_motion/README.md) handles the extended reports
-independently of the app. A compatible gamepad and a paired motion sensor
-appear as Linux input devices. The app reads their state automatically.
-The gyro view requires a live, matching sensor. If only the gamepad can be
-read, its inputs remain available.
+Use the USB cable or 2.4 GHz receiver. If the app shows **XInput required**,
+hold **View + Menu** together for **2 seconds** and release both. These are
+the two small buttons to the left and right of the GameSir logo. Leave M
+alone. The app shows their position and automatically opens the controls
+when it detects XInput. The guide is available in English and German.
 
-| Connection and observed capability | What the app can show |
-| --- | --- |
-| Standard HID gamepad with matching layout, any USB revision | Ordinary buttons, sticks, triggers and D-pad via Linux |
-| Verified extended Linux input | Standard controls and separate L4/R4/L5/R5 buttons |
-| Matching live motion sensor | Gyro axes and the 3D cube |
-| Unrecognized layout or another product sharing the ID | USB diagnostics only |
+| G7 Pro 8K edition | XInput cable | XInput receiver |
+| --- | --- | --- |
+| Nioh 3 | `10c7` | `10c8` |
+| Aimlabs | `10c5` | `10c6` |
+| Royal2 | `1032` | `1033` |
+| Championship | `10b7` | `10b9` |
+| Black | `1034` | `1035` |
+| White | `0913` | `0914` |
+| Phantom Blade Zero | `0927` | `0928` |
 
-The controller and receiver can have different firmware versions. The app
-treats the USB revision as device metadata. On HID it cannot confirm the
-paired controller firmware, battery status, profile, polling rate or motor
-controls. Use the existing XInput path for these features. There is no
-automatic change of USB mode or firmware.
+The shared HID identity `3537:10b8` does not identify an edition. The app
+uses USB metadata only and shows the same guide on every revision. There
+is no HID mode activation, input reader, automatic USB switch, setup prompt
+or firmware update on this identity. The [driver](../experimental/gs8_motion/README.md)
+leaves it with Linux. A generic Switch ID alone cannot identify a GameSir.
 
-## Evidence and limits
+In XInput mode, interface 0 carries the controls and the separate vendor
+HID interface 1 still provides settings and sensor reports. The app checks
+both interfaces before opening a session. The table lists recognised IDs.
+Physical evidence below concerns the Phantom Blade Zero. The other editions
+remain experimental. The regular G7 Pro uses its own native driver.
+
+**Upgrading from an older test build** — if a previous driver still owns a
+`10b8` receiver, turn off the controller before updating. The receiver can
+stay connected. This prevents a live extended stream from being left with
+the generic HID driver. No extra action is needed for an idle receiver.
+
+## Earlier alpha44 and driver -42 HID observations
 
 On a physical Phantom Blade Zero with receiver revision `0142`, the existing
 decoder accepted 77,531 of 77,532 reports in a separate Linux measurement.
@@ -30,17 +43,14 @@ One report failed validation. All four stick axes, both triggers, the D-pad,
 the standard controls, the upper L5/R5 and rear L4/R4 buttons, and three
 axes each of gyro and acceleration were observed. Profile and firmware
 queries on the second interface produced no usable response. These are
-observations before the new package was installed, not an end-to-end test
-of this build.
+observations from a separate test before installing -42.
 
 After the extended reader closed, ordinary Linux input remained silent
 for 33 seconds despite button and stick movement. Power cycling the
 controller restored A, B and all four stick axes with the receiver still
-plugged in. The driver therefore limits the start request to the two
-measured receiver revisions `0137` and `0142` with verified interfaces
-and report descriptors. Other revisions retain the existing Linux driver.
-The app can use their standard input without sending a command. An unknown
-revision alone does not establish support for extended reports.
+plugged in. The earlier -42 driver limited the start request to the two
+measured receiver revisions `0137` and `0142`. Driver -43 removes this
+request entirely.
 
 ## Earlier alpha43 and driver -41 snapshot
 

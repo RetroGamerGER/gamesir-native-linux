@@ -319,7 +319,7 @@ class Compact(unittest.TestCase):
         updater = Mock()
         updater.run.side_effect = ['local', 'cancelled']
         self.update.return_value = ({'app': {'version': FUTURE},
-                                     'driver': {'version': '0.1.0.alpha3-43'}}, b'future')
+                                     'driver': {'version': '0.1.0.alpha3-44'}}, b'future')
         self.open(updater=updater)
         self.model.setAutomaticUpdates(False)
         self.panel.action('updates')
@@ -353,7 +353,7 @@ class Compact(unittest.TestCase):
     def test_unverified_or_wrong_version_never_prompts(self):
         self.open(fixture('repair', installed=PREVIOUS, auto_update=False))
         self.assertFalse(self.controller.writes)
-        for changes in (dict(installed=TARGET), dict(installed='0.1.0.alpha3-43'),
+        for changes in (dict(installed=TARGET), dict(installed='0.1.0.alpha3-44'),
                         dict(installed='0.1.0.alpha3-20.2'), dict(distribution='arch'),
                         dict(error='host_changed'), dict(actions=[]), dict(fingerprint='')):
             self.model.auto_install = True
@@ -410,7 +410,7 @@ class Compact(unittest.TestCase):
         self.assertFalse(self.model.view['canInstall'])
 
     def test_newer_is_read_only_even_with_bogus_actions(self):
-        self.open(fixture('newer', installed='0.1.0.alpha3-43', tmr=True, actions=['remove', 'repair', 'pause']))
+        self.open(fixture('newer', installed='0.1.0.alpha3-44', tmr=True, actions=['remove', 'repair', 'pause']))
         self.wait(lambda: self.panel.view['connected'])
         for action in ('calibrate', 'vibration', 'pause', 'resume', 'steam', 'gamescope'):
             self.panel.action(action)

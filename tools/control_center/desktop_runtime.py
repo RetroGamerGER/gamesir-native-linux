@@ -18,7 +18,7 @@ import time
 
 from artifacts import BackendError
 from desktop_plan import (HISTORY, LOCAL_27, LOCAL_29, LOCAL_33, LOCAL_34, PUBLIC_28, PUBLIC_30,
-                          PUBLIC_31, PUBLIC_32, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, TARGET)
+                          PUBLIC_31, PUBLIC_32, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42, TARGET)
 from desktop_tmr import INTEGRATIONS
 from g7_family import EXPERIMENTAL_PIDS, matches_experimental_receiver
 from package_host import ENV, MODINFO, checked_executable, command, protected, read
@@ -88,8 +88,8 @@ def _service(version=None):
         if version is None:
             _require(digest in (UNIT_SHA256, PREVIOUS_UNIT_SHA256))
         else:
-            _require((version in (LOCAL_39, LOCAL_40, LOCAL_41, TARGET) and digest == UNIT_SHA256) or
-                     (version not in (LOCAL_39, LOCAL_40, LOCAL_41) and version in HISTORY and digest == PREVIOUS_UNIT_SHA256))
+            _require((version in (LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42, TARGET) and digest == UNIT_SHA256) or
+                     (version not in (LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42) and version in HISTORY and digest == PREVIOUS_UNIT_SHA256))
     return state
 
 
@@ -104,7 +104,7 @@ def _module(kernel, base, version):
     magic = command([*args, 'vermagic', 'gs_native']).split()
     if native != base or magic[:1] != [kernel]:
         return None
-    if version in (LOCAL_39, LOCAL_40, LOCAL_41, TARGET):
+    if version in (LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42, TARGET):
         # Both modules must match the specific installed package revision.
         revision = version.rsplit('-', 1)[1]
         _require(command([*args, 'gamesir_package', 'gs_native']) == revision and
@@ -131,9 +131,9 @@ def _matches(loaded, base, source, version):
     required = PIDS
     if version in (PUBLIC_32, LOCAL_33, LOCAL_34, PUBLIC_35, PUBLIC_36):
         required = SUNSET_PIDS
-    elif version in HISTORY and version not in (PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41):
+    elif version in HISTORY and version not in (PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42):
         required = DD2_PIDS if version in (LOCAL_27, PUBLIC_28, LOCAL_29, PUBLIC_30, PUBLIC_31) else LEGACY_PIDS
-    if version in (PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, TARGET):
+    if version in (PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42, TARGET):
         try:
             if read(MODULE / 'parameters' / 'profile_abi', 10) != '1':
                 return False
@@ -141,7 +141,7 @@ def _matches(loaded, base, source, version):
             return False
     return (bool(source) and loaded == (base, source) and
             all((DRIVER / ('acquire_' + pid)).is_file() for pid in required)
-            and (version not in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, TARGET) or all((DRIVER / ('return_xpad_' + pid)).is_file() for pid in required)))
+            and (version not in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42, TARGET) or all((DRIVER / ('return_xpad_' + pid)).is_file() for pid in required)))
 
 
 def _receiver(manager=None):
@@ -360,13 +360,13 @@ def pre_change(action, installed):
 
 def _pause_return(reply, version=TARGET):
     """Only classify a complete, idle scan from the authenticated manager."""
-    if version not in (LOCAL_34, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, TARGET):
+    if version not in (LOCAL_34, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42, TARGET):
         return 'returned' if reply.get('returned') is True else None
     if (reply['paused'] is not True or reply.get('scan_error') != '' or reply.get('port_errors') != {}
             or reply.get('upgrade_ready') is not False or type(reply.get('tmr')) is not dict
             or reply['tmr'].get('busy_ports') != []):
         return None
-    allowed = PIDS if version in (PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, TARGET) else SUNSET_PIDS
+    allowed = PIDS if version in (PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42, TARGET) else SUNSET_PIDS
     blocked = False
     for port, entry in reply['devices'].items():
         product = entry.get('pid')
@@ -381,7 +381,7 @@ def _pause_return(reply, version=TARGET):
               or entry.get('observed_driver') != 'xpad'):
             return None
         elif product in HANDOVER_PIDS and (
-                version not in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, TARGET) or entry.get('xpad_confirmed') is not True
+                version not in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42, TARGET) or entry.get('xpad_confirmed') is not True
                 or entry.get('end_confirmed') is not True or entry.get('error') != ''
                 or entry.get('origin_pid') not in (product, '100a')):
             return None
@@ -499,14 +499,14 @@ def manager_change(action, kernel, version, progress, *, prior_paused):
             _require(result['state'] in ('ready', 'waiting'), 'verification_failed')
             return result
         desired = action == 'pause' if action in ('pause', 'resume') else prior_paused
-        if action == 'resume' and version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41):
+        if action == 'resume' and version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42):
             _require(prior_paused and any(e.get('pid') in HANDOVER_PIDS and e.get('xpad_confirmed') is True
                                           for e in reply['devices'].values()), 'receiver_blocked')
         if desired != prior_paused:
-            if action == 'resume' and version in (LOCAL_34, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, TARGET):
+            if action == 'resume' and version in (LOCAL_34, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42, TARGET):
                 _verify_resume(reply, unit, version)
             progress('activating')
-            pause = 'pause' if version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, TARGET) else 'release'
+            pause = 'pause' if version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42, TARGET) else 'release'
             reply = _manager(pid, pause if desired else 'resume')
             _require(reply['paused'] is desired, 'activation_failed')
         progress('verifying')
@@ -522,7 +522,7 @@ def manager_change(action, kernel, version, progress, *, prior_paused):
         reply = _manager(pid)
         _require(reply['paused'] is desired and _service(version)['MainPID'] == str(pid)
                  and (action != 'pause' or _pause_return(reply, version) == 'returned'), 'verification_failed')
-        if action == 'pause' and version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, TARGET):
+        if action == 'pause' and version in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42, TARGET):
             _verify_xpad(reply, _saved())
         result = _health(kernel, version, reply)
         _require(result['state'] in ('ready', 'waiting', 'missing', 'active', 'paused'), 'verification_failed')

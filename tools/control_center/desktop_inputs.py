@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Passive, unprivileged snapshots of a native G7 Pro and its optional gyro.
 
-Follow verified inputs below the selected USB interface. Never scan /dev/input.
-EVIOCG* snapshots work even when a button was held before launch or the evdev
-queue overflowed. No grabs, event stream processing, writes or receiver control.
+Only follow gs_native bindings, never scan /dev/input. EVIOCG* snapshots work
+even when a button was held before launch or the evdev queue overflowed. No
+grabs, event stream processing, writes, helper, or receiver control.
 """
 from dataclasses import dataclass
 import fcntl
@@ -195,9 +195,9 @@ def _stick(value):
     return value / (32768 if value < 0 else 32767)
 
 
-def _controls(fd, trigger_max=1023):
+def _controls(fd):
     x, y, rx, ry = (_axis(fd, code, -32768, 32767) for code in (0, 1, 3, 4))
-    lt, rt = (_axis(fd, code, 0, trigger_max) / trigger_max for code in (2, 5))
+    lt, rt = (_axis(fd, code, 0, 1023) / 1023 for code in (2, 5))
     horizontal, vertical = (_axis(fd, code, -1, 1) for code in (16, 17))
     keys = int.from_bytes(_get(fd, 0x18, 96), 'little')  # EVIOCGKEY(KEY_CNT / 8)
     buttons = [label for code, label in KEYS.items() if keys & (1 << code)]
@@ -211,12 +211,8 @@ def _controls(fd, trigger_max=1023):
 
 
 class _Input:
-    def __init__(self, receiver, pad=None, *, basic=False):
-        direct = receiver.pid == '10b8'
-        name = MOTION if pad else 'GameSir G7 Pro 8K' if direct else PAD
-        if basic:
-            _require(direct and not pad)
-            name = 'GameSir-G7 Pro 8K'
+    def __init__(self, receiver, pad=None):
+        name = MOTION if pad else PAD
         self.event = receiver.event(name)
         self.identity = _identity(self.event)
         parent = self.event.parent
@@ -227,13 +223,7 @@ class _Input:
         else:
             _require(self.phys.startswith('usb-') and self.phys.endswith('/input0'))
             prefix = 'gsn-' + receiver.interface.name + '-'
-            if basic:
-                # The generic HID driver does not create a gs8 pairing ID.
-                _require(not self.uniq.startswith('gsn-'))
-            elif direct:
-                _require(re.fullmatch(re.escape(prefix) + '[0-9a-f]{16}', self.uniq))
-            else:
-                _require(not self.uniq or re.fullmatch(re.escape(prefix) + '[1-9][0-9]*', self.uniq))
+            _require(not self.uniq or re.fullmatch(re.escape(prefix) + '[1-9][0-9]*', self.uniq))
         self.node = INPUT / self.event.name
         self.info = self.node.lstat()
         _require(stat.S_ISCHR(self.info.st_mode) and os.major(self.info.st_rdev) == 13)
@@ -270,154 +260,6 @@ def _empty(error, receiver):
     return dict(connected=False, error=error, port=receiver.port if receiver else '',
                 pid=receiver.pid if receiver else '', instance='', battery=-1, buttons=[], gyro=[],
                 lx=0., ly=0., rx=0., ry=0., lt=0., rt=0.)
-
-
-# The same PID can also describe a different product or a wired fallback.
-# Only these two measured report descriptors define the basic gamepad format.
-_BASIC_HASHES = (
-    '98660523bfa80c1f97c8dac159b69dbd58c3edec7b2c2ebc4d567452747ca0df',
-    '2dd0865b1f3b93b5861a59f25f9b3c4ee30ad04551e768824a633d2717f9b09e',
-)
-
-
-def _basic_gamepad(usb):
-    _require(INTERFACE.fullmatch(usb.name + ':1.0') and
-             [_text(usb / name) for name in ('idVendor', 'idProduct', 'product', 'speed',
-                                              'bConfigurationValue', 'authorized')] ==
-             ['3537', '10b8', 'GameSir-G7 Pro 8K', '12', '1', '1'])
-    interfaces = [usb / f'{usb.name}:1.{i}' for i in range(2)]
-    _require(sorted(usb.glob(usb.name + ':*')) == interfaces)
-    for i, interface in enumerate(interfaces):
-        _require(not interface.is_symlink() and (interface / 'driver').readlink().name == 'usbhid')
-        _require(tuple(int(_text(interface / key), 16) for key in
-                       ('bInterfaceNumber', 'bAlternateSetting', 'bInterfaceClass',
-                        'bInterfaceSubClass', 'bInterfaceProtocol', 'authorized')) == (i, 0, 3, 0, 0, 1))
-        endpoints = sorted(tuple(int(_text(ep / k), 16) for k in
-                                 ('bEndpointAddress', 'bmAttributes', 'wMaxPacketSize'))
-                           for ep in interface.glob('ep_??'))
-        _require(endpoints == [(2 + 2 * i, 3, 64), (0x82 + 2 * i, 3, 64)])
-        hid, = interface.glob('0003:3537:10B8.*')
-        _require(not hid.is_symlink() and (hid / 'driver').readlink().name == 'hid-generic')
-        with (hid / 'report_descriptor').open('rb') as source:
-            _require(hashlib.sha256(source.read(4097)).hexdigest() == _BASIC_HASHES[i])
-        if i == 0:
-            gamepad = hid
-    return gamepad
-
-
-def basic_hid_layout(usb):
-    """Metadata only. No firmware allowlist for the system's standard gamepad."""
-    try:
-        _basic_gamepad(usb)
-        return True
-    except ERRORS:
-        return False
-
-
-class BasicHidInputs:
-    """Read the stock IF0 joystick. Never open HID, keyboard or mouse devices."""
-
-    def __init__(self, usb, instance):
-        _require(os.geteuid() and usb.parent == USB and instance and
-                 _basic_instance(usb) == instance)
-        hid = _basic_gamepad(usb)
-        self.usb = usb
-        self.receiver = _Receiver(hid, usb.name, '10b8', _identity(hid), instance)
-        self.pad = None
-
-    def close(self):
-        if self.pad:
-            self.pad.close()
-            self.pad = None
-
-    def _check(self):
-        hid = self.receiver.interface
-        _require(self.receiver.identity == _identity(hid) and
-                 (hid / 'driver').readlink().name == 'hid-generic' and
-                 (hid.parent / 'driver').readlink().name == 'usbhid' and
-                 _basic_instance(self.usb) == self.receiver.instance)
-        if self.pad:
-            self.pad.check()
-
-    def sample(self):
-        self._check()
-        if not self.pad:
-            self.pad = _Input(self.receiver, basic=True)
-        fd = self.pad.fd
-        # HID Generic exposes X/Y/Z/Rz, Brake/Gas and a discrete hat.
-        def stick(code):
-            value = _axis(fd, code, 0, 255) - 128
-            return value / (128 if value < 0 else 127)
-
-        def trigger(code):
-            # Use the range published by Linux, independent of the USB revision.
-            value, low, high, _, _, _ = struct.unpack('=6i', _get(fd, 0x40 + code, 24))
-            _require(0 <= low < high <= 65535 and low <= value <= high)
-            return (value - low) / (high - low)
-
-        keys = int.from_bytes(_get(fd, 0x18, 96), 'little')
-        buttons = [label for code, label in KEYS.items() if 304 <= code <= 318 and keys & (1 << code)]
-        for code, negative, positive in ((16, 'Left', 'Right'), (17, 'Up', 'Down')):
-            value = _axis(fd, code, -1, 1)
-            if value:
-                buttons.append(negative if value < 0 else positive)
-        controls = dict(lx=stick(0), ly=-stick(1), rx=stick(2), ry=-stick(5),
-                        lt=trigger(10), rt=trigger(9), buttons=buttons)
-        self._check()
-        return controls
-
-
-def _basic_instance(usb):
-    # Use the app's USB lifetime token, not a serial number or just the port.
-    from eight_hid import _instance, EightError
-    try:
-        return _instance(usb, '10b8')[0]
-    except EightError as exc:
-        raise ValueError('USB identity changed') from exc
-
-
-class DirectInputs:
-    """Read the paired inputs of one verified 10b8 interface. No hidraw access."""
-
-    def __init__(self, usb, instance):
-        interface = usb / (usb.name + ':1.0')
-        self.receiver = _Receiver(interface, usb.name, '10b8', _identity(interface), instance)
-        self.pad = self.sensor = None
-
-    def close(self):
-        for handle in (self.sensor, self.pad):
-            if handle:
-                handle.close()
-        self.pad = self.sensor = None
-
-    def _check(self):
-        interface = self.receiver.interface
-        _require(os.geteuid() and self.receiver.identity == _identity(interface)
-                 and (interface / 'driver').readlink().name == 'gs8_motion')
-        if self.pad:
-            self.pad.check()
-
-    def sample(self, motion):
-        self._check()
-        if not self.pad:
-            self.pad = _Input(self.receiver)
-        data = _controls(self.pad.fd, 255)
-        if motion:
-            try:
-                if not self.sensor:
-                    self.sensor = _Input(self.receiver, self.pad)
-                self.sensor.check()
-                gyro = [_axis(self.sensor.fd, code, -2048000, 2048000, 1000) / 1000
-                        for code in (3, 4, 5)]
-                self.sensor.check()
-                data.update(gyro=gyro, motion=[(time.monotonic(), gyro)])
-            except ERRORS:
-                # Missing or mismatched sensors must never hide valid pad input.
-                if self.sensor:
-                    self.sensor.close()
-                    self.sensor = None
-        self._check()
-        return data
 
 
 class LiveReader:

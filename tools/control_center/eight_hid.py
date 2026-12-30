@@ -35,9 +35,6 @@ _PAIRS = (
 WIRED = frozenset(a for _, a, b in _PAIRS)
 RECEIVERS = frozenset(b for _, a, b in _PAIRS)
 PHANTOM = frozenset(('0927', '0928'))
-# Revisions with a measured extended-input request. Others can still supply
-# basic Linux input or an already verified kernel pair, without any command.
-DIRECT_REVISIONS = frozenset(('0137', '0142'))
 EXPERIMENTAL_MOTION = (WIRED | RECEIVERS) - PHANTOM
 PREVIEW = frozenset()
 _NAMES = {pid: name for name, a, b in _PAIRS for pid in (a, b)}
@@ -73,13 +70,12 @@ def _instance(device, pid):
     return hashlib.sha256(value.encode()).hexdigest(), devnum
 
 
-def _motion_layout(device, *, direct=False):
-    """Verify the two interfaces. 10b8 has HID rather than XInput on IF0."""
+def _motion_layout(device):
+    """Require XInput on IF0 alongside the 8K vendor HID interface."""
     interfaces = [device / f'{device.name}:1.{i}' for i in (0, 1)]
     _require(_text(device / 'bConfigurationValue') == '1' and
              sorted(device.glob(device.name + ':*')) == interfaces, 'unverified')
     expected = (
-        (('usbhid', 'gs8_motion'), (0, 0, 3, 0, 0), [(2, 3, 64), (0x82, 3, 64)]) if direct else
         (('xpad', 'gs8_motion'), (0, 0, 0xff, 0x5d, 1), [(2, 3, 32), (0x82, 3, 32)]),
         (('usbhid',), (1, 0, 3, 0, 0), [(4, 3, 64), (0x84, 3, 64)]),
     )
@@ -136,30 +132,6 @@ def _state(device):
         return ''
 
 
-def _direct_owner(device):
-    """10b8 is shared. Only expose the measured full-speed receiver layout.
-
-    The kernel checks the IF0 report format during handoff. The app never
-    accesses a raw HID interface, even when the kernel driver is absent.
-    """
-    try:
-        interfaces = [device / f'{device.name}:1.{i}' for i in (0, 1)]
-        if (_text(device / 'speed') == '12'
-                and _text(device / 'product') == 'GameSir-G7 Pro 8K'
-                and all(_text(path / 'authorized') == '1' for path in (device, *interfaces))
-                and all(int(_text(path / f'ep_{ep:02x}' / 'bInterval'), 16) == (10 if ep == 2 else 1)
-                        for path, pair in zip(interfaces, ((2, 0x82), (4, 0x84))) for ep in pair)):
-            owner = _motion_layout(device, direct=True)
-            if owner == 'gs8_motion':
-                return owner if _autonomous(device) else ''
-            from desktop_inputs import basic_hid_layout
-            if basic_hid_layout(device):
-                return owner
-    except (OSError, ValueError, EightError):
-        pass
-    return ''
-
-
 def _candidate(device):
     if not PORT.fullmatch(device.name) or _text(device / 'idVendor').lower() != '3537':
         return None
@@ -193,16 +165,10 @@ def _candidate(device):
     owner = ''
     try:
         if pid in _NAMES:
-            try:
-                owner = _motion_layout(device)
-            except (OSError, ValueError, EightError):
-                if pid in PHANTOM:
-                    raise
-                # The six earlier profiles independently verify vendor HID.
-                # A different XInput layout may not enable the sensor path.
+            owner = _motion_layout(device)
         instance, number = _instance(device, pid)
     except (OSError, ValueError, EightError):
-        instance, number, kind = '', 0, 'unverified'
+        instance, number, kind = '', 0, 'fallback' if pid == '10b8' else 'unverified'
     info = dict(pid=pid, port=device.name, name=name, kind=kind, instance=instance, devnum=number)
     if pid in PHANTOM or pid == '10b8':
         # A USB revision is a diagnostic hint only. In particular a receiver
@@ -213,15 +179,6 @@ def _candidate(device):
                 info['usbRevision'] = revision
         except (OSError, ValueError, EightError):
             pass
-    if kind == 'fallback' and instance and 'usbRevision' in info:
-        direct_owner = _direct_owner(device)
-        if direct_owner == 'gs8_motion':
-            info.update(kind='direct', autonomous=True, motionDriver=True, directCapable=True,
-                        motionRevision=info['usbRevision'])
-        elif direct_owner == 'usbhid':
-            info['basicHid'] = True
-            if info['usbRevision'] in DIRECT_REVISIONS:
-                info['directCapable'] = True
     if owner and instance:
         if owner == 'gs8_motion':
             info['motionDriver'] = True
@@ -383,63 +340,6 @@ def _operation(call):
     return checked
 
 
-class DirectSession:
-    """Only read the kernel's 10b8 evdev pair or stock gamepad. No output."""
-
-    def __init__(self, info):
-        self.info = dict(info)
-        self.inputs = None
-
-    def close(self):
-        if self.inputs:
-            self.inputs.close()
-            self.inputs = None
-
-    def _identity(self, device):
-        _require(_instance(device, '10b8')[0] == self.info['instance'], 'changed')
-        _require(_text(device / 'bcdDevice') == self.info['usbRevision'], 'changed')
-        interface = device / (device.name + ':1.0')
-        if self.info.get('basicHid'):
-            _require((interface / 'driver').readlink().name == 'usbhid', 'changed')
-            return ''
-        _require((interface / 'driver').readlink().name == 'gs8_motion', 'changed')
-        _require(_text(interface / 'pad_state') == 'confirmed', 'offline')
-        return _state(device)
-
-    @_operation
-    def _sample(self):
-        from desktop_inputs import DirectInputs
-        _require(os.geteuid() != 0, 'permission')
-        info = self.info
-        basic = bool(info.get('basicHid'))
-        _require(info.get('pid') == '10b8' and info.get('usbRevision') and
-                 info.get('kind') == ('fallback' if basic else 'direct') and
-                 info.get('instance') and PORT.fullmatch(info.get('port', '')), 'unverified')
-        device = USB / info['port']
-        state = self._identity(device)
-        if not self.inputs:
-            _require(_candidate(device) == info, 'changed')
-            if basic:
-                from desktop_inputs import BasicHidInputs
-                self.inputs = BasicHidInputs(device, info['instance'])
-            else:
-                self.inputs = DirectInputs(device, info['instance'])
-        sample = self.inputs.sample() if basic else self.inputs.sample(state == 'live')
-        _require(self._identity(device) == state, 'changed')
-        sample.update(linuxMotionState=state, linuxMotion=state == 'live' and bool(sample.get('motion')))
-        return sample
-
-    def sample(self):
-        data = dict(connected=False, battery=-1, charging=False, buttons=[], gyro=[],
-                    lx=0., ly=0., rx=0., ry=0., lt=0., rt=0.)
-        try:
-            data.update(self._sample(), connected=True, error='')
-        except EightError as exc:
-            self.close()
-            data['error'] = str(exc)
-        return dict(data, pid=self.info['pid'], port=self.info['port'], instance=self.info['instance'])
-
-
 class Session:
     """Single worker, one USB lifetime. Reads and configuration share one FD."""
 
@@ -472,7 +372,7 @@ class Session:
         _require(PORT.fullmatch(self.info['port']) and self._device == USB / self.info['port']
                  and self.info.get('instance') and
                  _instance(self._device, pid)[0] == self.info['instance'], 'changed')
-        if pid in PHANTOM or 'motionRevision' in self.info or self.info.get('motionDriver'):
+        if pid in _NAMES:
             driver = (self._device / (self.info['port'] + ':1.0') / 'driver').readlink().name
             _require(driver == ('gs8_motion' if self.info.get('motionDriver') else 'xpad'), 'changed')
             if driver == 'gs8_motion':

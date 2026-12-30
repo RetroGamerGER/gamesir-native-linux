@@ -10,8 +10,8 @@ from PySide6.QtGui import QGuiApplication
 from compact import EMPTY, Task
 from compact_catalog import APP_VERSION
 from desktop_inputs import unrecognized_usb
-from desktop_plan import HANDOVER_VERSIONS, TARGET
-from eight_hid import (DIRECT_REVISIONS, EXPERIMENTAL_MOTION, PHANTOM, RECEIVERS, WIRED, DirectSession,
+from desktop_plan import HANDOVER_VERSIONS
+from eight_hid import (EXPERIMENTAL_MOTION, PHANTOM, PREVIEW, RECEIVERS, WIRED,
                        EightError, Session, motion_state, scan)
 from eight_motion import REVISIONS
 from gyro_pose import GyroPose
@@ -27,18 +27,17 @@ def inventory():
         # This is a display hint, never a new candidate for commands.
         for line in unrecognized_usb():
             if 'IF1=03/' in line and ('IF0=ff/5d/01' in line or 'IF0=03/00/00' in line):
-                device = dict(pid=line[5:9], name='GameSir USB', kind='unknown',
+                device = dict(pid=line[5:9], name='GameSir USB',
+                              kind='fallback' if line[5:9] == '10b8' else 'unknown',
                               instance='', port='')
                 break
     return device
 
 
 def supports_setup(info):
-    # 10b8 is shared. Only offer the explicitly labelled option, never
-    # infer an edition, open that HID channel or change modes here.
-    return (info.get('pid') in PHANTOM and info.get('kind') in ('wired', 'receiver', 'unverified')
-            or info.get('pid') == '10b8' and info.get('kind') == 'fallback' and bool(info.get('instance'))
-            and bool(info.get('directCapable')) and info.get('usbRevision') in DIRECT_REVISIONS)
+    # 10b8 cannot identify an edition. Offer the optional USB setting
+    # only when the Phantom's cable or receiver ID has been seen.
+    return info.get('pid') in PHANTOM and info.get('kind') in ('wired', 'receiver', 'unverified')
 
 
 def _driver_since(snapshot, minimum):
@@ -56,12 +55,16 @@ def known_link(info):
                  info.get('kind') == 'receiver' and info.get('pid') in RECEIVERS))
 
 
+def readable(info):
+    return known_link(info) or (info.get('kind') == 'preview' and info.get('pid') in PREVIEW
+                                and bool(info.get('instance')))
+
+
 class Channel:
     """All accesses serialized by EightModel.pool. Retain the verified snapshot privately."""
 
-    def __init__(self, discover=inventory, factory=Session, access=eight_access, direct=DirectSession):
+    def __init__(self, discover=inventory, factory=Session, access=eight_access):
         self.discover, self.factory, self.access = discover, factory, access
-        self.direct = direct
         self.session = self.snapshot = None
         self.versions, self.shift = {}, False
         self.rate = None
@@ -75,7 +78,7 @@ class Channel:
         self.versions, self.shift = {}, False
 
     def _open(self, info):
-        if info.get('kind') not in ('receiver', 'wired', 'preview') or not info.get('instance'):
+        if not readable(info):
             raise EightError('unverified')
         self.close()
         self.session = self.factory(info)
@@ -106,7 +109,7 @@ class Channel:
         return 'loaded'
 
     def _command(self, info, action, arg):
-        if info.get('pid') == '10b8' and not (supports_setup(info) and action in ('phantom', 'revoke')):
+        if info.get('pid') == '10b8':
             raise EightError('unverified')
         if action == 'phantom':
             if not supports_setup(info):
@@ -116,13 +119,13 @@ class Channel:
             return 'configured'
         if action in ('grant', 'revoke'):
             self.close()
-            if action == 'grant' and info.get('kind') not in ('receiver', 'wired', 'preview'):
+            if action == 'grant' and not readable(info):
                 raise EightError('unverified')
             self.access.authorize(action == 'grant')
             return 'granted' if action == 'grant' else 'revoked'
         if action == 'load':
             return self._open(info)
-        if (info.get('kind') not in ('receiver', 'wired') or not self.session
+        if (not known_link(info) or not self.session
                 or self.session.info != info or self.shift):
             raise EightError('changed')
         if action == 'pulse' and arg in ('left', 'right'):
@@ -184,9 +187,6 @@ class Channel:
                     if action != 'load':
                         self.session.confirm_rate(None)
                     message = 'shift'
-            if not self.session and (info.get('kind') == 'direct' or info.get('basicHid')):
-                # Read only Linux state, including buttons held before launch.
-                self.session = self.direct(info)
             if self.session:
                 sample = self.session.sample()
                 if not sample['connected']:
@@ -199,7 +199,7 @@ class Channel:
         except Exception:
             self.close()
             message = 'uncertain' if action in ('profile', 'save') else 'protocol'
-        if not self.session and info.get('autonomous') and info.get('kind') != 'direct':
+        if not self.session and info.get('autonomous') and known_link(info):
             # Keep changing sensor status out of the USB identity and settings
             # fingerprint. A live Linux sensor needs no open HID session here.
             state = motion_state(info)
@@ -369,12 +369,8 @@ class EightModel(QObject):
             if self.sample.pop('motionReset', False):
                 self._no_motion()
         if (previous_info != self.info or not self.sample.get('connected')
-                or not self.info.get('instance') or self.info.get('kind') not in ('receiver', 'wired', 'direct')
+                or not self.info.get('instance') or self.info.get('kind') not in ('receiver', 'wired')
                 or any(self.sample.get(k) != self.info.get(k) for k in ('port', 'pid', 'instance'))):
-            self.gyro_seen = False
-            self.setGyroTest(False)
-            return
-        if self.info.get('kind') == 'direct' and not frames:
             self.gyro_seen = False
             self.setGyroTest(False)
             return
@@ -463,8 +459,6 @@ class EightModel(QObject):
               and not previous[1].get('linuxMotion') and self.sample.get('linuxMotion')):
             # A sleeping pad can start streaming again on the same USB device.
             self.auto_at = 0.
-        if self.info.get('pid') == '10b8' and self.sample['connected'] and self.note not in ('copied', 'configured'):
-            self.note = ''
         if note:
             self.note = '' if note == 'reset' else note
         self.timer.setInterval(32 if self.sample['connected'] else 100 if replaced else 550)
@@ -563,7 +557,7 @@ class EightModel(QObject):
             return ger if de else eng
         kind = self.info.get('kind', '')
         live = self.sample['connected']
-        can = known_link(self.info) or kind == 'preview' and bool(self.info.get('instance'))
+        can = readable(self.info)
         status = tr('Live · Testphase', 'Live · Preview') if live else tr('Verbinden …', 'Connecting …')
         hint = ''
         if can and not live and not self.action and (self.auto_at is None or self.revoked == self.info['instance']):
@@ -591,7 +585,7 @@ class EightModel(QObject):
                       'Experimental gyro · This edition still needs a hardware test.')
         if self.note == 'permission':
             hint = ''
-        if supports_setup(self.info) and kind != 'fallback':
+        if supports_setup(self.info):
             if self.usb == 'conflict':
                 hint = tr('Eigene USB-Regeln prüfen. Die App ersetzt keine fremden Dateien.',
                           'Check USB rules. The app preserves third-party files.')
@@ -601,6 +595,11 @@ class EightModel(QObject):
             elif not live and setup:
                 hint = tr('USB einmalig für Kabel und Funk einrichten.', 'Set up USB once for wired and wireless use.')
         pid = self.info.get('pid')
+        if kind == 'unverified' and pid in WIRED | RECEIVERS:
+            status = tr('XInput nicht bestätigt', 'XInput unconfirmed')
+            if pid not in PHANTOM:
+                hint = tr('USB-Schnittstellen prüfen. Einstellungen und Live-Test bleiben aus.',
+                          'Check USB interfaces. Settings and live input are unavailable.')
         usb_revision = self.info.get('usbRevision')
         revision = self.info.get('motionRevision')
         firmware = motion_hint = ''
@@ -638,59 +637,13 @@ class EightModel(QObject):
             else:
                 motion_hint = tr('Gyro ohne App erfordert Treiber -39 oder neuer.',
                                  'Gyro without the app requires driver -39 or later.')
-        direct = kind == 'direct'
-        hid = pid == '10b8'
-        basic = bool(hid and self.info.get('basicHid'))
-        verified = bool(hid and (basic or self.info.get('directCapable')))
         message = _NOTES.get(self.action or self.note, ('', ''))[0 if de else 1]
-        if hid and usb_revision:
-            firmware = tr('USB-Revision ', 'USB revision ') + usb_revision
-            if usb_revision in DIRECT_REVISIONS and verified:
-                firmware = tr('Empfänger · ', 'Receiver · ') + firmware
-        if direct:
-            status = tr('Live · HID direkt', 'Live · Direct HID') if live else tr(
-                'Warte auf Eingaben', 'Waiting for input')
-            hint = tr('Akku, Profile, Abfragerate und Vibration sind im HID-Modus nicht verfügbar.',
-                      'Battery, profiles, polling rate and rumble are unavailable in HID mode.')
-            if self.note == 'permission':
-                status = tr('Zugriff fehlt', 'Access required')
-                hint = tr('Zugriff auf das Linux-Gamepad prüfen.', 'Check access to the Linux gamepad.')
-            elif not live:
-                hint = tr('Fehlen Eingaben, schalte den Controller aus und wieder ein.',
-                          'If inputs are missing, turn the controller off and back on.')
-            elif not self.gyro_seen:
-                hint = tr('Gamepad aktiv. Der Linux-Sensor liefert noch keine Gyrodaten.',
-                          'Gamepad active. Waiting for gyro data from the Linux sensor.')
-            motion_hint = tr('Vor einem Treiberwechsel oder der Deinstallation den Controller ausschalten.',
-                             'Turn off the controller before updating or removing the driver.')
+        if pid == '10b8':
+            if usb_revision:
+                firmware = tr('USB-Revision ', 'USB revision ') + usb_revision
+            hint = tr('Für XInput Ansicht und Menü gleichzeitig 2 Sekunden gedrückt halten.',
+                      'For XInput, hold View and Menu together for 2 seconds.')
             if self.note != 'copied':
-                message = ''
-        elif hid and not self.action:
-            if not verified:
-                status = tr('HID · Diagnose', 'HID · Diagnostics')
-                hint = tr('USB-Aufbau nicht erkannt. Der bisherige Treiber bleibt aktiv.',
-                          'Unrecognized USB layout. The existing driver stays in control.')
-            elif self.note == 'permission':
-                status = tr('Zugriff fehlt', 'Access required')
-                hint = tr('Zugriff auf das Linux-Gamepad prüfen.', 'Check access to the Linux gamepad.')
-            else:
-                status = tr('HID · Standard', 'HID · Standard') if live else tr('HID-Modus', 'HID mode')
-                minimum = {'0137': 40, '0142': 42}.get(usb_revision)
-                if not minimum:
-                    hint = tr('Die App liest nur die normalen Linux-Eingaben. Der HID-Modus bleibt unverändert.',
-                              'The app reads only standard Linux inputs. HID mode stays unchanged.')
-                elif _driver_since(self.setup.snapshot, minimum):
-                    hint = tr('Gyro und Zusatztasten sind inaktiv. Schalte den Controller aus und wieder ein.',
-                              'Gyro and extra buttons are inactive. Turn the controller off and back on.')
-                elif (self.setup.snapshot.get('state') == 'repair'
-                      and 'repair' in (self.setup.snapshot.get('actions') or ())):
-                    release = TARGET.rsplit('-', 1)[1]
-                    hint = tr(f'Für Gyro mit Treiber -{release} wähle „Treiber & G7 Pro“ → „Treiber verwalten“ → „Reparieren“.',
-                              f'For gyro with driver -{release}, choose “Driver & G7 Pro” → “Manage driver” → “Repair”.')
-                else:
-                    hint = tr(f'Für Gyro und Zusatztasten brauchst du Treiber -{minimum} oder neuer.',
-                              f'Gyro and extra buttons require driver -{minimum} or later.')
-            if self.note not in ('copied', 'configured', 'revoked', 'cancelled', 'usb_conflict'):
                 message = ''
         shift = bool(live and self.sample.get('shift'))
         return dict(self.sample, visible=self.visible, available=bool(self.info or self.rule), de=de,
@@ -706,7 +659,5 @@ class EightModel(QObject):
                     charging=self.sample.get('charging', False), settings=self.settings,
                     canSetup=setup, usbReady=ready, needsAccess=self.note == 'permission',
                     canGrant=can and not setup and not self.rule and self.note == 'permission',
-                    directMode=hid, basicHid=basic, verifiedHid=verified,
-                    hidReceiver=verified and usb_revision in DIRECT_REVISIONS, canSwitch=True,
-                    canRevoke=(not hid or supports_setup(self.info)) and
-                    (self.rule or self.usb in ('repair', 'ready')), version=APP_VERSION)
+                    canSwitch=True, canRevoke=pid != '10b8' and (self.rule or self.usb in ('repair', 'ready')),
+                    version=APP_VERSION)

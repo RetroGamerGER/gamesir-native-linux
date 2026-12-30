@@ -16,7 +16,7 @@ import zipfile
 
 from artifacts import BackendError
 from desktop_inputs import NATIVE_PIDS
-from desktop_plan import (PLATFORMS, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, STEPS, TARGET, check_core, fault, inspect_plan, require_action, view)
+from desktop_plan import (PLATFORMS, PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42, STEPS, TARGET, check_core, fault, inspect_plan, require_action, view)
 from desktop_tmr import ARCHIVES, INTEGRATIONS, STEAM, check_archive
 from package_host import protected
 from package_wire import decode
@@ -259,7 +259,7 @@ class DesktopController:
                 except (BackendError, OSError, subprocess.SubprocessError):
                     return dict(result, state='blocked', error='unsupported_runtime', actions=[], fingerprint='')
                 self.probed = True
-            if result.get('installed') in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41) and 'resume' in result['actions']:
+            if result.get('installed') in (PUBLIC_35, PUBLIC_36, PUBLIC_37, PUBLIC_38, LOCAL_39, LOCAL_40, LOCAL_41, LOCAL_42) and 'resume' in result['actions']:
                 manager = self.status_reader(result['state']) if self.status_reader else None
                 if manager and direct_pause(manager) and valid_return_status(manager):
                     return dict(result, manager=manager, state='paused', actions=['resume'], auto_update=False)
