@@ -10,8 +10,12 @@ from collections import deque
 import struct
 
 # bcdDevice on the measured controller and on its receiver, respectively.
-REVISIONS = {'0927': '0229', '0928': '0137'}
+REVISIONS = {'0927': frozenset(('0229', '0242')), '0928': frozenset(('0137', '0142'))}
 CLOCK = 216000.0
+FAST_CLOCK = 476000.0
+# Tick intervals in the 8,000 Hz windows (2 ms wired, 4 ms wireless).
+# Keep these bands separate from the ordinary ~864 / ~1728 intervals.
+_FAST_STEPS = {'wired': range(928, 977), 'receiver': range(1840, 1969)}
 DPS = 2000.0 / 32768
 MAX_AGE = .20
 
@@ -29,7 +33,15 @@ class Motion:
     """One HID session. Reconstruct sample spacing within a queued read."""
     def __init__(self):
         self.pending = deque(maxlen=64)
+        self._fast_steps = ()
         self.reset()
+
+    def confirm_rate(self, hz, kind):
+        """Only arm the faster clock after reading the active Phantom profile."""
+        steps = _FAST_STEPS.get(kind, ()) if hz == 8000 else ()
+        if self._fast_steps != steps:
+            self.reset()  # A 4000 <-> 8000 change can keep the USB address.
+            self._fast_steps = steps
 
     def reset(self):
         self.pending.clear()
@@ -48,7 +60,8 @@ class Motion:
         delta = (tick - self.tick) & 0xffff if self.tick is not None else None
         if delta == 0:
             return
-        # Observed 4 ms (cable) or 8 ms (receiver), including 16-bit wrap.
+        # A profile value alone does not establish a different clock. Require
+        # the matching tick distance as well, even across a 16-bit wrap.
         # Never stretch a missed interval into a long rotation.
         if delta is not None and not 400 <= delta <= 2400:
             self.pending.clear()
@@ -56,7 +69,8 @@ class Motion:
             self.discontinuity = True
             delta = None
         self.tick, self.last = tick, stamp
-        self.pending.append((0. if delta is None else delta/CLOCK, gyro, accel))
+        clock = FAST_CLOCK if delta in self._fast_steps else CLOCK
+        self.pending.append((0. if delta is None else delta / clock, gyro, accel))
 
     def take(self, now):
         if self.last is None or now - self.last > MAX_AGE:
@@ -75,13 +89,21 @@ class Motion:
             expected = self.stamp + frames[0][0]
             if abs(expected - start) < .025:
                 start = min(expected, start)
+        scale = 1.
         if self.stamp is not None and start <= self.stamp:
             start = self.last - span
+            # At 8 kHz the USB queue can contain one extra sample on the
+            # boundary of a display interval. Only absorb sub-millisecond
+            # overlap over a full batch. Never move a frame past its read.
+            if (self._fast_steps and 0 <= self.stamp - start < .00025
+                    and span >= .016 and frames[0][0] > 0):
+                scale = (self.last - self.stamp) / (span + frames[0][0])
+                start = self.stamp + frames[0][0] * scale
         motion = []
         stamp = start
         for n, (dt, rates, _) in enumerate(frames):
             if n:
-                stamp += dt
+                stamp += dt * scale
             current = min(stamp, self.last)
             if (self.stamp is None or current > self.stamp) and now - current <= MAX_AGE:
                 motion.append((current, rates))

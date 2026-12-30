@@ -46,6 +46,22 @@ def telemetry():
 
 
 class Codec(unittest.TestCase):
+    def test_strict_firmware_scope_shape_and_identity(self):
+        response = b'\x10\x0a' + '02420142'.encode('utf-16le') + bytes(46)
+        for pid, rev, data in (
+                ('0928', '0142', response[:-1]), ('0928', '0142', response + b'\0'),
+                ('0928', '0142', response[:-1] + b'\x01'),
+                ('0928', '0142', b'\x10\x0c' + response[2:]),
+                ('0928', '0142', response[:3] + b'\x01' + response[4:]),
+                ('0928', '0142', response[:4] + b'a' + response[5:]),
+                ('0928', '0142', response[:8] + b'3' + response[9:]),
+                ('0928', '0142', response[:10] + bytes(54)),
+                ('0928', '0137', response), ('0928', '0138', response),
+                ('0927', '0242', response), ('0927', '0229', response[:10] + bytes(54)),
+                ('10b8', '0142', response), ('1035', '0142', response)):
+            with self.subTest(pid=pid, rev=rev, data=data), self.assertRaisesRegex(h.EightError, 'protocol'):
+                h.decode_firmware(data, pid, rev)
+
     def test_strict_report_lengths_types_and_directions(self):
         self.assertTrue(h._vendor_descriptor(DESCRIPTOR))
         for bad in (b'', DESCRIPTOR[:-4], DESCRIPTOR + b'\x85',
@@ -178,6 +194,7 @@ class Rig(unittest.TestCase):
         self.queue = deque()
         self.access = self.online = self.respond = self.switch = True
         self.bank = 1
+        self.version_reply = None
         self.uid = 1000
         self.short_command = None
         self.runtime_pid = None
@@ -279,6 +296,8 @@ class Rig(unittest.TestCase):
             self.queue.append(self.message)
         if op == 11 and self.respond:
             self.queue.append(bytes((16, 12, self.bank)) + bytes(61))
+        if op == 9 and self.version_reply is not None:
+            self.queue.append(self.version_reply)
         if op == 7 and self.switch:
             self.bank = packet[2]
         if op in (3, 4):
@@ -519,8 +538,75 @@ class Inventory(Rig):
 
 
 class Session(Rig):
+    def test_phantom_version_reads_both_sides_including_receiver_first_update(self):
+        for pid, digits, controller, receiver in (
+                ('0927', '0229', '2.2.9', ''), ('0927', '0242', '2.4.2', ''),
+                ('0928', '02290137', '2.2.9', '1.3.7'), ('0928', '02290142', '2.2.9', '1.4.2'),
+                ('0928', '02420142', '2.4.2', '1.4.2')):
+            with self.subTest(pid=pid, digits=digits):
+                source = self.create(pid)
+                (source / 'bcdDevice').write_text(digits[-4:])
+                self.version_reply = (b'\x10\x0a' + digits.encode('utf-16le')).ljust(64, b'\0')
+                self.writes.clear()
+                s = self.session()
+                expected = dict(controller=controller)
+                if receiver:
+                    expected['receiver'] = receiver
+                self.assertEqual(s.firmware(), expected)
+                self.assertEqual(self.writes[-1], b'\x0f\x09' + bytes(62))
+                self.assertEqual([x[1] for x in self.writes], [11, 242, 9])
+                (source / 'bcdDevice').write_text('9999')
+                with self.assertRaisesRegex(h.EightError, 'changed'):
+                    s.firmware()
+                self.assertEqual(len(self.writes), 3)
+                s.close()
+                source.rename(self.root / digits)
+
+    def test_optional_firmware_does_not_retry_or_trust_old_queue(self):
+        source = self.create('0928')
+        (source / 'bcdDevice').write_text('0142')
+        self.queue.append(b'\x10\x0a' + '02420142'.encode('utf-16le') + bytes(46))
+        s = self.session()
+        with self.assertRaisesRegex(h.EightError, 'timeout'):
+            s.firmware()
+        self.assertEqual([x[1] for x in self.writes], [11, 242, 9])
+        self.assertEqual(s.profile(), 1)
+
+    def test_no_version_command_or_shift_on_other_hardware_or_unknown_revision(self):
+        for pid, revision in (('0927', '0243'), ('0928', '0138'), ('10b8', '0142'), ('1035', '0142')):
+            with self.subTest(pid=pid):
+                source = self.create(pid, layout=True)
+                (source / 'bcdDevice').write_text(revision)
+                s = self.session()
+                self.writes.clear()
+                with self.assertRaisesRegex(h.EightError, 'unverified'):
+                    s.firmware()
+                self.assertFalse(self.writes)
+                if pid != '10b8':
+                    self.bank = 5
+                    with self.assertRaisesRegex(h.EightError, 'protocol'):
+                        s.profile()
+                self.assertFalse(any(x[1] in (3, 7, 9, 32) for x in self.writes))
+                s.close()
+                source.rename(self.root / pid)
+
+    def test_shift_is_a_read_only_layer_not_selectable_bank_five(self):
+        source = self.create('0927')
+        (source / 'bcdDevice').write_text('0242')
+        self.bank = 5
+        s = self.session()
+        self.assertEqual(s.profile(), 5)
+        for fn, args in ((s.select, (5,)), (s.write, (5, 0x20, b'\x50')),
+                         (s.write, (1, 0x20, b'\x50')), (s.read, (5, 0x20, 1))):
+            with self.assertRaises(h.EightError):
+                fn(*args)
+        self.assertTrue(s.sample()['connected'])
+        self.assertEqual({x[1] for x in self.writes}, {11, 242})
+
     def test_phantom_revisions_and_vendor_only_control_without_motion(self):
         for pid, rev, yes in [('0927', '0229', True), ('0928', '0137', True),
+                              ('0927', '0242', True), ('0928', '0142', True),
+                              ('0928', '0242', False), ('0927', '0142', False),
                               ('0927', '0137', False), ('0928', '0138', False),
                               ('1035', '0137', False)]:  # no IF0 in this fixture
             with self.subTest(pid=pid, rev=rev):
@@ -541,7 +627,7 @@ class Session(Rig):
         for pid in sorted(h.WIRED | h.RECEIVERS):
             with self.subTest(pid=pid):
                 usb = self.create(pid, layout=True)
-                (usb / 'bcdDevice').write_text(imu.REVISIONS.get(pid, '01AF'))
+                (usb / 'bcdDevice').write_text(min(imu.REVISIONS.get(pid, {'01AF'})))
                 self.check_motion_feed(usb)
                 self.queue.clear()
                 usb.rename(self.root / pid)

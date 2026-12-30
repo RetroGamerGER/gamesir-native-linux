@@ -11,7 +11,8 @@ import os
 from pathlib import Path
 import tempfile
 
-from eight_hid import EightError, RECEIVERS, WIRED
+from eight_hid import EightError, PHANTOM, RECEIVERS, WIRED
+from eight_motion import REVISIONS
 
 
 RATES = (250, 500, 1000, 2000, 4000, 8000)
@@ -36,6 +37,16 @@ _STICK_CURVES = tuple(bytes.fromhex(s) for s in (
 _TRIGGER_CURVES = tuple(bytes.fromhex(s) for s in (
     '00 64 00 00 28 29 80 80 d7 d6', '01 64 00 00 5e 17 b0 4f e8 a1',
     '02 64 00 00 28 09 80 80 d7 f6'))
+# Complete records observed on the Phantom. Only these two controls
+# had full preset changes in both the cable and radio captures. Code 3
+# alone does not describe the points of a fourth preset.
+_PHANTOM_CURVES = {
+    'left': tuple(bytes.fromhex(s) for s in (
+        '00 64 13 12 43 42 81 80 bc bd ec ed', '01 64 40 0a 7b 26 ae 4f d9 85 f4 bf',
+        '02 64 13 36 43 5e 81 80 bc a1 ec c9')),
+    'rt': (*_TRIGGER_CURVES[:2], bytes.fromhex('02 64 00 00 28 4d 80 80 d7 b3')),
+}
+_FACTORY_TRIGGER = bytes.fromhex('00 64 00 00 39 40 80 80 c6 bf')
 _AIM, _MAP_ENABLE, _OUTPUT = 0x3dc, 0x3f7, 0x3fd
 _RING = (0x0c, 0x10, 0x14, 0x18)
 _PROFILE_WIDTH = dict.fromkeys((*_PROFILE, _AIM, _MAP_ENABLE, _OUTPUT), 1)
@@ -66,6 +77,9 @@ def _identity(info):
 
 def _profile(session):
     number = session.profile()
+    if type(number) is int and number == 5 and session.info['pid'] in PHANTOM:
+        # Shift is a layer, never a regular bank or a request to select 1.
+        raise EightError('shift')
     if type(number) is not int or number not in range(1, 5):
         raise EightError('protocol')
     return number
@@ -77,12 +91,15 @@ class _Snapshot(dict):
     def __init__(self, session):
         self.owner = session
         self.identity = _identity(session.info)
+        self.revision = session.info.get('motionRevision')
+        self.phantom = self.revision in REVISIONS.get(self.identity[0], ())
         self.bank = _profile(session)
         self.raw = {}
         super().__init__(profile=self.bank)
 
     def verify(self, session):
         if (session is not self.owner or _identity(session.info) != self.identity
+                or session.info.get('motionRevision') != self.revision
                 or _profile(session) != self.bank):
             raise EightError('changed')
 
@@ -94,7 +111,13 @@ def _read(session, bank, address, width):
     return raw
 
 
-def _decode(values, bank):
+def _curve_records(side, phantom):
+    if phantom and side in _PHANTOM_CURVES:
+        return _PHANTOM_CURVES[side]
+    return _TRIGGER_CURVES if side in ('lt', 'rt') else _STICK_CURVES
+
+
+def _decode(values, bank, phantom):
     data = {'profile': bank}
     for b, fields in ((bank, _PROFILE), (_GLOBAL, _LIGHTS)):
         for address, (name, domain) in fields.items():
@@ -111,7 +134,13 @@ def _decode(values, bank):
             raise EightError('protocol')
         data[side + '_min'], data[side + '_max'] = lo / 10, hi / 10
         block = values[bank, curve]
-        data[side + '_curve'] = block[0] if block[0] < 3 and block[1] <= 100 else -1
+        # A preset number can coexist with custom or uninitialised points.
+        # Never offer to overwrite an unrecognised curve as a known preset.
+        known = block in _curve_records(side, phantom) or block in _curve_records(side, False)
+        if phantom:
+            factory = _FACTORY_TRIGGER if side in ('lt', 'rt') else _PHANTOM_CURVES['left'][0]
+            known |= block == factory
+        data[side + '_curve'] = block[0] if known else -1
     for key, (address, default) in _PADDLES.items():
         record = values[bank, address]
         if values[bank, address + 5][0]:
@@ -135,19 +164,27 @@ def _decode(values, bank):
 
 def load(session):
     """Read the selected pad's active bank and ring. Never switch profiles here."""
-    snap = _Snapshot(session)
-    for bank, widths in ((snap.bank, _PROFILE_READ), (_GLOBAL, _GLOBAL_WIDTH)):
-        for address, width in widths.items():
-            snap.raw[bank, address] = _read(session, bank, address, width)
-    snap.verify(session)
-    snap.update(_decode(snap.raw, snap.bank))
+    confirm = getattr(session, 'confirm_rate', None)
+    try:
+        snap = _Snapshot(session)
+        for bank, widths in ((snap.bank, _PROFILE_READ), (_GLOBAL, _GLOBAL_WIDTH)):
+            for address, width in widths.items():
+                snap.raw[bank, address] = _read(session, bank, address, width)
+        snap.verify(session)
+        snap.update(_decode(snap.raw, snap.bank, snap.phantom))
+    except EightError:
+        if confirm:
+            confirm(None)
+        raise
+    if confirm:
+        confirm(snap['rate'] if snap.phantom and snap['rate'] in RATES else None)
     return snap
 
 
 def _plan(snap, changes):
     """Prepare whole small records, preserving untouched components exactly."""
     old, bank = snap.raw, snap.bank
-    shown = _decode(old, bank)
+    shown = _decode(old, bank, snap.phantom)
     if shown != snap or not isinstance(changes, dict) or not changes:
         raise EightError('invalid')
     pending = {}
@@ -196,7 +233,7 @@ def _plan(snap, changes):
             choice = target[side + '_curve']
             if choice not in (0, 1, 2):
                 raise EightError('invalid')
-            stage(bank, curve, (_TRIGGER_CURVES if side in ('lt', 'rt') else _STICK_CURVES)[choice])
+            stage(bank, curve, _curve_records(side, snap.phantom)[choice])
     for key, (a, default) in _PADDLES.items():
         if key in pending:
             if pending[key] not in _TARGETS:
@@ -217,7 +254,7 @@ def _plan(snap, changes):
             stage(bank, _OUTPUT, bytes([output]))
             stage(bank, _MAP_ENABLE, b'\x01')
         stage(bank, _AIM, bytes([3 if output else 0]))
-    if _decode(old | changeset, bank) != target:
+    if _decode(old | changeset, bank, snap.phantom) != target:
         raise EightError('invalid')
     return changeset
 
@@ -261,9 +298,9 @@ def _guard(session, snap, expected):
 def _related(bank, address):
     """Values that must stay consistent even between two writes in one edit."""
     if bank != _GLOBAL:
-        for zone, _ in _AXES.values():
-            if address in (zone, zone + 2):
-                return ((bank, zone), (bank, zone + 2))
+        for zone, curve in _AXES.values():
+            if address in (zone, zone + 2, curve):
+                return ((bank, zone), (bank, zone + 2), (bank, curve))
         if address in (_AIM, _MAP_ENABLE, _OUTPUT):
             return ((bank, _AIM), (bank, _MAP_ENABLE), (bank, _OUTPUT))
         if any(address == a for a, _ in _PADDLES.values()):

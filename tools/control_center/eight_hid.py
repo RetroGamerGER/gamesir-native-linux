@@ -97,7 +97,7 @@ def _motion_revision(device, pid):
     try:
         revision = _text(device / 'bcdDevice')
         if (pid not in _NAMES or not re.fullmatch('[0-9a-fA-F]{4}', revision)
-                or pid in PHANTOM and revision != eight_motion.REVISIONS[pid]):
+                or pid in PHANTOM and revision not in eight_motion.REVISIONS[pid]):
             return None
         interfaces = [device / f'{device.name}:1.{i}' for i in (0, 1)]
         if not all(_text(path / 'authorized') == '1' for path in (device, *interfaces)):
@@ -194,6 +194,15 @@ def _candidate(device):
     except (OSError, ValueError, EightError):
         instance, number, kind = '', 0, 'unverified'
     info = dict(pid=pid, port=device.name, name=name, kind=kind, instance=instance, devnum=number)
+    if pid in PHANTOM or pid == '10b8':
+        # A USB revision is a diagnostic hint only. In particular a receiver
+        # never identifies the paired controller's firmware via bcdDevice.
+        try:
+            revision = _text(device / 'bcdDevice')
+            if re.fullmatch('[0-9a-fA-F]{4}', revision):
+                info['usbRevision'] = revision
+        except (OSError, ValueError, EightError):
+            pass
     if kind == 'fallback' and instance:
         direct_owner = _direct_owner(device)
         if direct_owner:
@@ -327,6 +336,20 @@ def decode(report):
     return dict(lx=lx, ly=-ly, rx=rx, ry=-ry, lt=report[8]/255, rt=report[9]/255,
                 buttons=buttons, gyro=[], battery=report[36] if report[36] <= 100 else -1,
                 charging=bool(report[30] & 16 or report[35] & 1))
+
+
+def decode_firmware(report, pid, revision):
+    """Phantom's 10 0a response contains one or two zero-padded UTF-16LE fields."""
+    _require(pid in PHANTOM and revision in eight_motion.REVISIONS[pid])
+    end = 10 if pid == '0927' else 18
+    _require(len(report) == 64 and report[:2] == b'\x10\x0a' and not any(report[end:]))
+    _require(not any(report[3:end:2]) and report[2:end:2].isdigit())
+    digits = report[2:end:2].decode('ascii')
+    _require(digits[-4:] == revision and digits[:4] in eight_motion.REVISIONS['0927'])
+    result = {'controller': '.'.join(digits[1:4])}
+    if pid == '0928':
+        result['receiver'] = '.'.join(digits[5:8])
+    return result
 
 
 def _operation(call):
@@ -567,9 +590,9 @@ class Session:
                         buttons=[], gyro=[], lx=0., ly=0., rx=0., ry=0., lt=0., rt=0.)
         return dict(data, pid=self.info['pid'], port=self.info['port'], instance=self.info['instance'])
 
-    def _request(self, payload, expected):
+    def _request(self, payload, expected, *, attempts=2):
         self._ready()
-        for _ in range(2):
+        for _ in range(attempts):
             self._keep_alive()
             self._send(payload)
             until = self._sent + .25
@@ -582,10 +605,23 @@ class Session:
                     return data
         raise EightError('timeout')
 
+    def confirm_rate(self, hz):
+        if self._motion is not None and self.info['pid'] in PHANTOM:
+            self._motion.confirm_rate(hz, self.info['kind'])
+
+    @_operation
+    def firmware(self):
+        """One optional read, only on the measured XInput links."""
+        pid, revision = self.info['pid'], self.info.get('motionRevision')
+        _require(pid in PHANTOM and revision in eight_motion.REVISIONS[pid], 'unverified')
+        report = self._request(b'\x0f\x09', b'\x10\x0a', attempts=1)
+        return decode_firmware(report, pid, revision)
+
     @_operation
     def profile(self):
         value = self._request(b'\x0f\x0b', b'\x10\x0c')[2]
-        _require(1 <= value <= 4)
+        _require(1 <= value <= 4 or value == 5 and self.info['pid'] in PHANTOM
+                 and self.info.get('motionRevision') in eight_motion.REVISIONS[self.info['pid']])
         return value
 
     @_operation

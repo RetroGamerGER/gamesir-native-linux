@@ -105,6 +105,80 @@ class Settings(unittest.TestCase):
         with self.assertRaisesRegex(EightError, 'changed'):
             cfg.load(self.pad)
 
+    def test_phantom_shift_never_becomes_a_writable_profile(self):
+        for pid, link, rev in (('0927', 'wired', '0242'), ('0928', 'receiver', '0142')):
+            pad = Pad(pid, link)
+            pad.info['motionRevision'] = rev
+            rates = []
+            pad.confirm_rate = rates.append
+            pad.table[1, 46] = b'\x05'
+            first = cfg.load(pad)
+            self.assertEqual(rates, [8000])
+            pad.active = 5
+            pad.reads.clear()
+            with self.assertRaisesRegex(EightError, 'shift'):
+                cfg.load(pad)
+            self.assertEqual(rates, [8000, None])
+            with self.assertRaisesRegex(EightError, 'shift'):
+                cfg.apply(pad, pad.info, first, {'vib_left': 40}, self.directory)
+            self.assertFalse(pad.reads or pad.writes or self.directory.exists())
+            self.assertFalse(cfg.writable(5, 0x20, 1))
+
+    def test_confirmed_rate_requires_stable_identity_and_complete_profile(self):
+        pad = Pad('0928')
+        pad.info['motionRevision'] = '0137'
+        rates = []
+        pad.confirm_rate = rates.append
+        pad.table[1, 46] = b'\x05'
+        pad.on_read = lambda p, b, a: p.info.update(motionRevision='0142')
+        with self.assertRaisesRegex(EightError, 'changed'):
+            cfg.load(pad)
+        self.assertEqual(rates, [None])
+        pad.on_read = None
+        cfg.load(pad)
+        self.assertEqual(rates[-1], 8000)
+        pad.table[1, 46] = b'\xff'
+        cfg.load(pad)
+        self.assertIsNone(rates[-1])
+        self.assertFalse(pad.writes)
+
+    def test_only_confirmed_curve_records_change_and_backup_keeps_original_points(self):
+        for pid, kind, rev in (('0927', 'wired', '0242'), ('0928', 'receiver', '0142')):
+            self.pad = Pad(pid, kind)
+            self.pad.info.update(motionRevision=rev)
+            self.pad.table[1, 0x3a0] = bytes.fromhex('0064131243428180bcbdeced')
+            self.pad.table[1, 0x388] = bytes.fromhex('0064000039408080c6bf')
+            before = self.pad.table.copy()
+            self.snap = cfg.load(self.pad)
+            self.assertEqual((self.snap['left_curve'], self.snap['rt_curve']), (0, 0))
+            self.assertFalse(self.pad.writes)
+            self.save(left_curve=2, rt_curve=2)
+            self.assertEqual(self.pad.table, before | {
+                (1, 0x3a0): bytes.fromhex('02641336435e8180bca1ecc9'),
+                (1, 0x388): bytes.fromhex('02640000284d8080d7b3')})
+            saved = json.loads((self.directory / f'last-{pid}-p1.json').read_text())
+            self.assertEqual(saved['previous'], [dict(bank=1, address=a, data=before[1,a].hex())
+                                                 for a in (0x3a0, 0x388)])
+
+    def test_custom_points_preserved_even_if_preset_number_looks_familiar(self):
+        for raw in ('0064131243428180bcbdeceb', '0364131243428180bcbdeced', '00' * 12):
+            self.pad = Pad('0928')
+            self.pad.info.update(motionRevision='0142')
+            self.pad.table[1, 0x3a0] = bytes.fromhex(raw)
+            self.snap = cfg.load(self.pad)
+            self.assertEqual(self.snap['left_curve'], -1)
+            with self.assertRaisesRegex(EightError, 'invalid'):
+                self.save(left_curve=1)
+            self.save(vib_left=20)
+            self.assertEqual(self.pad.writes, [(1, 32, b'\x14')])
+            self.assertEqual(self.pad.table[1, 0x3a0].hex(), raw)
+
+    def test_curve_and_deadzone_cannot_race_each_other(self):
+        self.pad.table[1, 0x3a0] = bytes(12)
+        with self.assertRaisesRegex(EightError, 'changed'):
+            self.save(left_min=2)
+        self.assertFalse(self.pad.writes or self.directory.exists())
+
     def test_bad_snapshot_fields(self):
         for n in (False, 0, 5, None):
             self.pad.active = n

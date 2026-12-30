@@ -22,7 +22,7 @@ Popup {
     // Testing a verified live device does not require an editable profile.
     readonly property bool liveTarget: info.visible && info.connected && info.canRead
         && !!info.instance && ["receiver", "wired"].includes(info.kind)
-    readonly property bool canPulse: liveTarget && !info.busy
+    readonly property bool canPulse: liveTarget && !info.busy && !info.shift
     readonly property bool canGyro: !!info.canGyro && (liveTarget ||
         (info.visible && info.connected && !!info.instance && info.kind === "direct"
          && info.pid === "10b8" && !!info.linuxMotion))
@@ -121,7 +121,7 @@ Popup {
         const curves = [t("Linear", "Linear"), t("Konkav", "Concave"), t("S-Kurve", "S-curve")]
         if (kind === "sticks" || kind === "triggers") {
             if (kind === "sticks")
-                add("bits", t("Auflösung", "Resolution"), ["8 bit","9 bit","10 bit","11 bit","12 bit"], [8,9,10,11,12])
+                add("bits", t("Auflösung", "Resolution"), ["8 bit","9 bit","10 bit","11 bit","Maximum"], [8,9,10,11,12])
             for (const axis of (kind === "sticks" ? ["left","right"] : ["lt","rt"])) {
                 const label = axis === "left" ? t("Links", "Left") : axis === "right" ? t("Rechts", "Right") : axis.toUpperCase()
                 add(axis + "_min", label + " · Minimum", [], null, 100, " %", 0.1)

@@ -18,7 +18,7 @@ Rectangle {
     readonly property bool live: info.connected
     readonly property bool working: info.busy || (nativeMode && (info.blocked || profile.busy))
     readonly property bool editable: nativeMode ? profile.dashboardSave
-        : live && info.canSave && !working && config.profile > 0
+        : live && info.canSave && !working && !info.shift && config.profile > 0 && config.profile <= 4
     readonly property bool physicalProfile: nativeMode && profile.bank > 0 && profile.current !== profile.bank
     readonly property bool restricted: nativeMode && (info.checkOnly || info.unknownOnly || info.paused)
     readonly property bool direct: !nativeMode && !!info.directMode
@@ -287,6 +287,13 @@ Rectangle {
                         color: screen.muted; font.pixelSize: 12; wrapMode: Text.Wrap
                     }
                     Copy8 {
+                        objectName: screen.prefix + "Firmware"
+                        visible: !!text
+                        width: parent.width
+                        text: screen.nativeMode || !screen.live ? "" : screen.info.firmware || ""
+                        color: screen.muted; font.pixelSize: 12; wrapMode: Text.Wrap
+                    }
+                    Copy8 {
                         objectName: screen.prefix + "Battery"
                         visible: screen.live && !screen.direct
                         width: parent.width
@@ -356,7 +363,9 @@ Rectangle {
                     anchors.centerIn: parent
                     width: parent.width - 24; spacing: 6
                     Copy8 {
-                        text: screen.physicalProfile ? screen.t("Profil bearbeiten", "Edit profile")
+                        objectName: screen.prefix + "ProfileLabel"
+                        text: !screen.nativeMode && screen.info.shift ? screen.t("Shift aktiv", "Shift active")
+                            : screen.physicalProfile ? screen.t("Profil bearbeiten", "Edit profile")
                             : screen.t("Aktives Profil", "Active profile")
                         font.weight: Font.DemiBold
                     }

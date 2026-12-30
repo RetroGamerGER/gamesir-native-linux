@@ -13,6 +13,7 @@ from desktop_inputs import unrecognized_usb
 from desktop_plan import TARGET
 from eight_hid import (EXPERIMENTAL_MOTION, PHANTOM, RECEIVERS, WIRED, DirectSession,
                        EightError, Session, motion_state, scan)
+from eight_motion import REVISIONS
 from gyro_pose import GyroPose
 import eight_access
 import eight_settings
@@ -53,6 +54,7 @@ class Channel:
         self.discover, self.factory, self.access = discover, factory, access
         self.direct = direct
         self.session = self.snapshot = None
+        self.versions, self.shift = {}, False
         self.rate = None
         self.next_scan = 0.
         self.usb = ''
@@ -61,6 +63,7 @@ class Channel:
         if self.session:
             self.session.close()
         self.session = self.snapshot = None
+        self.versions, self.shift = {}, False
 
     def _open(self, info):
         if info.get('kind') not in ('receiver', 'wired', 'preview') or not info.get('instance'):
@@ -71,6 +74,14 @@ class Channel:
         if info['kind'] == 'preview':
             self.session.profile()
             return 'preview'
+        if info['pid'] in PHANTOM and info.get('motionRevision') in REVISIONS[info['pid']]:
+            try:
+                self.versions = self.session.firmware()
+            except EightError as exc:
+                # A missing or malformed optional reply provides no version.
+                # Identity, permission and connection failures still end the session.
+                if str(exc) not in ('protocol', 'timeout'):
+                    raise
         try:
             self.snapshot = eight_settings.load(self.session)
         except EightError as exc:
@@ -78,9 +89,10 @@ class Channel:
                 return 'partial'  # Input can work while profile reads are unavailable.
             raise
         if self.rate:
-            port, pid, bank, expected = self.rate
-            if (info['port'], info['pid'], self.snapshot['profile']) == (port, pid, bank):
-                self.rate = None
+            port, pid, bank, expected, deadline = self.rate
+            self.rate = None
+            if (time.monotonic() <= deadline and
+                    (info['port'], info['pid'], self.snapshot['profile']) == (port, pid, bank)):
                 return 'confirmed' if self.snapshot['rate'] == expected else 'mismatch'
         return 'loaded'
 
@@ -102,7 +114,7 @@ class Channel:
         if action == 'load':
             return self._open(info)
         if (info.get('kind') not in ('receiver', 'wired') or not self.session
-                or self.session.info != info):
+                or self.session.info != info or self.shift):
             raise EightError('changed')
         if action == 'pulse' and arg in ('left', 'right'):
             self.session.pulse(arg)
@@ -110,7 +122,10 @@ class Channel:
         if not self.snapshot:
             raise EightError('changed')
         if action == 'profile' and type(arg) is int and 1 <= arg <= 4:
-            if self.snapshot['profile'] != self.session.profile():
+            active = self.session.profile()
+            if active == 5:
+                raise EightError('shift')
+            if self.snapshot['profile'] != active:
                 raise EightError('changed')
             self.session.select(arg)
             self.snapshot = eight_settings.load(self.session)
@@ -120,8 +135,9 @@ class Channel:
         if action == 'save':
             result = eight_settings.apply(self.session, info, self.snapshot, arg)
             if result == 'reconnect':
-                self.rate = info['port'], info['pid'], self.snapshot['profile'], arg['rate']
-                # Re-enumeration invalidates the descriptor. No retry or writes on a replacement.
+                self.rate = info['port'], info['pid'], self.snapshot['profile'], arg['rate'], time.monotonic() + 10
+                # The device may re-enumerate or stay on the same address.
+                # Always start a fresh read without replaying the write.
                 self.close()
                 return 'reconnect'
             try:
@@ -148,7 +164,17 @@ class Channel:
                         raise EightError('changed')
                     message = 'reconnect' if self.rate else 'reset'
             if action:
-                message = self._command(info, action, arg)
+                try:
+                    message = self._command(info, action, arg)
+                except EightError as exc:
+                    if str(exc) != 'shift' or not self.session:
+                        raise
+                    # The physical Shift layer may also appear just before
+                    # an edit. Discard the old bank, keep live input and gyro.
+                    self.snapshot, self.rate, self.shift = None, None, True
+                    if action != 'load':
+                        self.session.confirm_rate(None)
+                    message = 'shift'
             if not self.session and info.get('kind') == 'direct':
                 # Read only Linux state, including buttons held before launch.
                 self.session = self.direct(info)
@@ -156,6 +182,8 @@ class Channel:
                 sample = self.session.sample()
                 if not sample['connected']:
                     raise EightError(sample['error'])
+                if self.versions or self.shift:
+                    sample = dict(sample, firmwareVersions=self.versions, shift=self.shift)
         except EightError as error:
             message = str(error)
             self.close()
@@ -185,12 +213,13 @@ _NOTES = {
     'revoke': ('Systemfreigabe ausstehend …', 'Waiting for system approval …'),
     'pulse': ('Vibrationsimpuls', 'Vibration pulse'),
     'loaded': ('Profil gelesen.', 'Profile loaded.'),
+    'shift': ('Shift aktiv. Zum Bearbeiten am Controller zurückwechseln und „Neu lesen“ wählen.',
+              'Shift active. To edit, switch back on the controller and select Reload.'),
     'saved': ('Änderungen gespeichert und geprüft.', 'Changes saved and verified.'),
     'confirmed': ('Neue Abfragerate bestätigt.', 'New polling rate confirmed.'),
     'mismatch': ('Andere Abfragerate gemeldet. Bitte Einstellung prüfen.',
                  'Different polling rate reported. Check your settings.'),
-    'reconnect': ('Rate noch unbestätigt. Warte auf die neue USB-Verbindung.',
-                  'Rate unconfirmed. Waiting for USB to reconnect.'),
+    'reconnect': ('Die App liest die Abfragerate erneut.', 'Reading back the polling rate.'),
     'preview': ('Kennung aus Community-Bericht. Nur Live-Anzeige. Profile und Motoren sind gesperrt.',
                 'Community-reported ID. Live view only. Profiles and motors are locked.'),
     'partial': ('Profil nicht lesbar. Vom Dock nehmen und erneut laden.',
@@ -410,6 +439,9 @@ class EightModel(QObject):
             self.revoked = self.info.get('instance')
         if replaced:
             self.auto_at, self.retries = 0., 0
+        elif self.action == 'save' and note == 'reconnect':
+            # 4,000 ↔ 8,000 Hz may not trigger a new USB lifetime.
+            self.auto_at, self.retries = time.monotonic() + .55, 0
         elif self.sample['connected']:
             self.auto_at, self.retries = None, 0
         elif (self.action in ('', 'load') and note in ('offline', 'absent', 'busy', 'timeout')
@@ -474,7 +506,8 @@ class EightModel(QObject):
 
     @Slot(str)
     def pulse(self, side):
-        if self.info.get('kind') in ('receiver', 'wired') and self.sample['connected']:
+        if (self.info.get('kind') in ('receiver', 'wired') and self.sample['connected']
+                and not self.sample.get('shift')):
             self.request('pulse', side)
 
     @Slot()
@@ -566,10 +599,25 @@ class EightModel(QObject):
                           'Reconnect the cable or receiver. In HID mode hold View + Menu for 2 seconds.')
             elif not live and setup:
                 hint = tr('USB einmalig für Kabel und Funk einrichten.', 'Set up USB once for wired and wireless use.')
-        motion_hint = ''
+        pid = self.info.get('pid')
+        usb_revision = self.info.get('usbRevision')
+        revision = self.info.get('motionRevision')
+        installed = self.setup.snapshot.get('installed')
+        firmware = motion_hint = ''
+        if live and pid in PHANTOM and revision in REVISIONS[pid]:
+            versions = self.sample.get('firmwareVersions', {})
+            if versions:
+                firmware = 'Firmware · Controller ' + versions['controller']
+                if kind == 'receiver':
+                    firmware += tr(' · Empfänger ', ' · Receiver ') + versions['receiver']
+            else:
+                firmware = tr('Firmware nicht bestätigt', 'Firmware unconfirmed')
         if can and kind in ('wired', 'receiver'):
             state = self.sample.get('linuxMotionState')
-            if state == 'live':
+            if pid in PHANTOM and usb_revision and usb_revision not in REVISIONS[pid]:
+                motion_hint = tr(f'Gyro für USB-Revision {usb_revision} noch nicht geprüft.',
+                                 f'Gyro not yet tested on USB revision {usb_revision}.')
+            elif state == 'live':
                 if not live:
                     status = tr('Gyro aktiv', 'Gyro active')
                 motion_hint = tr('Linux-Gyro aktiv, auch bei geschlossener App.',
@@ -580,7 +628,11 @@ class EightModel(QObject):
                 motion_hint = tr('Der Linux-Gyro ist gestoppt.', 'Linux gyro stopped.')
             elif self.info.get('autonomous'):
                 motion_hint = tr('Linux-Gyro nicht bestätigt.', 'Linux gyro unconfirmed.')
-            elif (self.setup.snapshot.get('installed') in ('0.1.0.alpha3-39', TARGET)
+            elif (revision in ('0242', '0142') and pid in PHANTOM and installed != TARGET
+                  and self.setup.snapshot.get('state') != 'newer'):
+                motion_hint = tr('Für diese Firmware braucht der Linux-Gyro Treiber -41 oder neuer.',
+                                 'On this firmware, Linux gyro requires driver -41 or later.')
+            elif (installed in ('0.1.0.alpha3-39', '0.1.0.alpha3-40', TARGET)
                   or self.setup.snapshot.get('state') == 'newer'):
                 motion_hint = tr('Linux-Gyro inaktiv. Treiber und USB-Verbindung prüfen.',
                                  'Linux gyro inactive. Check the driver and USB connection.')
@@ -609,23 +661,29 @@ class EightModel(QObject):
             if self.note != 'copied':
                 message = ''
         elif pending and not self.action:
-            if self.setup.snapshot.get('installed') == TARGET or self.setup.snapshot.get('state') == 'newer':
+            if installed in ('0.1.0.alpha3-40', TARGET) or self.setup.snapshot.get('state') == 'newer':
                 hint = tr('Direkter HID-Treiber inaktiv. Schalte den Controller aus und wieder ein.',
                           'Direct HID driver inactive. Turn the controller off and back on.')
             elif (self.setup.snapshot.get('state') == 'repair'
                   and 'repair' in (self.setup.snapshot.get('actions') or ())):
-                hint = tr('Für Gyro mit Treiber -40 wähle „Treiber & G7 Pro“ → „Treiber verwalten“ → „Reparieren“.',
-                          'For gyro with driver -40, choose “Driver & G7 Pro” → “Manage driver” → “Repair”.')
+                hint = tr('Für Gyro mit Treiber -41 wähle „Treiber & G7 Pro“ → „Treiber verwalten“ → „Reparieren“.',
+                          'For gyro with driver -41, choose “Driver & G7 Pro” → “Manage driver” → “Repair”.')
             else:
                 hint = tr('Für direkte Eingaben und Gyro unter 10b8 brauchst du Treiber -40 oder neuer.',
                           'Direct input and gyro on 10b8 require driver -40 or later.')
+        elif kind == 'fallback' and pid == '10b8' and usb_revision and usb_revision != '0137':
+            motion_hint = tr(f'Direkter Gyro für 10b8 mit USB-Revision {usb_revision} noch nicht geprüft.',
+                             f'Direct gyro not yet tested on 10b8 with USB revision {usb_revision}.')
+        shift = bool(live and self.sample.get('shift'))
         return dict(self.sample, visible=self.visible, available=bool(self.info or self.rule), de=de,
                     pid=self.info.get('pid', ''), name=self.info.get('name', ''), kind=kind,
                     instance=self.info.get('instance', ''), port=self.info.get('port', ''),
                     status=status, hint=hint, message=message, busy=bool(self.action),
                     canRead=can and self.info.get('instance') != self.revoked,
+                    firmware=firmware, shift=shift,
                     motionHint=motion_hint, autonomous=bool(self.info.get('autonomous')),
-                    canSave=kind in ('receiver', 'wired') and live and bool(self.settings),
+                    canSave=kind in ('receiver', 'wired') and live and not shift
+                    and self.settings.get('profile') in (1, 2, 3, 4),
                     canGyro=self.gyro_seen and live, experimentalMotion=experimental,
                     charging=self.sample.get('charging', False), settings=self.settings,
                     canSetup=setup, usbReady=ready, needsAccess=self.note == 'permission',

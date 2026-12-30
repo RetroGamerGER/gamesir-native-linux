@@ -53,7 +53,7 @@ class EightStub(QObject):
                          battery=81, charging=True, buttons=['A', 'L4', 'R5', 'Down'],
                          lx=.28, ly=-.52, rx=-.35, ry=.46, lt=.42, rt=1., settings=config,
                          message='', hint='USB 3537:1035 · 2,4 GHz', status='Verbunden · Testphase',
-                         version='0.1.0.alpha42')
+                         version='0.1.0.alpha43')
 
     def push(self, **data):
         self.data.update(data)
@@ -189,6 +189,47 @@ class EightDashboardTests(unittest.TestCase):
         for action in ('Reload', 'Updates'):
             self.click(action)
         self.assertEqual(self.api.calls, ['reload', 'updates'])
+
+    def test_firmware_versions_fit_and_disappear_on_disconnect(self):
+        self.assertFalse(self.item('Firmware').isVisible())
+        self.api.push(pid='0928', name='Phantom Blade Zero', de=True,
+                      firmware='Firmware · Controller 2.4.2 · Empfänger 1.4.2')
+        self.assertLessEqual(self.item('Dashboard').height(), 604)
+        line = self.item('Firmware')
+        for width in (320, 520, 720, 938):
+            self.window.resize(width, 604)
+            QTest.qWait(30)
+            self.assertTrue(line.isVisible())
+            self.assertIn('Empfänger 1.4.2', line.property('text'))
+            self.assertLessEqual(line.property('contentWidth'), line.width() + 1)
+            self.assertLessEqual(line.y() + line.height(), self.item('Battery').y())
+        self.api.push(connected=False, canSave=False)
+        self.assertFalse(line.isVisible())
+        self.assertEqual(line.property('text'), '')
+
+    def test_shift_keeps_gyro_and_input_without_profile_or_motor_commands(self):
+        self.api.push(pid='0928', shift=True, settings={}, canSave=False, canGyro=True, gyro=[12, 0, 0])
+        self.assertEqual(self.item('ProfileLabel').property('text'), 'Shift aktiv')
+        self.assertTrue(self.item('KeyL4').property('pressed'))
+        self.assertTrue(self.item('Reload').isEnabled())
+        for name in ('Profile1', 'Profile4', 'Rate1000', 'Editpaddles', 'Editvibration', 'Editlight'):
+            self.assertFalse(self.item(name).isEnabled(), name)
+        self.click('En')
+        self.assertEqual(self.item('ProfileLabel').property('text'), 'Shift active')
+        self.click('Editgyro')
+        self.assertTrue(self.item('Gyro').property('live'))
+        self.assertFalse(self.item('Confirm').isVisible())
+        self.click('Cancel')
+        self.assertFalse(self.api.calls)
+
+    def test_maximum_is_not_a_measured_bit_depth(self):
+        self.api.push(settings=dict(self.api.data['settings'], bits=12))
+        for lang in ('De', 'En'):
+            self.click(lang)
+            self.click('Editsticks')
+            self.assertEqual(self.item('Choice_bits').property('currentText'), 'Maximum')
+            self.click('Cancel')
+        self.assertFalse(self.api.calls)
 
     def test_direct_hid_is_live_without_profile_or_battery(self):
         self.api.push(pid='10b8', directMode=True, name='', kind='direct', battery=-1, charging=False,

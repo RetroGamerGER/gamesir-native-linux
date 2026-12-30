@@ -32,6 +32,7 @@ test-control-center:
 	$(PYTHON) -B tests/test_control_center_public_packages.py
 	$(PYTHON) -B tests/test_compact_catalog.py
 	$(PYTHON) -B tests/test_eight_hid.py
+	$(PYTHON) -B tests/test_eight_motion.py
 	$(PYTHON) -B tests/test_eight_settings.py
 	$(PYTHON) -B tests/test_eight_access.py
 	$(PYTHON) -B tests/test_eight_usb.py
