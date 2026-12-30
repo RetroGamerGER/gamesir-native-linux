@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Only a new G7 Pro 8K USB device may request a handoff. Never retrigger on IF0 binding.
-ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="3537", ATTR{idProduct}=="0927", ATTR{bcdDevice}=="0229", TAG+="systemd", ENV{SYSTEMD_WANTS}+="gamesir-8k-motion@%k_%E{DEVNUM}.service"
-ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="3537", ATTR{idProduct}=="0928", ATTR{bcdDevice}=="0137", TAG+="systemd", ENV{SYSTEMD_WANTS}+="gamesir-8k-motion@%k_%E{DEVNUM}.service"
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="3537", ATTR{idProduct}=="0927", ATTR{bcdDevice}=="0229|0242", TAG+="systemd", ENV{SYSTEMD_WANTS}+="gamesir-8k-motion@%k_%E{DEVNUM}.service"
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="3537", ATTR{idProduct}=="0928", ATTR{bcdDevice}=="0137|0142", TAG+="systemd", ENV{SYSTEMD_WANTS}+="gamesir-8k-motion@%k_%E{DEVNUM}.service"
 ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="3537", ATTR{idProduct}=="0913|0914|1032|1033|1034|1035|10b7|10b9|10c5|10c6|10c7|10c8", TAG+="systemd", ENV{SYSTEMD_WANTS}+="gamesir-8k-motion@%k_%E{DEVNUM}.service"
 ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="3537", ATTR{idProduct}=="10b8", ATTR{bcdDevice}=="0137", TAG+="systemd", ENV{SYSTEMD_WANTS}+="gamesir-8k-motion@%k_%E{DEVNUM}.service"

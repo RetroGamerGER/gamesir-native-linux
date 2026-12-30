@@ -17,7 +17,7 @@ DISABLED = Path('/etc/gamesir-8k-motion.disabled')
 DIRECT = '10b8'
 DIRECT_HASHES = ('98660523bfa80c1f97c8dac159b69dbd58c3edec7b2c2ebc4d567452747ca0df',
                  '2dd0865b1f3b93b5861a59f25f9b3c4ee30ad04551e768824a633d2717f9b09e')
-REVISIONS = {'0927': '0229', '0928': '0137', DIRECT: '0137'}
+REVISIONS = {'0927': ('0229', '0242'), '0928': ('0137', '0142'), DIRECT: ('0137',)}
 EXPERIMENTAL = frozenset('0913 0914 1032 1033 1034 1035 10b7 10b9 10c5 10c6 10c7 10c8'.split())
 PORT = re.compile(r'[1-9][0-9]{0,2}-[1-9][0-9]{0,2}(?:\.[1-9][0-9]{0,2}){0,6}')
 
@@ -40,7 +40,7 @@ def target(device, expected):
     if pid not in REVISIONS and pid not in EXPERIMENTAL:
         return None
     bcd = field(device/'bcdDevice')
-    if not re.fullmatch('[0-9a-f]{4}', bcd) or bcd != REVISIONS.get(pid, bcd):
+    if not re.fullmatch('[0-9a-f]{4}', bcd) or (pid in REVISIONS and bcd not in REVISIONS[pid]):
         return None
     if pid == DIRECT and (field(device/'product') != 'GameSir-G7 Pro 8K' or field(device/'speed') != '12'):
         return None

@@ -1,4 +1,4 @@
-# G7 Pro 8K · autonomous motion in driver -40
+# G7 Pro 8K · autonomous motion in driver -41
 
 The regular DKMS package builds gs_native and gs8_motion together. The
 AppImage is optional during play. The separate alpha39 DKMS installation
@@ -60,7 +60,11 @@ guarantee named paddle mappings in every game.
   emit a regular button. This driver does not rewrite those mappings.
 * A missing or malformed motion stream expires after at most the nominal
   200 ms watchdog interval plus scheduler latency. Motion and extra buttons
-  are neutralized. A duplicate tick never refreshes this timeout. Both
+  are neutralized. A duplicate tick cannot refresh the timeout or wake
+  an expired input. On the Phantom receiver (0928), a single lost 8 ms
+  report may leave a 3400–3600 tick gap. Only when host time also advances
+  by 12–20 ms (subject to kernel clock resolution) does the next real
+  sample update motion and keys without an intermediate release. Both
   interfaces must be resumed before reports can restart. A replacement
   HID child may rejoin only on the same pinned USB interface. Full USB
   re-enumeration requires a new managed handoff.
@@ -68,9 +72,12 @@ guarantee named paddle mappings in every game.
   standard gamepad separately. A live reading does not prove a specific
   game's mapping. There is no writable motion device. The app can read
   the same HID reports independently for its cube and profile controls.
-* Idle 0575 stays excluded. On Phantom,
-  0927/0229 and 0928/0137 are the cable and wireless combinations measured
-  during alpha39 development. Six other editions are experimental.
+* Idle 0575 stays excluded. On Phantom, 0927/0229 and 0928/0137 are the
+  cable and wireless combinations measured during alpha39 development.
+  Driver -41 also admits exactly 0927/0242 and 0928/0142, based on Windows
+  USB captures and offline tests. Linux testing with these revisions is
+  pending. The separate direct HID mode 10b8/0142 remains excluded.
+  No firmware update is performed. Six other editions are experimental.
   [Earlier hardware observations](../../docs/PHANTOM_ALPHA39.md)
 
 ## Maintenance

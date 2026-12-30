@@ -39,11 +39,16 @@ static bool gs8_unpack(const u8 *d, int len, struct gs8_sample *sample)
 	return true;
 }
 
-static bool gs8_tick_ok(u16 previous, u16 now)
+static bool gs8_tick_ok(u16 delta, bool phantom_radio, unsigned long elapsed)
 {
-	u16 delta = now - previous;
-
-	return delta >= 400 && delta <= 2400;
+	if (delta >= 400 && delta <= 2400)
+		return true;
+	/* A single lost 8 ms radio report on 0928 can leave ~3456 ticks.
+	 * Require agreement with host time. Publish only the new sample,
+	 * never a synthetic release or a repeated reading for the gap.
+	 */
+	return phantom_radio && delta >= 3400 && delta <= 3600 &&
+	       elapsed >= msecs_to_jiffies(12) && elapsed <= msecs_to_jiffies(20);
 }
 
 /* Phantom: prime once on start/resume. A silent receiver gets at most
@@ -70,10 +75,10 @@ struct gs8_feed {
 	spinlock_t *rx_lock; /* IF0 gamepad publication and button events */
 	const bool *published, *reading;
 	struct delayed_work timeout;
-	unsigned long deadline;
+	unsigned long deadline, last_at;
 	u16 last;
 	u8 keys;
-	bool live, paused, enabled;
+	bool live, paused, enabled, has_tick, phantom_radio;
 };
 
 /* Lock order: links mutex (sleepable), stream_lock, then IF0 rx_lock.
@@ -126,7 +131,7 @@ static void gs8_expire(struct work_struct *work)
 static void gs8_accept(struct gs8_feed *s, const u8 *data, int len)
 {
 	struct gs8_sample sample;
-	unsigned long wait = msecs_to_jiffies(200);
+	unsigned long now = jiffies, wait = msecs_to_jiffies(200);
 	int i;
 
 	if (!s || !s->enabled)
@@ -135,9 +140,12 @@ static void gs8_accept(struct gs8_feed *s, const u8 *data, int len)
 		gs8_silence(s);
 		return;
 	}
-	if (s->live && sample.tick == s->last)
+	if (s->live && time_after_eq(now, s->deadline))
+		gs8_silence(s);
+	if (s->has_tick && sample.tick == s->last)
 		return;
-	if (s->live && !gs8_tick_ok(s->last, sample.tick)) {
+	if (s->live && !gs8_tick_ok(sample.tick - s->last, s->phantom_radio,
+				    now - s->last_at)) {
 		gs8_silence(s);
 		return;
 	}
@@ -154,7 +162,9 @@ static void gs8_accept(struct gs8_feed *s, const u8 *data, int len)
 	}
 	input_sync(s->sensor);
 	s->last = sample.tick;
-	s->deadline = jiffies + wait;
+	s->last_at = now;
+	s->has_tick = true;
+	s->deadline = now + wait;
 	s->live = true;
 	mod_delayed_work(system_percpu_wq, &s->timeout, wait);
 }

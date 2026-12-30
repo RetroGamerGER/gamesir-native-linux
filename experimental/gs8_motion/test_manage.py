@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Clean-room USB enumeration tests. No host paths, I/O to hardware or module loads."""
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -132,7 +133,7 @@ class ManagerTest(unittest.TestCase):
             self.bind(p.parent, 'other')
             m.attach(self.device, 4, 0)
             self.bind(p.parent, 'hid-generic')
-        for key, bad in [('bcdDevice','0229'), ('speed','480'), ('product','Gamepad')]:
+        for key, bad in [('bcdDevice','0229'), ('bcdDevice','0142'), ('speed','480'), ('product','Gamepad')]:
             before = (self.device/key).read_text()
             (self.device/key).write_text(bad)
             m.attach(self.device, 4, 0)
@@ -232,10 +233,31 @@ class ManagerTest(unittest.TestCase):
             m.main('boot')
         self.assertEqual(self.requests[0][1][:3], (1, 4, 0x928))
 
+    def test_exact_firmware_pairs_and_add_rules(self):
+        rules = Path(__file__).with_name('70-gamesir-8k-motion.rules').read_text()
+        pairs = re.findall(r'ATTR\{idProduct\}=="([^"]+)", ATTR\{bcdDevice\}=="([^"]+)"', rules)
+        expected = {'0927': ('0229', '0242'), '0928': ('0137', '0142'), '10b8': ('0137',)}
+        self.assertEqual(len(pairs), len(expected))
+        self.assertEqual({pid: tuple(v.split('|')) for pid, v in pairs}, expected)
+        self.assertEqual(m.REVISIONS, expected)
+        for pid, bcd in [('0927','0242'), ('0928','0142')]:
+            with self.subTest(pid=pid):
+                self.bind(self.a, 'xpad')
+                (self.device/'idProduct').write_text(pid)
+                (self.device/'bcdDevice').write_text(bcd)
+                hid = self.b/f'0003:3537:{pid}.000A'
+                self.descriptor.parent.rename(hid)
+                m.attach(self.device, 4, 0)
+                self.assertEqual(self.requests[-1][1][:3], (1, 4, int(pid,16)))
+                hid.rename(self.descriptor.parent)
+        self.assertEqual(len(self.requests), 2)
+
     def test_unchanged_on_unrelated_product_or_revision(self):
-        for pid, bcd in [('10b8','0142'), ('109c','0229'), ('0927','0137'), ('0928','0229'), ('0575','0137')]:
+        for pid, bcd in [('10b8','0142'), ('109c','0229'), ('0927','0137'), ('0928','0229'), ('0575','0137'),
+                         ('0927','0230'), ('0928','0141'), ('0927','0142'), ('0928','0242')]:
             (self.device/'idProduct').write_text(pid)
             (self.device/'bcdDevice').write_text(bcd)
+            self.assertIsNone(m.target(self.device, 4))
             m.attach(self.device, None, 0)
         self.assertFalse(self.requests)
 

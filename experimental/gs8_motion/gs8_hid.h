@@ -110,6 +110,7 @@ static void gs8_refresh(struct gs8_port *p)
 	}
 	s->enabled = enable;
 	if (enable) {
+		s->has_tick = false;
 		p->wakeup = 0;
 		mod_delayed_work(system_percpu_wq, &p->heartbeat, 0);
 	} else {
@@ -153,6 +154,7 @@ static int gs8_link(struct gs8_pair *pair, struct gs8_port *p)
 	spin_lock_irqsave(&gs8_stream_lock, flags);
 	p->feed = s;
 	s->port = p;
+	s->phantom_radio = pair->pid == 0x0928;
 	spin_unlock_irqrestore(&gs8_stream_lock, flags);
 	gs8_refresh(p);
 	return 0;

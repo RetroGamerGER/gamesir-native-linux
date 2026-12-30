@@ -92,7 +92,7 @@ static void fixture(unsigned pid, unsigned step)
     for(unsigned mask=0;mask<=0xffff;mask++){
         data[60]=(u8)mask;data[63]=(u8)(mask>>8);
         tick=(u16)(tick+step);put(data+10,tick);
-        jiffies+=step==864 ? 4 : 8;
+        jiffies+=step==952 ? 2 : step==1728 ? 8 : 4;
         send_report(&s,data,64);
         assert(s.live && timer==jiffies+200 && timer==s.deadline);
         assert(sensor.reports==mask+1);
@@ -111,12 +111,14 @@ static void fixture(unsigned pid, unsigned step)
     assert(s.live && s.keys==63);
     jiffies=due;
     gs8_expire(&s.timeout.work); silent(&s);
+    send_report(&s,data,64);silent(&s);
     /* Recover and reject out-of-range time jumps and malformed reports. */
     put(data+10,1);send_report(&s,data,64);assert(s.live);
     put(data+10,2461);send_report(&s,data,64);silent(&s);
     put(data+10,3200);send_report(&s,data,64);assert(s.live);
     data[0]=0x10;send_report(&s,data,64);silent(&s);
-    data[0]=0x12;send_report(&s,data,64);assert(s.live);
+    data[0]=0x12;send_report(&s,data,64);silent(&s);
+    put(data+10,4000);send_report(&s,data,64);assert(s.live);
     for(int n=-1;n<=65;n++)if(n!=64){send_report(&s,data,n);silent(&s);}
     for(int idx=0;idx<2;idx++) {
         const int offset=idx?25:12;
@@ -125,12 +127,50 @@ static void fixture(unsigned pid, unsigned step)
     memset(data+19,0,6);send_report(&s,data,64);silent(&s);
     put(data+21,8192);memset(data+1,0,4);send_report(&s,data,64);silent(&s);
     memset(data+1,128,4);put(data+13,-32768);put(data+17,32767);
+    put(data+10,4800);
     send_report(&s,data,64);assert(s.live && sensor.values[3]==-2000000 && sensor.values[5]==1999939);
     gs8_silence(&s);silent(&s);s.enabled=false;
     send_report(&s,data,64);silent(&s);s.enabled=true;
-    send_report(&s,data,64);assert(s.live && s.keys==63);
+    put(data+10,5600);send_report(&s,data,64);assert(s.live && s.keys==63);
     printf("%04x offline %s step=%u, 65536 masks, timeout/recovery, no GUI PASS\n",
            pid,phantom?"Phantom":"experimental",step);
+}
+static void radio_gap(void)
+{
+    struct input_dev sensor={0},pad={.pad=true};
+    spinlock_t rx=false;
+    bool ready=true;
+    struct gs8_feed s={.pad=&pad,.sensor=&sensor,.rx_lock=&rx,.reading=&ready,.published=&ready,
+                       .enabled=true,.phantom_radio=true};
+    u8 d[64]={0x12,128,128,128,128,8,[22]=32,[60]=8};
+    /* A single missed 8 ms report across both clocks' wrap. */
+    jiffies=(unsigned long)-8;
+    put(d+10,64000);
+    send_report(&s,d,64);
+    assert(s.live && s.keys==1 && pad.reports==1);
+    jiffies+=16;
+    put(d+10,64000+3456);
+    send_report(&s,d,64);
+    assert(s.live && s.keys==1 && pad.reports==1 && sensor.reports==2);
+    d[60]=0;
+    jiffies+=16;
+    put(d+10,s.last+3563);
+    send_report(&s,d,64);
+    assert(s.live && !s.keys && pad.reports==2 && sensor.reports==3);
+    d[60]=8;
+    jiffies+=8;
+    put(d+10,s.last+1728);send_report(&s,d,64);assert(s.keys==1);
+    jiffies+=16;
+    put(d+10,s.last+3435);send_report(&s,d,64);assert(s.keys==1);
+    jiffies+=199;
+    gs8_expire(&s.timeout.work);assert(s.live && s.keys==1);
+    jiffies++;
+    send_report(&s,d,64);silent(&s); /* late watchdog, same tick */
+    gs8_expire(&s.timeout.work);silent(&s);
+    assert(!gs8_tick_ok(3456,false,16));
+    assert(!gs8_tick_ok(3456,true,1) && !gs8_tick_ok(3456,true,30));
+    assert(!gs8_tick_ok(3399,true,16) && !gs8_tick_ok(3601,true,16));
+    puts("PASS: Phantom receiver gap, paddle hold/release, stale duplicate and timeout");
 }
 #include <errno.h>
 #define HID_INPUT_REPORT 0
@@ -203,7 +243,7 @@ static void lifecycle(void)
 	field.usage[0].hid=0xff000001;
 	assert(gs8_link(&pair,&p)==-ENODEV && !opens);
 	hid.dev.parent=&iface.dev;
-	assert(!gs8_link(&pair,&p) && opens);
+	assert(!gs8_link(&pair,&p) && opens && s.phantom_radio);
 	assert(gs8_link(&pair,&p)==-ENODEV && opens==1);
 	for(int i=0;i<32;i++){
 		gs8_heartbeat(&p.heartbeat.work);
@@ -240,6 +280,9 @@ int main(void)
         fixture(products[i][0],864);
         fixture(products[i][1],1728);
     }
+    fixture(0x0927,952);
+    fixture(0x0928,1904);
+    radio_gap();
     lifecycle();
     return 0;
 }

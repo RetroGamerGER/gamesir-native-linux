@@ -372,14 +372,14 @@ static void test_idle(void)
 }
 
 /* Compare all USB products and every revision of each allowed product
- * against the app's pairs and the two independently measured revisions.
+ * against the app's pairs and the measured before/after firmware revisions.
  */
 static void test_profiles(void)
 {
 	struct gs8_id id;
 	char line[64];
 
-	assert(ARRAY_SIZE(gs8_ids) == ARRAY_SIZE(products) + 2);
+	assert(ARRAY_SIZE(gs8_ids) == ARRAY_SIZE(products) + 4);
 	for (unsigned pid = 0; pid < 65536; pid++) {
 		bool expected = pid == GS8_DIRECT_PID;
 		for (unsigned n = 0; n < ARRAY_SIZE(products); n++)
@@ -401,21 +401,20 @@ static void test_profiles(void)
 		assert(profile->bInterfaceClass == 0xff && profile->bInterfaceSubClass == 0x5d);
 		assert(profile->bInterfaceProtocol == 1 && profile->bInterfaceNumber == 0);
 		for (unsigned rev = 0; rev < 65536; rev++) {
-			bool expected = pid == 0x0927 ? rev == 0x0229 :
-					pid == 0x0928 ? rev == 0x0137 : true;
+			bool expected = pid == 0x0927 ? rev == 0x0229 || rev == 0x0242 :
+					pid == 0x0928 ? rev == 0x0137 || rev == 0x0142 : true;
 			assert(gs8_version(pid, rev) == expected);
 		}
 	}
 }
 
-static void test_layout(unsigned pid)
+static void test_layout(unsigned pid, unsigned rev)
 {
 	bool direct = pid == GS8_DIRECT_PID;
 	struct device_driver usbhid = {"usbhid", &module_refs}, xpad = {"xpad", &module_refs};
 	struct device_driver *stock = direct ? &usbhid : &xpad;
 	struct fake_bus bus = {1, match};
 	struct gs8_id id = {1, 5, pid, 100, 101, 102};
-	unsigned rev = pid == 0x0927 ? 0x0229 : pid == 0x0928 ? 0x0137 : 0x1234;
 	struct usb_host_endpoint ends[4] = {
 	    {{0x82, 3, 32, 1}}, {{2, 3, 32, 1}}, {{0x84, 3, 64, 1}}, {{4, 3, 64, 1}}};
 	struct usb_host_interface a = {{0, 0, 255, 93, 1, 2}, ends},
@@ -428,7 +427,6 @@ static void test_layout(unsigned pid)
 				 &cfg, {&i, &j}, &parent, &bus, 1, USB_STATE_CONFIGURED,
 				 USB_SPEED_FULL, "GameSir-G7 Pro 8K"};
 	if (direct) {
-		dev.descriptor.bcdDevice = rev = 0x0137;
 		a.desc = (struct usb_interface_descriptor){0, 0, 3, 0, 0, 2};
 		ends[0].desc.wMaxPacketSize = ends[1].desc.wMaxPacketSize = 64;
 		ends[1].desc.bInterval = 10;
@@ -595,9 +593,13 @@ int main(void)
 {
 	test_parse();
 	test_profiles();
-	for (unsigned n = 0; n < ARRAY_SIZE(products); n++)
-		test_layout(products[n]);
-	test_layout(GS8_DIRECT_PID);
+	for (unsigned n = 0; n < ARRAY_SIZE(products); n++) {
+		unsigned pid = products[n];
+		test_layout(pid, pid == 0x0927 ? 0x0229 : pid == 0x0928 ? 0x0137 : 0x1234);
+	}
+	test_layout(0x0927, 0x0242);
+	test_layout(0x0928, 0x0142);
+	test_layout(GS8_DIRECT_PID, 0x0137);
 	test_pad();
 	test_ff();
 	test_idle();

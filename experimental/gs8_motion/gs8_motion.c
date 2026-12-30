@@ -44,7 +44,9 @@ static const struct usb_device_id gs8_ids[] = {
 	GS8_ANY_REVISION(0x1034), GS8_ANY_REVISION(0x1035), /* Black */
 	GS8_ANY_REVISION(0x0913), GS8_ANY_REVISION(0x0914), /* White */
 	GS8_DEVICE(0x0927, 0x0229, 0x0229), /* Phantom Blade Zero cable */
+	GS8_DEVICE(0x0927, 0x0242, 0x0242),
 	GS8_DEVICE(0x0928, 0x0137, 0x0137), /* Phantom Blade Zero receiver */
+	GS8_DEVICE(0x0928, 0x0142, 0x0142),
 	{ .match_flags = USB_DEVICE_ID_MATCH_DEVICE_AND_VERSION |
 		USB_DEVICE_ID_MATCH_INT_INFO | USB_DEVICE_ID_MATCH_INT_NUMBER,
 	  .idVendor = GS8_VENDOR, .idProduct = GS8_DIRECT_PID,
@@ -65,9 +67,14 @@ static const struct usb_device_id *gs8_profile(u64 product)
 
 static bool gs8_version(unsigned int product, unsigned int bcd)
 {
-	const struct usb_device_id *profile = gs8_profile(product);
+	const struct usb_device_id *profile;
 
-	return profile && bcd >= profile->bcdDevice_lo && bcd <= profile->bcdDevice_hi;
+	/* A PID may have multiple distinct revisions. Never fill the gaps. */
+	for (profile = gs8_ids; profile->match_flags; profile++)
+		if (profile->idProduct == product && bcd >= profile->bcdDevice_lo &&
+		    bcd <= profile->bcdDevice_hi)
+			return true;
+	return false;
 }
 
 struct gs8_id {
