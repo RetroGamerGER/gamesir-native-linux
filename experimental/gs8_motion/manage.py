@@ -132,7 +132,7 @@ def published(device):
         return False
     pairs = {}
     for p in (a/'input').glob('input*/event*'):
-        if (DEV/p.name).exists():
+        if (DEV/'input'/p.name).exists():
             pairs[field(p.parent/'name')] = field(p.parent/'uniq')
     common = pairs.get('GameSir G7 Pro 8K', '')
     return (common.startswith('gsn-') and pairs.get('GameSir G7 Pro Motion Sensors') == common

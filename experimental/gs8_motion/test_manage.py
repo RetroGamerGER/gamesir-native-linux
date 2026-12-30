@@ -2,10 +2,46 @@
 """Clean-room USB enumeration tests. No host paths, I/O to hardware or module loads."""
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
+import stat
+import os
 import unittest
 from unittest.mock import patch
 
 import manage as m
+
+
+class InputNodesTest(unittest.TestCase):
+    def test_published_uses_input_subdirectory_and_matches_both_nodes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            d = root/'1-2'
+            a = d/'1-2:1.0'
+            a.mkdir(parents=True)
+            (a/'pad_state').write_text('waiting')
+            child = root/'misc/gs8-motion-1-2'
+            child.mkdir(parents=True)
+            (child/'dev').write_text('10:42')
+            (child/'device').symlink_to(a)
+            (root/'dev/input').mkdir(parents=True)
+            for i, name in enumerate(('GameSir G7 Pro 8K', 'GameSir G7 Pro Motion Sensors')):
+                src = a/'input'/f'input{i}'
+                (src/f'event{i}').mkdir(parents=True)
+                (src/'name').write_text(name)
+                (src/'uniq').write_text('gsn-abc')
+                (root/'dev/input'/f'event{i}').touch()
+            node = SimpleNamespace(st_mode=stat.S_IFCHR | 0o260, st_uid=0, st_rdev=os.makedev(10,42))
+            with patch.object(m,'MISC',root/'misc'), patch.object(m,'DEV',root/'dev'), patch.object(
+                    Path,'lstat',return_value=node):
+                self.assertTrue(m.published(d))
+                (a/'pad_state').write_text('confirmed')
+                self.assertTrue(m.published(d))
+                (src/'uniq').write_text('gsn-wrong')
+                self.assertFalse(m.published(d))
+                (src/'uniq').write_text('gsn-abc')
+                (root/'dev/input/event1').unlink()
+                (root/'dev/event1').touch()
+                self.assertFalse(m.published(d))
 
 
 class ManagerTest(unittest.TestCase):
