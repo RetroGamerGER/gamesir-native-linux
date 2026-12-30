@@ -13,7 +13,7 @@ from compact import CompactModel, EMPTY
 from desktop_client import DesktopController
 from desktop_plan import TARGET
 from desktop_ui import create_desktop
-from eight_hid import EXPERIMENTAL_MOTION, WIRED
+from eight_hid import EXPERIMENTAL_MOTION, WIRED, RECEIVERS
 from eight_model import EightModel, Channel, EightError, inventory
 from PySide6.QtCore import QCoreApplication, QEvent, QObject
 from PySide6.QtGui import QGuiApplication
@@ -97,17 +97,27 @@ class Desktop8K(unittest.TestCase):
         self.ready()
         self.assertTrue(self.eight.view['connected'], self.eight.note)
 
-    def test_passive_without_dkms_or_access_then_explicit_connection(self):
+    def test_dashboard_reads_active_bank_once_without_click_or_dkms(self):
+        self.pad.active = 3
         self.open()
         self.assertTrue(self.engine.window.findChild(QObject, 'eightDashboard').isVisible())
-        self.eight.poll()
-        self.wait(lambda: self.eight.task is None)
-        self.factory.assert_not_called()
+        self.wait(lambda: self.eight.view['connected'])
+        self.assertEqual(self.eight.settings['profile'], 3)
+        self.assertFalse(self.engine.window.findChild(QObject, 'eightConnect').isVisible())
+        self.assertFalse(self.engine.window.findChild(QObject, 'eightDialog').property('visible'))
+        self.assertTrue(self.pad.reads)
+        reads = list(self.pad.reads)
+        for _ in range(3):
+            self.channel.next_scan = 0
+            self.eight.poll()
+            self.wait(lambda: self.eight.task is None)
+        self.assertEqual(self.pad.reads, reads)
+        self.factory.assert_called_once()
+        self.assertFalse(self.pad.pulses or self.pad.writes)
         self.assertFalse(self.setup.actions())
         self.setup.request('install')
         self.setup.compact.action('vibration')
         self.assertFalse(self.setup.compact.dialog)
-        self.connect()
         self.assertEqual(self.eight.view['battery'], 82)
         self.assertEqual(self.eight.view['settings']['rate'], 1000)
         self.assertFalse(self.reader.sample.called)
@@ -118,7 +128,10 @@ class Desktop8K(unittest.TestCase):
                          motionDriver=True, autonomous=True, motionRevision='0137')
         self.access.usb_status.return_value = 'ready'
         with patch('eight_model.motion_state') as state:
+            self.factory.side_effect = EightError('permission')
+            state.return_value = 'live'
             self.open('missing', installed=TARGET)
+            self.wait(lambda: self.eight.view['needsAccess'])
             for value, de, en in (('live', 'auch bei geschlossener App', 'even with the app closed'),
                                   ('waiting', 'wartet', 'waiting'), ('stopped', 'gestoppt', 'stopped'),
                                   ('', 'nicht bestätigt', 'unconfirmed')):
@@ -134,12 +147,11 @@ class Desktop8K(unittest.TestCase):
                     self.assertIn(de, self.eight.view['motionHint'])
                     self.setup.setLanguage('en')
                     self.assertIn(en, self.eight.view['motionHint'])
-            self.factory.assert_not_called()
+            self.factory.assert_called_once()
             self.access.authorize.assert_not_called()
             state.return_value = 'live'
-            self.factory.side_effect = EightError('permission')
-            self.eight.reload()
-            self.ready()
+            self.eight.poll()
+            self.wait(lambda: self.eight.task is None)
             self.assertTrue(self.eight.view['needsAccess'])
             self.assertTrue(self.eight.view['linuxMotion'])
             self.info.clear()
@@ -149,6 +161,116 @@ class Desktop8K(unittest.TestCase):
             self.assertFalse(self.eight.view.get('linuxMotion'))
             self.assertFalse(self.eight.view['motionHint'])
             self.access.authorize.assert_not_called()
+
+    def test_auto_load_all_editions_after_wake_or_transport_change(self):
+        self.enterContext(patch('eight_model.motion_state', return_value='waiting'))
+        self.info.update(pid='10b8', kind='fallback')
+        self.open()
+        self.eight.timer.stop()
+        for pid, kind in (('0575', 'idle'), ('', 'multiple'), ('10cc', 'unverified'),
+                          ('0928', 'wired'), ('0927', 'receiver'), ('ffff', 'preview')):
+            self.info.update(pid=pid, kind=kind, instance='blocked')
+            self.channel.next_scan = 0
+            for _ in range(2):
+                self.eight.poll()
+                self.wait(lambda: self.eight.task is None)
+            self.assertFalse(self.eight.view['connected'])
+        self.factory.assert_not_called()
+        for i, pid in enumerate(sorted(WIRED | RECEIVERS), 1):
+            with self.subTest(pid=pid):
+                self.info.update(pid=pid, kind='wired' if pid in WIRED else 'receiver',
+                                 instance='device-' + pid, motionDriver=True, autonomous=True)
+                self.pad.active = 1 + i % 4
+                self.channel.next_scan = 0
+                self.eight.poll()
+                self.wait(lambda: self.eight.task is None)
+                self.assertFalse(self.eight.view['canSave'])
+                self.assertFalse(self.eight.settings)
+                self.eight.poll()
+                self.ready()
+                self.assertEqual(self.eight.settings['profile'], self.pad.active)
+                self.assertEqual(self.factory.call_count, i)
+        self.assertEqual(self.factory.call_count, 14)
+        self.assertFalse(self.pad.pulses or self.pad.writes)
+        self.access.authorize.assert_not_called()
+
+    def test_busy_retries_are_bounded_and_reload_recovers(self):
+        self.factory.side_effect = EightError('busy')
+        self.open()
+        self.eight.timer.stop()
+        for attempt in range(3):
+            if attempt:
+                self.assertGreater(self.eight.auto_at, time.monotonic())
+                self.eight.auto_at = 0.
+            self.eight.poll()
+            self.ready()
+            self.assertEqual(self.factory.call_count, attempt + 1)
+            self.assertEqual(self.eight.note, 'busy')
+        for _ in range(3):
+            self.eight.poll()
+            self.wait(lambda: self.eight.task is None)
+        self.assertEqual(self.factory.call_count, 3)
+        self.factory.side_effect = None
+        self.engine.window.findChild(QObject, 'eightReload').click()
+        self.ready()
+        self.assertTrue(self.eight.view['canSave'])
+        self.assertFalse(self.pad.pulses or self.pad.writes)
+        self.access.authorize.assert_not_called()
+
+    def test_automatic_read_revalidates_instance_and_never_uses_stale_selection(self):
+        self.open()
+        self.eight.timer.stop()
+        self.info.update(instance='replacement')
+        self.eight.poll()
+        self.ready()
+        self.factory.assert_not_called()
+        self.assertFalse(self.eight.settings)
+        self.eight.poll()
+        self.ready()
+        self.factory.assert_called_once_with(self.info)
+        self.assertTrue(self.eight.view['connected'])
+        self.assertFalse(self.pad.pulses or self.pad.writes)
+
+    def test_failed_edit_is_never_retried_on_same_or_new_receiver(self):
+        self.open()
+        self.wait(lambda: self.eight.view['canSave'])
+        self.eight.timer.stop()
+        self.wait(lambda: self.eight.task is None)
+        with patch('eight_model.eight_settings.apply', side_effect=EightError('busy')) as apply:
+            self.eight.save(dict(vib_left=55))
+            self.ready()
+            self.assertIsNone(self.eight.auto_at)
+            self.assertFalse(self.eight.view['canSave'])
+            self.info['instance'] = 'another'
+            self.channel.next_scan = 0
+            self.eight.poll()
+            self.wait(lambda: self.eight.task is None)
+            self.eight.poll()
+            self.ready()
+            self.assertTrue(self.eight.view['canSave'])
+            self.assertEqual(self.eight.settings['vib_left'], 10)
+            apply.assert_called_once()
+        self.assertFalse(self.pad.pulses or self.pad.writes)
+
+    def test_wake_on_same_receiver_after_offline_retries(self):
+        self.info.update(pid='0928', kind='receiver', motionDriver=True, autonomous=True)
+        self.factory.side_effect = EightError('offline')
+        with patch('eight_model.motion_state', return_value='waiting') as state:
+            self.open()
+            self.eight.timer.stop()
+            for _ in range(3):
+                self.eight.auto_at = 0.
+                self.eight.poll()
+                self.ready()
+            self.assertIsNone(self.eight.auto_at)
+            self.factory.side_effect = None
+            state.return_value = 'live'
+            self.eight.poll()
+            self.wait(lambda: self.eight.task is None)
+            self.eight.poll()
+            self.ready()
+            self.assertTrue(self.eight.view['connected'])
+        self.assertFalse(self.pad.pulses or self.pad.writes)
 
     def test_driver_update_from_8k_is_visible_and_requires_review(self):
         old = '0.1.0.alpha3-38'
@@ -193,15 +315,14 @@ class Desktop8K(unittest.TestCase):
         self.channel.next_scan = 0
         self.eight.poll()
         self.wait(lambda: self.eight.info.get('instance') == 'another')
-        self.assertEqual(self.factory.call_count, 1)
         with patch('eight_model.unrecognized_usb', return_value=[]):
             self.eight.copyDiagnostics()
         rows = self.app.clipboard().text()
         self.assertIn('USB samples', rows)
         self.assertNotIn('another', rows)
         self.assertNotIn('first', rows)
-        self.connect()
-        self.assertEqual(self.eight.note, 'confirmed')
+        self.wait(lambda: self.eight.note == 'confirmed')
+        self.assertEqual(self.factory.call_count, 2)
         self.assertEqual(len(self.pad.writes), 2)
 
     def test_future_preview_never_selects_writes_or_pulses(self):
@@ -218,10 +339,9 @@ class Desktop8K(unittest.TestCase):
     def test_0927_cable_access_failure_offers_combined_setup_even_with_legacy_rule(self):
         self.info.update(pid='0927', kind='wired', name='Phantom Blade Zero')
         self.access.installed.return_value = True
-        self.open()
         self.factory.side_effect = EightError('permission')
-        self.eight.reload()
-        self.ready()
+        self.open()
+        self.wait(lambda: self.eight.view['needsAccess'])
         self.assertTrue(self.eight.view['canSetup'])
         self.assertTrue(self.eight.view['needsAccess'])
         self.assertFalse(self.eight.view['canGrant'])
@@ -236,7 +356,7 @@ class Desktop8K(unittest.TestCase):
     def test_0928_as_receiver_on_garuda(self):
         self.info.update(pid='0928', kind='receiver', name='Phantom Blade Zero')
         self.open(distribution='garuda')
-        self.connect()
+        self.wait(lambda: self.eight.view['connected'])
         self.assertTrue(self.eight.view['canSave'])
         self.assertIn('Phantom Blade Zero', self.eight.view['name'])
         self.eight.save(dict(vib_left=55))
@@ -361,9 +481,8 @@ class Desktop8K(unittest.TestCase):
         self.factory.assert_not_called()
         self.info.update(pid='0928', kind='receiver', instance='fresh')
         self.eight.poll()
-        self.wait(lambda: self.eight.view['canRead'])
-        self.factory.assert_not_called()
-        self.connect()
+        self.wait(lambda: self.eight.view['connected'])
+        self.factory.assert_called_once_with(self.info)
 
     def test_changed_device_prevents_usb_setup(self):
         self.info.update(pid='10b8', kind='fallback')
@@ -386,9 +505,8 @@ class Desktop8K(unittest.TestCase):
         self.access.authorize.assert_not_called()
         self.info.update(pid='0914', kind='receiver', instance='fresh')
         self.eight.poll()
-        self.wait(lambda: self.eight.view['canRead'])
-        self.factory.assert_not_called()
-        self.connect()
+        self.wait(lambda: self.eight.view['connected'])
+        self.factory.assert_called_once_with(self.info)
 
     def test_replaced_before_save(self):
         self.open()
@@ -401,12 +519,10 @@ class Desktop8K(unittest.TestCase):
         self.assertFalse(self.pad.writes)
 
     def test_access_denial_and_explicit_revoke(self):
-        self.open()
         self.factory.side_effect = EightError('permission')
-        self.eight.grant()
+        self.open()
+        self.wait(lambda: self.eight.view['canGrant'])
         self.access.authorize.assert_not_called()
-        self.eight.reload()
-        self.ready()
         self.assertTrue(self.eight.view['canGrant'])
         self.access.installed.return_value = True
         self.eight.grant()
@@ -416,6 +532,10 @@ class Desktop8K(unittest.TestCase):
         self.eight.revoke()
         self.ready()
         self.access.authorize.assert_called_with(False)
+        self.assertFalse(self.eight.view['canRead'])
+        self.eight.poll()
+        self.wait(lambda: self.eight.task is None)
+        self.factory.assert_called_once()
 
     def test_native_in_use_requires_explicit_switch(self):
         self.open('active')

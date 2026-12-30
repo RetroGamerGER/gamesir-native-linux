@@ -45,8 +45,6 @@ Popup {
             sticks: "Sticks", triggers: t("Trigger", "Triggers"), paddles: t("Zusatztasten", "Extra buttons"),
             vibration: "Vibration", light: t("Beleuchtung", "Lighting"),
             gyro: canGyro ? "Gyro" : t("Gyro-Ziel", "Gyro target"),
-            connect: info.autonomous ? t("Profil und Eingaben lesen?", "Read profile and inputs?")
-                                    : t("8K verbinden?", "Connect 8K?"),
             grant: t("Zugriff erlauben?", "Allow access?"),
             phantom: t("Phantom Blade Zero einrichten?", "Set up Phantom Blade Zero?"),
             revoke: t("Zugriff entfernen?", "Remove access?"),
@@ -57,12 +55,6 @@ Popup {
 
     function explanation() {
         switch (group) {
-        case "connect":
-            if (info.autonomous)
-                return t("Die App liest Profil und Eingaben für die Live-Anzeige. Der Treiber erfasst den Gyro selbstständig. Deine Einstellungen bleiben unverändert.",
-                         "The app reads your profile and inputs for the live display. The driver handles the gyro independently. Your settings stay unchanged.")
-            return t("Die App sendet dem Controller alle 500 ms ein Signal und liest Eingaben und Einstellungen. Die 8K-Unterstützung ist experimentell. Es werden keine Profile geändert.",
-                     "The app sends a signal to the controller every 500 ms and reads inputs and settings. 8K support is experimental. Profiles remain unchanged.")
         case "phantom":
             return t("Nur für den G7 Pro 8K Phantom Blade Zero. Die App aktiviert die USB-Kompatibilität für Kabel (0927) und Funk (0928) jetzt und bei jedem Systemstart. Lokal angemeldete Benutzer erhalten Zugriff auf die HID-Schnittstelle der unterstützten 8K-Modelle.",
                      "Only for the G7 Pro 8K Phantom Blade Zero. The app enables USB compatibility for cable (0927) and wireless (0928) now and at each boot. Local desktop users get access to the HID interface of supported 8K models.")
@@ -162,7 +154,6 @@ Popup {
             return false
         if (group === "vibration") return canPulse
         if (group === "gyro") return canGyro || dashboard.editable && supported("gyro")
-        if (group === "connect") return !info.connected && info.canRead
         if (group === "phantom") return !!info.canSetup
         if (group === "grant") return !!info.canGrant
         if (group === "revoke") return !!info.canRevoke
@@ -206,7 +197,6 @@ Popup {
         case "phantom": dashboard.api.setupUsb(); break
         case "grant": dashboard.api.grant(); break
         case "revoke": dashboard.api.revoke(); break
-        case "connect": dashboard.api.reload(); break
         case "profile": dashboard.api.selectProfile(number); break
         case "rate": dashboard.api.save({rate:number}); break
         default: if (changes) dashboard.api.save(changes)
@@ -361,7 +351,6 @@ Popup {
                 visible: !editor.testOnly
                 primary: true
                 text: !editor.review ? editor.t("Prüfen", "Review")
-                    : editor.group === "connect" ? editor.t("Verbinden", "Connect")
                     : editor.group === "phantom" ? editor.t("Einrichten", "Set up")
                     : editor.group === "grant" ? editor.t("Erlauben", "Allow")
                     : editor.group === "revoke" ? editor.t("Entfernen", "Remove")

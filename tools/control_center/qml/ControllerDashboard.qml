@@ -304,14 +304,11 @@ Rectangle {
                     }
                     Action8 {
                         objectName: "eightConnect"
-                        visible: !screen.nativeMode && !screen.live && (screen.info.canRead || screen.info.canGrant)
-                            && !(screen.info.canSetup && screen.info.needsAccess)
-                        enabled: !screen.working
+                        visible: !screen.nativeMode && !screen.live && !!screen.info.canGrant
+                        enabled: visible && !screen.working
                         highlight: true
-                        text: screen.info.canGrant ? screen.t("Zugriff erlauben", "Allow access")
-                              : screen.info.autonomous ? screen.t("Profil & Live-Test", "Profile & live test")
-                                                   : screen.t("8K verbinden", "Connect 8K")
-                        onClicked: screen.editor.begin(screen.info.canGrant ? "grant" : "connect")
+                        text: screen.t("Zugriff erlauben", "Allow access")
+                        onClicked: screen.editor.begin("grant")
                     }
                 }
             }
@@ -560,7 +557,9 @@ Rectangle {
                 text: screen.t("Neu lesen", "Reload")
                 symbol: "refresh"
                 enabled: screen.nativeMode ? screen.profile.dashboardRead :
-                    screen.live && screen.info.canRead && ["receiver","wired"].includes(screen.info.kind)
+                    !screen.working && screen.info.canRead && !screen.info.canGrant
+                    && (["receiver","wired"].includes(screen.info.kind)
+                        || (!screen.live && screen.info.kind === "preview"))
                 onClicked: {
                     if (screen.nativeMode) screen.api.openSection("reload", 0)
                     else screen.api.reload()

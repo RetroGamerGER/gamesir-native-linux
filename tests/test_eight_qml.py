@@ -53,7 +53,7 @@ class EightStub(QObject):
                          battery=81, charging=True, buttons=['A', 'L4', 'R5', 'Down'],
                          lx=.28, ly=-.52, rx=-.35, ry=.46, lt=.42, rt=1., settings=config,
                          message='', hint='USB 3537:1035 · 2,4 GHz', status='Verbunden · Testphase',
-                         version='0.1.0.alpha40')
+                         version='0.1.0.alpha41')
 
     def push(self, **data):
         self.data.update(data)
@@ -317,21 +317,22 @@ class EightDashboardTests(unittest.TestCase):
         self.click('Cancel')
         self.assertFalse(self.api.calls)
 
-    def test_autonomous_motion_is_separate_from_optional_hid_access(self):
+    def test_dashboard_has_no_connect_button_or_read_confirmation(self):
         self.api.push(pid='0928', connected=False, canSave=False, canRead=True, settings={},
                       status='Gyro aktiv', linuxMotion=True, autonomous=True, canSwitch=True,
                       motionHint='Linux-Gyro aktiv, auch bei geschlossener App.')
         self.assertIn('geschlossener App', self.item('Hint').property('text'))
         self.assertIn('Treiber', self.item('Switch').property('text'))
-        for language, button, note in (('De', 'Profil & Live-Test', 'selbstständig'),
-                                       ('En', 'Profile & live test', 'independently')):
+        for language in ('De', 'En'):
             self.click(language)
-            self.assertEqual(self.item('Connect').property('text'), button)
-            self.click('Connect')
-            self.assertIn(note, self.item('Explanation').property('text'))
-            self.assertNotIn('500 ms', self.item('Explanation').property('text'))
-            self.click('Cancel')
-        self.assertFalse(self.api.calls)
+            for autonomous in (True, False):
+                self.api.push(autonomous=autonomous, busy=True)
+                self.assertFalse(self.item('Connect').isVisible())
+                self.assertFalse(self.item('Reload').isEnabled())
+                self.api.push(busy=False)
+                self.click('Reload')
+                self.assertFalse(self.item('Dialog').property('visible'))
+        self.assertEqual(self.api.calls, ['reload'] * 4)
 
     def test_grip_pulse_requires_current_live_identity(self):
         for state in (dict(instance=''), dict(canRead=False), dict(connected=False),
@@ -461,10 +462,11 @@ class EightDashboardTests(unittest.TestCase):
         self.api.push(canSetup=False, usbReady=True)
         self.assertFalse(self.item('Setup').isVisible())
 
-    def test_phantom_setup_footer_keeps_connect_available(self):
+    def test_phantom_setup_footer_keeps_reload_available(self):
         self.api.push(connected=False, canSave=False, canSetup=True, name='Phantom Blade Zero',
                       canRead=True, pid='0927', kind='wired', settings={})
-        self.assertTrue(self.item('Connect').isVisible())
+        self.assertFalse(self.item('Connect').isVisible())
+        self.assertTrue(self.item('Reload').isEnabled())
         self.click('SetupFooter')
         self.click('Cancel')
         self.api.push(needsAccess=True)
@@ -474,15 +476,15 @@ class EightDashboardTests(unittest.TestCase):
         self.click('Confirm')
         self.assertEqual(self.api.calls, ['phantom'])
 
-    def test_passive_connect_permission_and_unsupported_device(self):
+    def test_permission_dialog_and_unsupported_device(self):
         self.api.push(connected=False, canSave=False, canRead=False, canGrant=True, canRevoke=False,
                       status='Zugriff fehlt', canSwitch=True, settings={})
         self.click('Connect')
         self.assertFalse(self.api.calls)
         self.click('Confirm')
         self.api.push(canGrant=False, canRead=True, canRevoke=True)
-        self.click('Connect')
-        self.click('Confirm')
+        self.assertFalse(self.item('Connect').isVisible())
+        self.click('Reload')
         self.click('Revoke')
         self.click('Confirm')
         self.api.push(kind='fallback', pid='10b8', canRead=False)

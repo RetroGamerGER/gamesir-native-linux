@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Separate, opt-in HID session. No leases, USB mode changes or native claims."""
+"""One 8K session for the visible dashboard. No USB mode changes or native claims."""
 from collections import deque
 import math
 import time
@@ -11,7 +11,8 @@ from compact import EMPTY, Task
 from compact_catalog import APP_VERSION
 from desktop_inputs import unrecognized_usb
 from desktop_plan import TARGET
-from eight_hid import EXPERIMENTAL_MOTION, PHANTOM, EightError, Session, motion_state, scan
+from eight_hid import (EXPERIMENTAL_MOTION, PHANTOM, RECEIVERS, WIRED,
+                       EightError, Session, motion_state, scan)
 from gyro_pose import GyroPose
 import eight_access
 import eight_settings
@@ -38,6 +39,13 @@ def supports_setup(info):
             or info.get('pid') == '10b8' and info.get('kind') == 'fallback' and bool(info.get('instance')))
 
 
+def known_link(info):
+    """Only matching edition/transport pairs. Session rechecks the full HID identity."""
+    return bool(info.get('instance') and info.get('port') and
+                (info.get('kind') == 'wired' and info.get('pid') in WIRED or
+                 info.get('kind') == 'receiver' and info.get('pid') in RECEIVERS))
+
+
 class Channel:
     """All accesses serialized by EightModel.pool. Retain the verified snapshot privately."""
 
@@ -58,7 +66,7 @@ class Channel:
             raise EightError('unverified')
         self.close()
         self.session = self.factory(info)
-        # Loading the profile is an active, user-requested HID exchange.
+        # A load reads the active bank. It never selects or writes a profile.
         if info['kind'] == 'preview':
             self.session.profile()
             return 'preview'
@@ -132,7 +140,7 @@ class Channel:
                 current = self.discover() or {}
                 if info != current:
                     self.close()
-                    info = current
+                    info = current.copy()
                     if action:
                         raise EightError('changed')
                     message = 'reconnect' if self.rate else 'reset'
@@ -175,13 +183,14 @@ _NOTES = {
     'confirmed': ('Neue Abfragerate bestätigt.', 'New polling rate confirmed.'),
     'mismatch': ('Andere Abfragerate gemeldet. Bitte Einstellung prüfen.',
                  'Different polling rate reported. Check your settings.'),
-    'reconnect': ('Rate noch unbestätigt. Nach USB-Neuanmeldung erneut verbinden.',
-                  'Rate unconfirmed. Connect again after USB reconnects.'),
+    'reconnect': ('Rate noch unbestätigt. Warte auf die neue USB-Verbindung.',
+                  'Rate unconfirmed. Waiting for USB to reconnect.'),
     'preview': ('Kennung aus Community-Bericht. Nur Live-Anzeige. Profile und Motoren sind gesperrt.',
                 'Community-reported ID. Live view only. Profiles and motors are locked.'),
     'partial': ('Profil nicht lesbar. Vom Dock nehmen und erneut laden.',
                 'Cannot read profile. Lift the controller off the dock and reload.'),
-    'offline': ('Controller einschalten und erneut verbinden.', 'Turn on your controller and connect again.'),
+    'offline': ('Controller einschalten. Bei Bedarf „Neu lesen“ wählen.',
+                'Turn on your controller. Select Reload if needed.'),
     'busy': ('Gerät belegt. Andere Controller-Apps schließen.', 'Device busy. Close other controller apps.'),
     'permission': ('Zugriff fehlt. Nach der Freigabe den USB-Stecker neu einstecken.',
                    'Access denied. Reconnect USB after granting access.'),
@@ -196,12 +205,12 @@ _NOTES = {
                     'Save failed. Original values restored.'),
     'uncertain': ('Änderung unbestätigt. Vor weiteren Änderungen neu laden.',
                   'Change unconfirmed. Reload before editing again.'),
-    'changed': ('Verbindung oder Profil geändert. Bitte neu verbinden.',
-                'Device or profile changed. Please connect again.'),
+    'changed': ('Verbindung oder Profil geändert. Bei Bedarf „Neu lesen“ wählen.',
+                'Device or profile changed. Select Reload if needed.'),
     'absent': ('USB-Verbindung getrennt.', 'USB disconnected.'),
     'copied': ('USB-Daten ohne Seriennummer kopiert.', 'USB details copied without serial numbers.'),
-    'timeout': ('Keine Antwort. Gerät vom Dock nehmen und erneut verbinden.',
-                'No response. Lift the controller off the dock and connect again.'),
+    'timeout': ('Keine Antwort. Vom Dock nehmen und „Neu lesen“ wählen.',
+                'No response. Lift the controller off the dock and select Reload.'),
     'protocol': ('Antwort nicht erkannt. Einstellungen bleiben gesperrt.', 'Unknown response. Settings locked.'),
     'unverified': ('HID-Schnittstelle nicht bestätigt.', 'HID interface not verified.'),
 }
@@ -221,6 +230,8 @@ class EightModel(QObject):
         self.rule = self.visible = self.manual_native = False
         self.usb = ''
         self.action = self.note = ''
+        self.auto_at = self.revoked = None
+        self.retries = 0
         self.task = self.queued = None
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)
@@ -261,13 +272,16 @@ class EightModel(QObject):
         self.manual_native = False
         self.setup.timer.stop()
         self.setup.compact.stop_reader()
-        self.timer.start(550)
+        self.auto_at, self.retries = 0., 0
+        self.timer.start(100)
         self.changed.emit()
 
     def stop(self):
         self.timer.stop()
         self.pool.waitForDone()
         self.task = self.queued = None
+        self.auto_at = None
+        self.action = ''
         self.channel.close()
         self.sample, self.settings, self.note = EMPTY, {}, ''
         self.gyro_seen = False
@@ -345,7 +359,13 @@ class EightModel(QObject):
 
     @Slot()
     def poll(self):
-        if self.allowed() and self.task is None:
+        if not self.allowed() or self.task is not None:
+            return
+        if (self.auto_at is not None and time.monotonic() >= self.auto_at
+                and not self.sample['connected'] and known_link(self.info)
+                and self.info['instance'] != self.revoked):
+            self.request('load')
+        else:
             self.start('', None)
 
     def start(self, action, arg):
@@ -356,6 +376,7 @@ class EightModel(QObject):
     def request(self, action, arg=None):
         if not self.allowed():
             return
+        self.auto_at = None
         self.action = action
         self.changed.emit()
         if self.task:
@@ -373,9 +394,27 @@ class EightModel(QObject):
         self._motion(previous[0])
         self.usb = self.channel.usb
         self.observe()
+        replaced = previous[0] != self.info
+        if note == 'revoked':
+            # udev access on the old handle can outlast removal of the rule.
+            self.revoked = self.info.get('instance')
+        if replaced:
+            self.auto_at, self.retries = 0., 0
+        elif self.sample['connected']:
+            self.auto_at, self.retries = None, 0
+        elif (self.action in ('', 'load') and note in ('offline', 'absent', 'busy', 'timeout')
+              and known_link(self.info) and self.retries < 2):
+            # An interface may appear before the first reports arrive. Never
+            # retry a write, permission request or invalid protocol response.
+            self.retries += 1
+            self.auto_at = time.monotonic() + self.retries * .55
+        elif (not self.action and not note and self.note == 'offline'
+              and not previous[1].get('linuxMotion') and self.sample.get('linuxMotion')):
+            # A sleeping pad can start streaming again on the same USB device.
+            self.auto_at = 0.
         if note:
             self.note = '' if note == 'reset' else note
-        self.timer.setInterval(32 if self.sample['connected'] else 550)
+        self.timer.setInterval(32 if self.sample['connected'] else 100 if replaced else 550)
         if self.queued:
             action, arg, expected = self.queued
             self.queued = None
@@ -408,6 +447,7 @@ class EightModel(QObject):
     @Slot()
     def reload(self):
         if self.view['canRead']:
+            self.retries = 0
             self.request('load')
 
     @Slot('QVariantMap')
@@ -469,10 +509,12 @@ class EightModel(QObject):
             return ger if de else eng
         kind = self.info.get('kind', '')
         live = self.sample['connected']
-        can = kind in ('receiver', 'wired', 'preview') and bool(self.info.get('instance'))
-        status = tr('Live · Testphase', 'Live · Preview') if live else tr('Bereit zum Verbinden', 'Ready to connect')
-        hint = '' if live else tr('Nur simuliert getestet. Zum Live-Test verbinden.',
-                                  'Simulation tested. Connect to start the live test.')
+        can = known_link(self.info) or kind == 'preview' and bool(self.info.get('instance'))
+        status = tr('Live · Testphase', 'Live · Preview') if live else tr('Verbinden …', 'Connecting …')
+        hint = ''
+        if can and not live and not self.action and (self.auto_at is None or self.revoked == self.info['instance']):
+            status = tr('Zugriff fehlt', 'Access required') if self.note == 'permission' else tr(
+                'Keine Live-Daten', 'No live data')
         if kind == 'preview' and self.note != 'preview':
             hint = tr('Kennung aus Community-Bericht. Nur Live-Anzeige.', 'Community-reported ID. Live view only.')
         if not can:
@@ -494,8 +536,6 @@ class EightModel(QObject):
         if experimental:
             hint = tr('Gyro experimentell · Für diese Edition fehlt noch der Hardwaretest.',
                       'Experimental gyro · This edition still needs a hardware test.')
-        if self.info.get('pid') in PHANTOM and can:
-            hint = '' if live else tr('Eingaben und Profil auslesen.', 'Read inputs and profile.')
         if self.note == 'permission':
             hint = ''
         if supports_setup(self.info):
@@ -538,7 +578,8 @@ class EightModel(QObject):
         return dict(self.sample, visible=self.visible, available=bool(self.info or self.rule), de=de,
                     pid=self.info.get('pid', ''), name=self.info.get('name', ''), kind=kind,
                     instance=self.info.get('instance', ''), port=self.info.get('port', ''),
-                    status=status, hint=hint, message=message, busy=bool(self.action), canRead=can,
+                    status=status, hint=hint, message=message, busy=bool(self.action),
+                    canRead=can and self.info.get('instance') != self.revoked,
                     motionHint=motion_hint, autonomous=bool(self.info.get('autonomous')),
                     canSave=kind in ('receiver', 'wired') and live and bool(self.settings),
                     canGyro=self.gyro_seen and live, experimentalMotion=experimental,

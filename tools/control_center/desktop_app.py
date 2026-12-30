@@ -198,8 +198,7 @@ def smoke(base):
             model = engine.desktop_model
             try:
                 wait(lambda: model.eight.visible, '8K identification')
-                model.eight.reload()
-                wait(lambda: model.eight.view['connected'], '8K live preview')
+                wait(lambda: model.eight.view['connected'], 'automatic 8K live preview')
                 if (not model.eight.view['canSave'] or model.eight.settings.get('rate') != 1000
                         or not model.eight.view['canSetup'] or fake.calls or engine.qml_errors
                         or not engine.window.findChild(QObject, 'eightDashboard')
