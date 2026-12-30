@@ -61,8 +61,8 @@ Popup {
             return t("Nur für den G7 Pro 8K Phantom Blade Zero. Die App aktiviert die USB-Kompatibilität für Kabel (0927) und Funk (0928) jetzt und bei jedem Systemstart. Lokal angemeldete Benutzer erhalten Zugriff auf die HID-Schnittstelle der unterstützten 8K-Modelle.",
                      "Only for the G7 Pro 8K Phantom Blade Zero. The app enables USB compatibility for cable (0927) and wireless (0928) now and at each boot. Local desktop users get access to the HID interface of supported 8K models.")
                 + (info.kind === "fallback"
-                    ? t("\n\nDie Kennung 10b8 verrät die Edition nicht. Bestätige nur für die Phantom Blade Zero. Halte nach der Freigabe Ansicht und Menü gleichzeitig 2 Sekunden gedrückt.",
-                        "\n\nID 10b8 does not identify the edition. Confirm only for Phantom Blade Zero. After approval, hold View and Menu together for 2 seconds.")
+                    ? t("\n\nDie Kennung 10b8 verrät die Edition nicht. Bestätige nur für die Phantom Blade Zero. XInput ist optional. Im HID-Modus kannst du ohne diese Einrichtung spielen.",
+                        "\n\nID 10b8 does not identify the edition. Confirm only for Phantom Blade Zero. XInput is optional. You can play in HID mode without this setup.")
                     : t("\n\nStecke danach das Kabel oder den Empfänger neu ein.",
                         "\n\nReconnect the cable or receiver afterwards."))
         case "grant":

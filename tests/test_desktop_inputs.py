@@ -133,12 +133,132 @@ class InputTests(unittest.TestCase):
             return sum(1 << key for key in self.buttons).to_bytes(96, 'little')
         self.assertEqual(request & ~31, 0x80184540)
         axis = request & 31
+        if node.pid == '10b8' and node.strings[6] == 'GameSir-G7 Pro 8K':
+            self.assertIn(axis, (0, 1, 2, 5, 9, 10, 16, 17))
+            low, high = (-1, 1) if axis >= 16 else (0, 255)
+            if axis in (9, 10):
+                low, high = getattr(node, 'trigger_range', (0, 255))
+            return struct.pack('=6i', self.axes[axis], low, high, 0, 0, 0)
         if node.motion:
             self.assertIn(axis, (3, 4, 5))
             return struct.pack('=6i', self.gyro[axis - 3], -229376, 229369, 0, 0, 100)
         self.assertIn(axis, (0, 1, 2, 3, 4, 5, 16, 17))
         low, high = (0, 1023) if axis in (2, 5) else (-1, 1) if axis >= 16 else (-32768, 32767)
         return struct.pack('=6i', self.axes[axis], low, high, 0, 0, 0)
+
+    def basic_hid(self):
+        import eight_hid
+        for stub in (patch.object(eight_hid, 'BOOT', self.boot),
+                     patch.object(inputs, '_BASIC_HASHES', tuple(
+                         hashlib.sha256(bytes([i])).hexdigest() for i in (0, 1)))):
+            stub.start()
+            self.addCleanup(stub.stop)
+        first, _ = self.bind(pid='10b8', motion=False)
+        usb = first.parent
+        (first / 'driver').unlink()
+        for key, value in dict(product='GameSir-G7 Pro 8K', speed='12', bConfigurationValue='1',
+                               authorized='1', bcdDevice='0152').items():
+            (usb / key).write_text(value)
+        for driver in ('usbhid', 'hid-generic'):
+            (self.driver.parent / driver).mkdir()
+        for i in (0, 1):
+            part = usb / f'{usb.name}:1.{i}'
+            part.mkdir(exist_ok=True)
+            for key, value in dict(bInterfaceNumber=f'0{i}', bAlternateSetting='0', bInterfaceClass='03',
+                                   bInterfaceSubClass='00', bInterfaceProtocol='00', authorized='1').items():
+                (part / key).write_text(value)
+            for endpoint in (('02', '82'), ('04', '84'))[i]:
+                ep = part / ('ep_' + endpoint)
+                ep.mkdir()
+                (ep / 'bEndpointAddress').write_text(endpoint)
+                (ep / 'bmAttributes').write_text('03')
+                (ep / 'wMaxPacketSize').write_text('0040')
+            (part / 'driver').symlink_to(self.driver.parent / 'usbhid')
+            hid = part / f'0003:3537:10B8.000{i}'
+            hid.mkdir()
+            (hid / 'driver').symlink_to(self.driver.parent / 'hid-generic')
+            (hid / 'report_descriptor').write_bytes(bytes([i]))
+            if i == 0:
+                (first / 'input').rename(hid / 'input')
+                node = self.nodes['event4']
+                node.path = hid / 'input/input4'
+                node.strings[6] = 'GameSir-G7 Pro 8K'
+                (node.path / 'name').write_text(node.strings[6])
+        self.axes = [0, 0, 128, None, None, 255, None, None, None, 255, 0] + [None] * 5 + [-1, 1]
+        return usb, eight_hid._instance(usb, '10b8')[0]
+
+    def test_generic_10b8_snapshots_use_the_observed_layout_at_any_revision(self):
+        usb, instance = self.basic_hid()
+        self.buttons = {304, 305, 318, 704, 167}
+        for revision in ('0137', '0142', '0152', '0229', '0242', 'ffff'):
+            with self.subTest(revision=revision):
+                (usb / 'bcdDevice').write_text(revision)
+                self.assertTrue(inputs.basic_hid_layout(usb))
+                reader = inputs.BasicHidInputs(usb, instance)
+                try:
+                    self.assertEqual(reader.sample(), dict(lx=-1., ly=1., rx=0., ry=-1., lt=0., rt=1.,
+                                                           buttons=['A', 'B', 'R3', 'Left', 'Down']))
+                finally:
+                    reader.close()
+                self.assertFalse(self.fds)
+        self.assertEqual(self.opened, ['event4'] * 6)
+
+    def test_generic_10b8_trigger_range_comes_from_linux(self):
+        usb, instance = self.basic_hid()
+        reader = inputs.BasicHidInputs(usb, instance)
+        self.addCleanup(reader.close)
+        self.nodes['event4'].trigger_range = (1, 1023)
+        self.axes[9:11] = [512, 1023]
+        sample = reader.sample()
+        self.assertEqual((sample['lt'], sample['rt']), (1., .5))
+        for limits in ((0, 0), (0, 65536), (1, 512), (1, -1)):
+            self.nodes['event4'].trigger_range = limits
+            with self.assertRaises(ValueError):
+                reader.sample()
+
+    def test_generic_10b8_rejects_descriptor_and_product_collisions_before_open(self):
+        usb, instance = self.basic_hid()
+        for path in [usb / 'product', usb / 'idProduct', usb / 'authorized',
+                     *usb.glob('*/0003:*/report_descriptor'), *usb.glob('*/ep_*/wMaxPacketSize')]:
+            with self.subTest(path=path):
+                data = path.read_bytes()
+                path.write_bytes(b'0')
+                self.assertFalse(inputs.basic_hid_layout(usb))
+                with self.assertRaises(ValueError):
+                    inputs.BasicHidInputs(usb, instance)
+                path.write_bytes(data)
+        self.assertFalse(self.opened)
+
+    def test_generic_10b8_rechecks_usb_instance_and_event_permissions(self):
+        usb, instance = self.basic_hid()
+        reader = inputs.BasicHidInputs(usb, instance)
+        self.addCleanup(reader.close)
+        reader.sample()
+        self.denied.add('event4')
+        with self.assertRaises(PermissionError):
+            reader.sample()
+        self.denied.clear()
+        (usb / 'devnum').write_text('11')
+        with self.assertRaises(ValueError):
+            reader.sample()
+        with self.assertRaises(ValueError):
+            inputs.BasicHidInputs(usb, instance)
+        self.assertEqual(self.opened, ['event4'])
+
+    def test_generic_10b8_rejects_invalid_values_and_changed_hid_owner(self):
+        usb, instance = self.basic_hid()
+        reader = inputs.BasicHidInputs(usb, instance)
+        self.addCleanup(reader.close)
+        self.axes[0] = 256
+        with self.assertRaises(ValueError):
+            reader.sample()
+        self.axes[0] = 128
+        driver = reader.receiver.interface / 'driver'
+        driver.unlink()
+        driver.symlink_to(self.driver)
+        self.assertFalse(inputs.basic_hid_layout(usb))
+        with self.assertRaises(ValueError):
+            reader.sample()
 
     def inactive(self, reason):
         result = self.reader.sample()

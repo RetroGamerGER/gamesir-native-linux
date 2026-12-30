@@ -312,7 +312,7 @@ class Rig(unittest.TestCase):
 
 
 class DirectReceiver(Rig):
-    """Only the native evdev pair is eligible, never IF1 or a raw HID node."""
+    """Only verified evdev inputs are eligible, never IF1 or a raw HID node."""
 
     def setUp(self):
         super().setUp()
@@ -413,6 +413,7 @@ class DirectReceiver(Rig):
         self.nodes['event1'].strings[2] = 'foreign'
         data = self.direct.sample()
         self.assertTrue(data['connected'])
+        self.assertFalse(data['linuxMotion'])
         self.assertFalse(data['gyro'] or data.get('motion'))
         self.nodes['event1'].strings[2] = self.nodes['event0'].strings[2]
         self.gyro_resolution = 100
@@ -445,10 +446,12 @@ class DirectReceiver(Rig):
         self.access = True
         self.bind('usbhid')
         self.assertEqual(h.scan()['kind'], 'fallback')
-        self.assertTrue(h.scan()['directCapable'])
+        self.assertNotIn('directCapable', h.scan())  # No matching descriptor pair.
+        self.assertNotIn('basicHid', h.scan())
         self.assertFalse(self.direct.sample()['connected'])
         self.bind('gs8_motion')
-        for file, value in [('bcdDevice', '0142'), ('speed', '480'), ('authorized', '0'),
+        for file, value in [('bcdDevice', '1.42'), ('speed', '480'), ('authorized', '0'),
+                            ('3-2.1:1.0/ep_02/bInterval', '01'), ('3-2.1:1.1/ep_04/bInterval', '02'),
                             ('3-2.1:1.0/ep_82/wMaxPacketSize', '0020'), ('product', 'Gamepad')]:
             path = self.device / file
             orig = path.read_text()
@@ -457,6 +460,55 @@ class DirectReceiver(Rig):
             self.assertFalse(self.direct.sample()['connected'])
             path.write_text(orig)
         self.assertFalse(self.handles or self.opens or self.writes)
+
+    def test_direct_pair_uses_actual_revision_and_invalidates_old_session(self):
+        self.assertTrue(self.direct.sample()['connected'])
+        for revision in ('0142', '019a', '0137'):
+            with self.subTest(revision=revision):
+                (self.device / 'bcdDevice').write_text(revision)
+                self.assertEqual(self.direct.sample()['error'], 'changed')
+                self.assertFalse(self.handles)
+                info = h.scan()
+                self.assertEqual(info['kind'], 'direct')
+                self.assertEqual(info['motionRevision'], revision)
+                self.assertEqual(info['usbRevision'], revision)
+                self.assertNotIn('basicHid', info)
+                self.direct = h.DirectSession(info)
+                self.addCleanup(self.direct.close)
+                self.assertTrue(self.direct.sample()['linuxMotion'])
+                self.assertIn('L4', self.direct.sample()['buttons'])
+                self.assertFalse(self.opens or self.writes)
+
+    def test_stock_gamepad_with_verified_layout_is_read_only_on_every_revision(self):
+        self.bind('usbhid')
+        pad = dict(lx=.5, ly=-.2, rx=-.1, ry=.1, lt=.45, rt=.87, buttons=['A', 'Right'])
+        with patch.object(inputs, 'basic_hid_layout', return_value=True) as matches, \
+                patch.object(inputs, 'BasicHidInputs') as reader:
+            reader.return_value.sample.return_value = pad
+            for revision in ('0137', '0142', '0143', '0229', '0242', 'abcd'):
+                with self.subTest(revision=revision):
+                    (self.device / 'bcdDevice').write_text(revision)
+                    info = h.scan()
+                    self.assertTrue(info['basicHid'])
+                    self.assertEqual(info['kind'], 'fallback')
+                    self.assertEqual(bool(info.get('directCapable')), revision in ('0137', '0142'))
+                    self.assertNotIn('motionRevision', info)
+                    session = h.DirectSession(info)
+                    data = session.sample()
+                    reader.assert_called_with(self.device, info['instance'])
+                    self.assertTrue(data['connected'])
+                    self.assertFalse(data['linuxMotion'] or data['gyro'] or data.get('motion'))
+                    self.assertEqual(data['buttons'], ['A', 'Right'])
+                    self.assertEqual(data['lx'], .5)
+                    self.bind('gs8_motion')
+                    self.assertFalse(session.sample()['connected'])
+                    self.assertIsNone(session.inputs)
+                    self.bind('usbhid')
+                    matches.return_value = False
+                    self.assertFalse(session.sample()['connected'])
+                    self.assertNotIn('basicHid', h.scan())
+                    matches.return_value = True
+            self.assertFalse(self.handles or self.opens or self.writes)
 
 
 class Inventory(Rig):

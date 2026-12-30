@@ -91,7 +91,7 @@ class Inspection(unittest.TestCase):
         self.db.assert_not_called()
 
     def test_unrecognized_downgrade_and_changed_guards_block_every_action(self):
-        self.inv[pkg.CORE] = '0.1.0.alpha3-42'
+        self.inv[pkg.CORE] = '0.1.0.alpha3-43'
         self.assertEqual(self.inspect()['install_error'], 'unsupported_version')
         self.assertEqual(self.inspect()['remove_error'], 'unsupported_version')
         self._check_guards.assert_not_called()
@@ -113,8 +113,8 @@ class Inspection(unittest.TestCase):
                                  '' if conflict == '/sys/module/gs8_motion' else 'runtime_conflict')
         self.db.assert_not_called()
 
-    def test_integrated_39_and_40_can_upgrade_with_loaded_motion_but_not_trial_override(self):
-        for version in (pkg.LOCAL_39, pkg.LOCAL_40):
+    def test_integrated_predecessors_can_upgrade_with_loaded_motion_but_not_trial_override(self):
+        for version in (pkg.LOCAL_39, pkg.LOCAL_40, pkg.LOCAL_41):
             self.inv[pkg.CORE] = version
             self.lock.side_effect = lambda path: str(path) == '/sys/module/gs8_motion'
             with patch.object(pkg, '_verified_previous', return_value=True) as pristine:
@@ -446,14 +446,14 @@ class Evidence(unittest.TestCase):
                   patch.object(pkg.os.path, 'lexists', return_value=False)):
                 pkg._check_guards(CONFIG, GUARDS, version)
                 checked = dict(attest.call_args.args[1].guards)
-                activation = TARGET_ACTIVATION_FILES if version in (pkg.LOCAL_39, pkg.LOCAL_40, TARGET) else ACTIVATION_FILES
+                activation = TARGET_ACTIVATION_FILES if version in (pkg.LOCAL_39, pkg.LOCAL_40, pkg.LOCAL_41, TARGET) else ACTIVATION_FILES
                 self.assertTrue(activation.items() <= checked.items())
                 self.assertEqual(checked, GUARDS[version])
                 direct = (pkg.PUBLIC_35, pkg.PUBLIC_36, pkg.PUBLIC_37, pkg.PUBLIC_38)
-                self.assertEqual(checked == GUARDS[pkg.PUBLIC_25], version in handovers and version not in (*direct, pkg.LOCAL_39, pkg.LOCAL_40))
+                self.assertEqual(checked == GUARDS[pkg.PUBLIC_25], version in handovers and version not in (*direct, pkg.LOCAL_39, pkg.LOCAL_40, pkg.LOCAL_41))
                 self.assertEqual(checked == GUARDS[pkg.PUBLIC_38], version in direct)
                 self.assertEqual(checked == GUARDS[pkg.LOCAL_39], version == pkg.LOCAL_39)
-                self.assertEqual(checked == GUARDS[TARGET], version in (pkg.LOCAL_40, TARGET))
+                self.assertEqual(checked == GUARDS[TARGET], version in (pkg.LOCAL_40, pkg.LOCAL_41, TARGET))
                 self.assertEqual(len(checked), 5)
                 for name in activation:
                     forged = dict(GUARDS[version])
@@ -508,6 +508,7 @@ class Evidence(unittest.TestCase):
                 (pkg.LOCAL_34, '30d2e90ed321654682132853eafcba87cd3a399cfd71423d2eca0f1cf9bcfcb6'),
                 (pkg.PUBLIC_35, '75c2422e0a2a75c67793747015c47827c02e5a2c2fea03b16c1d383be99cd554'),
                 (pkg.PUBLIC_37, '1e010cedea802e709784e66059c7d6e5dad85eb12085856a5da61e0910d6ced7'),
+                (pkg.LOCAL_41, '967e346315f652200cde0ba2bb1676113e046ecb2adb9da959881ff1d7f5ed34'),
                 (pkg.LOCAL_40, '338dcc7e01e55b6a7237ab8c8c91b09ef9e227f499fbaa3af88d13261a098530'),
                 (pkg.LOCAL_39, '5f1886d5e746ea5e76034a268ed4c83ceb81e483a2743da0f33a71f039b65fe3'),
                 (pkg.PUBLIC_38, '3ce924adf0413f750e9618f2840a883114ab6f22673ba369d3ac53f3fd0fe7dd'),

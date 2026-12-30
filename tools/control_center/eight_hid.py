@@ -35,6 +35,9 @@ _PAIRS = (
 WIRED = frozenset(a for _, a, b in _PAIRS)
 RECEIVERS = frozenset(b for _, a, b in _PAIRS)
 PHANTOM = frozenset(('0927', '0928'))
+# Revisions with a measured extended-input request. Others can still supply
+# basic Linux input or an already verified kernel pair, without any command.
+DIRECT_REVISIONS = frozenset(('0137', '0142'))
 EXPERIMENTAL_MOTION = (WIRED | RECEIVERS) - PHANTOM
 PREVIEW = frozenset()
 _NAMES = {pid: name for name, a, b in _PAIRS for pid in (a, b)}
@@ -141,10 +144,17 @@ def _direct_owner(device):
     """
     try:
         interfaces = [device / f'{device.name}:1.{i}' for i in (0, 1)]
-        if (_text(device / 'bcdDevice') == '0137' and _text(device / 'speed') == '12'
+        if (_text(device / 'speed') == '12'
                 and _text(device / 'product') == 'GameSir-G7 Pro 8K'
-                and all(_text(path / 'authorized') == '1' for path in (device, *interfaces))):
-            return _motion_layout(device, direct=True)
+                and all(_text(path / 'authorized') == '1' for path in (device, *interfaces))
+                and all(int(_text(path / f'ep_{ep:02x}' / 'bInterval'), 16) == (10 if ep == 2 else 1)
+                        for path, pair in zip(interfaces, ((2, 0x82), (4, 0x84))) for ep in pair)):
+            owner = _motion_layout(device, direct=True)
+            if owner == 'gs8_motion':
+                return owner if _autonomous(device) else ''
+            from desktop_inputs import basic_hid_layout
+            if basic_hid_layout(device):
+                return owner
     except (OSError, ValueError, EightError):
         pass
     return ''
@@ -203,12 +213,15 @@ def _candidate(device):
                 info['usbRevision'] = revision
         except (OSError, ValueError, EightError):
             pass
-    if kind == 'fallback' and instance:
+    if kind == 'fallback' and instance and 'usbRevision' in info:
         direct_owner = _direct_owner(device)
-        if direct_owner:
-            info['directCapable'] = True
-            if direct_owner == 'gs8_motion' and _autonomous(device):
-                info.update(kind='direct', autonomous=True, motionDriver=True, motionRevision='0137')
+        if direct_owner == 'gs8_motion':
+            info.update(kind='direct', autonomous=True, motionDriver=True, directCapable=True,
+                        motionRevision=info['usbRevision'])
+        elif direct_owner == 'usbhid':
+            info['basicHid'] = True
+            if info['usbRevision'] in DIRECT_REVISIONS:
+                info['directCapable'] = True
     if owner and instance:
         if owner == 'gs8_motion':
             info['motionDriver'] = True
@@ -371,7 +384,7 @@ def _operation(call):
 
 
 class DirectSession:
-    """Only read the kernel's 10b8 evdev pair. No profile or output commands."""
+    """Only read the kernel's 10b8 evdev pair or stock gamepad. No output."""
 
     def __init__(self, info):
         self.info = dict(info)
@@ -384,7 +397,11 @@ class DirectSession:
 
     def _identity(self, device):
         _require(_instance(device, '10b8')[0] == self.info['instance'], 'changed')
+        _require(_text(device / 'bcdDevice') == self.info['usbRevision'], 'changed')
         interface = device / (device.name + ':1.0')
+        if self.info.get('basicHid'):
+            _require((interface / 'driver').readlink().name == 'usbhid', 'changed')
+            return ''
         _require((interface / 'driver').readlink().name == 'gs8_motion', 'changed')
         _require(_text(interface / 'pad_state') == 'confirmed', 'offline')
         return _state(device)
@@ -394,16 +411,22 @@ class DirectSession:
         from desktop_inputs import DirectInputs
         _require(os.geteuid() != 0, 'permission')
         info = self.info
-        _require(info.get('pid') == '10b8' and info.get('kind') == 'direct' and
+        basic = bool(info.get('basicHid'))
+        _require(info.get('pid') == '10b8' and info.get('usbRevision') and
+                 info.get('kind') == ('fallback' if basic else 'direct') and
                  info.get('instance') and PORT.fullmatch(info.get('port', '')), 'unverified')
         device = USB / info['port']
         state = self._identity(device)
         if not self.inputs:
             _require(_candidate(device) == info, 'changed')
-            self.inputs = DirectInputs(device, info['instance'])
-        sample = self.inputs.sample(state == 'live')
+            if basic:
+                from desktop_inputs import BasicHidInputs
+                self.inputs = BasicHidInputs(device, info['instance'])
+            else:
+                self.inputs = DirectInputs(device, info['instance'])
+        sample = self.inputs.sample() if basic else self.inputs.sample(state == 'live')
         _require(self._identity(device) == state, 'changed')
-        sample.update(linuxMotionState=state, linuxMotion=state == 'live')
+        sample.update(linuxMotionState=state, linuxMotion=state == 'live' and bool(sample.get('motion')))
         return sample
 
     def sample(self):

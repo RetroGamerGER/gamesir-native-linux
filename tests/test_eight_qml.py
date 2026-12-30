@@ -53,7 +53,7 @@ class EightStub(QObject):
                          battery=81, charging=True, buttons=['A', 'L4', 'R5', 'Down'],
                          lx=.28, ly=-.52, rx=-.35, ry=.46, lt=.42, rt=1., settings=config,
                          message='', hint='USB 3537:1035 · 2,4 GHz', status='Verbunden · Testphase',
-                         version='0.1.0.alpha43')
+                         version='0.1.0.alpha44')
 
     def push(self, **data):
         self.data.update(data)
@@ -229,6 +229,22 @@ class EightDashboardTests(unittest.TestCase):
             self.click('Editsticks')
             self.assertEqual(self.item('Choice_bits').property('currentText'), 'Maximum')
             self.click('Cancel')
+        self.assertFalse(self.api.calls)
+
+    def test_generic_hid_shows_only_basic_controls_and_neutral_revision(self):
+        self.api.push(pid='10b8', directMode=True, verifiedHid=True, basicHid=True,
+                      hidReceiver=False, name='', kind='fallback', firmware='USB-Revision 0229',
+                      settings={}, canRead=False, canSave=False, canRevoke=False, canGyro=False)
+        self.assertEqual(self.item('ReceiverDetail').property('text'), 'USB · 3537:10b8')
+        self.assertEqual(self.item('Firmware').property('text'), 'USB-Revision 0229')
+        self.assertTrue(self.item('KeyA').isVisible())
+        self.assertTrue(self.item('KeyRight').isVisible())
+        for name in ('Battery', 'Reload', 'Profile1', 'Rate1000', 'Revoke', 'Setup', 'SetupFooter',
+                     'DirectMotion', 'Connect'):
+            self.assertFalse(self.item(name).isVisible(), name)
+        self.api.push(basicHid=False, kind='direct', canGyro=True, gyro=[1., 0., 0.])
+        self.assertTrue(self.item('KeyL4').property('pressed'))
+        self.assertTrue(self.item('DirectMotion').isVisible())
         self.assertFalse(self.api.calls)
 
     def test_direct_hid_is_live_without_profile_or_battery(self):
@@ -510,20 +526,20 @@ class EightDashboardTests(unittest.TestCase):
 
     def test_phantom_compatibility_requires_confirmation_on_shared_id(self):
         self.api.push(connected=False, canSave=False, canRead=False, canSetup=True,
-                      kind='fallback', pid='10b8', settings={})
+                      kind='fallback', pid='10b8', settings={}, directMode=True, verifiedHid=True)
         self.assertFalse(self.item('Connect').isVisible())
-        self.click('Setup')
+        self.click('SetupFooter')
         self.click('Cancel')
         self.assertFalse(self.api.calls)
-        self.click('Setup')
+        self.click('SetupFooter')
         self.api.push(instance='B')
         self.assertFalse(self.item('Dialog').property('visible'))
         self.assertFalse(self.api.calls)
-        self.click('Setup')
+        self.click('SetupFooter')
         self.click('Confirm')
         self.assertEqual(self.api.calls, ['phantom'])
         self.api.push(canSetup=False, usbReady=True)
-        self.assertFalse(self.item('Setup').isVisible())
+        self.assertFalse(self.item('SetupFooter').isVisible())
 
     def test_phantom_setup_footer_keeps_reload_available(self):
         self.api.push(connected=False, canSave=False, canSetup=True, name='Phantom Blade Zero',

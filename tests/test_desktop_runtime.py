@@ -18,7 +18,7 @@ import desktop_runtime as rt
 from artifacts import BackendError
 
 KERNEL = '7.3.8-1-cachyos'
-VERSION = '0.1.0.alpha3-41'
+VERSION = '0.1.0.alpha3-42'
 PUBLIC_26 = '0.1.0.alpha3-26'
 BASE = '0.1.0.alpha3'
 SOURCE = '8AF4202815708402A51EAB3'
@@ -40,8 +40,8 @@ class RuntimeTests(unittest.TestCase):
         self.release = KERNEL
         self.status = ''
         self.info = {'srcversion': SOURCE, 'version': BASE, 'vermagic': KERNEL + ' SMP',
-                     'gamesir_package': '41'}
-        self.motion = {'version': BASE, 'vermagic': KERNEL + ' SMP', 'alias': '', 'gamesir_package': '41'}
+                     'gamesir_package': '42'}
+        self.motion = {'version': BASE, 'vermagic': KERNEL + ' SMP', 'alias': '', 'gamesir_package': '42'}
         self.motion_queries = []
         self.reply = dict(ok=True, paused=False, devices={}, returned=False, upgrade_ready=False,
                           scan_error='', port_errors={}, tmr={'busy_ports': []})
@@ -126,7 +126,7 @@ class RuntimeTests(unittest.TestCase):
         return dict(self.reply)
 
     def unit(self, version=VERSION):
-        self.write(rt.VENDOR, SERVICE.read_text() if version in (rt.LOCAL_39, rt.LOCAL_40, VERSION) else PREVIOUS_SERVICE)
+        self.write(rt.VENDOR, SERVICE.read_text() if version in (rt.LOCAL_39, rt.LOCAL_40, rt.LOCAL_41, VERSION) else PREVIOUS_SERVICE)
 
     def package(self, version=VERSION):
         self.unit(version)
@@ -312,7 +312,7 @@ class RuntimeTests(unittest.TestCase):
         return rt.finish_change(action, self.release, VERSION, self.steps.append,
                                 prior_paused=paused, replaced=replaced)
 
-    def test_profile_abi_required_for_38_through_41(self):
+    def test_profile_abi_required_for_38_through_42(self):
         self.running()
         self.assertTrue(rt._matches(rt._loaded(), BASE, SOURCE, rt.TARGET))
         self.assertTrue(rt._matches(rt._loaded(), BASE, SOURCE, rt.PUBLIC_38))
@@ -352,7 +352,7 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(rt.upgrade_source(KERNEL, rt.LOCAL_39), SOURCE)
             with self.assertRaises(BackendError):
                 rt._module(KERNEL, BASE, VERSION)
-            with patch.dict(self.motion, gamesir_package='41'), self.assertRaises(BackendError):
+            with patch.dict(self.motion, gamesir_package='42'), self.assertRaises(BackendError):
                 rt.upgrade_source(KERNEL, rt.LOCAL_39)
         self.unit(rt.PUBLIC_38)
         with self.assertRaises(BackendError):
@@ -365,11 +365,24 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(rt.upgrade_source(KERNEL, rt.LOCAL_40), SOURCE)
             with self.assertRaises(BackendError):
                 rt._module(KERNEL, BASE, VERSION)
-            with patch.dict(self.motion, gamesir_package='41'), self.assertRaises(BackendError):
+            with patch.dict(self.motion, gamesir_package='42'), self.assertRaises(BackendError):
                 rt.upgrade_source(KERNEL, rt.LOCAL_40)
         self.unit(rt.PUBLIC_38)
         with self.assertRaises(BackendError):
             rt._service(rt.LOCAL_40)
+
+    def test_41_uses_current_service_but_requires_matching_predecessor_modules(self):
+        self.running()
+        self.assertEqual(rt._service(rt.LOCAL_41)['MainPID'], '77')
+        with patch.dict(self.info, gamesir_package='41'), patch.dict(self.motion, gamesir_package='41'):
+            self.assertEqual(rt.upgrade_source(KERNEL, rt.LOCAL_41), SOURCE)
+            with self.assertRaises(BackendError):
+                rt._module(KERNEL, BASE, VERSION)
+            with patch.dict(self.motion, gamesir_package='42'), self.assertRaises(BackendError):
+                rt.upgrade_source(KERNEL, rt.LOCAL_41)
+        self.unit(rt.PUBLIC_38)
+        with self.assertRaises(BackendError):
+            rt._service(rt.LOCAL_41)
 
     def test_missing_stale_or_auto_loading_8k_module_never_starts_the_service(self):
         self.package()
@@ -765,35 +778,45 @@ class RuntimeTests(unittest.TestCase):
         self.check_same_source_handover(rt.PUBLIC_36, '106b', waiting=True,
                                         after=rt.PUBLIC_38, previous='previous-build')
 
-    def test_38_to_41_reacquires_active_109c_with_changed_module(self):
+    def test_38_to_42_reacquires_active_109c_with_changed_module(self):
         self.check_same_source_handover(rt.PUBLIC_38, after=VERSION, previous='previous-build')
 
-    def test_38_to_41_reacquires_waiting_106b_with_changed_module(self):
+    def test_38_to_42_reacquires_waiting_106b_with_changed_module(self):
         self.check_same_source_handover(rt.PUBLIC_38, '106b', waiting=True,
                                         after=VERSION, previous='previous-build')
 
-    def test_38_to_41_preserves_deliberate_pause(self):
+    def test_38_to_42_preserves_deliberate_pause(self):
         self.check_paused_update(rt.PUBLIC_38, VERSION, 'previous-build')
 
-    def test_39_to_41_reacquires_active_109c(self):
+    def test_39_to_42_reacquires_active_109c(self):
         self.check_same_source_handover(rt.LOCAL_39, after=VERSION, previous='previous-build')
 
-    def test_39_to_41_reacquires_waiting_106b(self):
+    def test_39_to_42_reacquires_waiting_106b(self):
         self.check_same_source_handover(rt.LOCAL_39, '106b', waiting=True,
                                         after=VERSION, previous='previous-build')
 
-    def test_39_to_41_keeps_deliberate_pause(self):
+    def test_39_to_42_keeps_deliberate_pause(self):
         self.check_paused_update(rt.LOCAL_39, VERSION, 'previous-build')
 
-    def test_40_to_41_reacquires_active_109c(self):
+    def test_40_to_42_reacquires_active_109c(self):
         self.check_same_source_handover(rt.LOCAL_40, after=VERSION, previous='previous-build')
 
-    def test_40_to_41_reacquires_waiting_106b(self):
+    def test_40_to_42_reacquires_waiting_106b(self):
         self.check_same_source_handover(rt.LOCAL_40, '106b', waiting=True,
                                         after=VERSION, previous='previous-build')
 
-    def test_40_to_41_keeps_deliberate_pause(self):
+    def test_40_to_42_keeps_deliberate_pause(self):
         self.check_paused_update(rt.LOCAL_40, VERSION, 'previous-build')
+
+    def test_41_to_42_reacquires_active_109c(self):
+        self.check_same_source_handover(rt.LOCAL_41, after=VERSION, previous='previous-build')
+
+    def test_41_to_42_reacquires_waiting_106b(self):
+        self.check_same_source_handover(rt.LOCAL_41, '106b', waiting=True,
+                                        after=VERSION, previous='previous-build')
+
+    def test_41_to_42_keeps_deliberate_pause(self):
+        self.check_paused_update(rt.LOCAL_41, VERSION, 'previous-build')
 
     def test_35_to_36_reacquires_active_109c(self):
         self.check_same_source_handover(rt.PUBLIC_35, after=rt.PUBLIC_36)

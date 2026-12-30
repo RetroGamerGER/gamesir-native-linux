@@ -176,8 +176,9 @@ class Desktop8K(unittest.TestCase):
         self.info.update(pid='10b8', kind='fallback', instance='fallback', usbRevision='0142')
         self.channel.next_scan = 0
         self.wait(lambda: not self.eight.view['connected'])
-        self.assertIn('10b8 with USB revision 0142', self.eight.view['motionHint'])
-        self.assertFalse(self.eight.view['directMode'] or self.eight.view['canRead'])
+        self.assertEqual(self.eight.view['firmware'], 'USB revision 0142')
+        self.assertTrue(self.eight.view['directMode'])
+        self.assertFalse(any(self.eight.view[k] for k in ('verifiedHid', 'canRead', 'canSetup')))
         self.pad.firmware.assert_not_called()
         self.assertFalse(self.pad.writes or self.pad.pulses)
 
@@ -615,8 +616,44 @@ class Desktop8K(unittest.TestCase):
         native.close.assert_called_once()
         self.access.authorize.assert_not_called()
 
+    def test_unrecognized_revision_keeps_basic_inputs_without_authorization_or_upgrade(self):
+        self.info.update(kind='fallback', pid='10b8', basicHid=True, usbRevision='0229', name='')
+        native = Mock()
+        self.channel.direct = Mock(return_value=native)
+        native.sample.return_value = dict(EMPTY, connected=True, error='', buttons=['A'], lx=.4)
+        self.open('repair', version=TARGET, installed='0.1.0.alpha3-41', auto_update=True)
+        self.wait(lambda: self.eight.view['connected'])
+        view = self.eight.view
+        self.assertTrue(view['basicHid'] and view['verifiedHid'] and view['directMode'])
+        self.assertEqual(view['firmware'], 'USB-Revision 0229')
+        self.assertEqual(view['buttons'], ['A'])
+        self.assertEqual(view['lx'], .4)
+        self.assertIn('Linux', view['hint'])
+        self.assertNotIn('Treiber', view['hint'])
+        self.assertFalse(any(view[k] for k in ('hidReceiver', 'canSetup', 'canRead', 'canSave', 'canGyro',
+                                              'canGrant', 'canRevoke')))
+        self.eight.setupUsb()
+        self.eight.save(dict(rate=500))
+        self.eight.reload()
+        self.eight.pulse('left')
+        self.setup.setLanguage('en')
+        self.assertEqual(self.eight.view['firmware'], 'USB revision 0229')
+        self.assertIn('standard Linux inputs', self.eight.view['hint'])
+        self.assertFalse(self.eight.action or self.setup.review)
+        self.factory.assert_not_called()
+        self.access.authorize.assert_not_called()
+
+    def test_0137_existing_direct_driver_needs_no_upgrade(self):
+        self.info.update(kind='fallback', pid='10b8', usbRevision='0137', directCapable=True)
+        self.open('repair', version=TARGET, installed='0.1.0.alpha3-40', auto_update=True)
+        self.assertEqual(self.eight.view['firmware'], 'Empfänger · USB-Revision 0137')
+        self.assertIn('inaktiv', self.eight.view['hint'])
+        self.assertNotIn('Reparieren', self.eight.view['hint'])
+        self.assertFalse(self.setup.review)
+        self.access.authorize.assert_not_called()
+
     def test_direct_candidate_before_install_uses_review_not_hid(self):
-        self.info.update(kind='fallback', pid='10b8', directCapable=True)
+        self.info.update(kind='fallback', pid='10b8', directCapable=True, usbRevision='0137')
         self.open()
         self.assertIn('-40', self.eight.view['hint'])
         self.assertFalse(self.eight.view['canGrant'])
@@ -628,15 +665,15 @@ class Desktop8K(unittest.TestCase):
         self.access.authorize.assert_not_called()
 
     def test_direct_candidate_can_review_previous_driver_upgrade(self):
-        self.info.update(kind='fallback', pid='10b8', directCapable=True)
-        self.open('repair', version=TARGET, installed='0.1.0.alpha3-39', auto_update=True)
+        self.info.update(kind='fallback', pid='10b8', directCapable=True, usbRevision='0142')
+        self.open('repair', version=TARGET, installed='0.1.0.alpha3-41', auto_update=True)
         self.assertTrue(self.eight.visible)
-        self.assertIn('-41', self.eight.view['hint'])
+        self.assertIn('-42', self.eight.view['hint'])
         switch = self.engine.window.findChild(QObject, 'eightSwitch')
         self.assertIn(switch.property('text'), self.eight.view['hint'])
         self.assertIn('Treiber verwalten', self.eight.view['hint'])
         self.setup.setLanguage('en')
-        self.assertIn('driver -41', self.eight.view['hint'])
+        self.assertIn('driver -42', self.eight.view['hint'])
         self.assertIn(switch.property('text'), self.eight.view['hint'])
         self.assertFalse(self.eight.view['connected'] or self.setup.review)
         hint = self.eight.view['hint']
@@ -677,11 +714,11 @@ class Desktop8K(unittest.TestCase):
         self.access.authorize.assert_not_called()
 
     def test_setup_fallback_only_changes_usb_after_consent(self):
-        self.info.update(pid='10b8', kind='fallback')
+        self.info.update(pid='10b8', kind='fallback', directCapable=True, usbRevision='0142')
         self.open()
         self.eight.poll()
         self.wait(lambda: self.eight.view['canSetup'])
-        self.assertIn('Phantom Blade Zero?', self.eight.view['hint'])
+        self.assertIn('-42', self.eight.view['hint'])
         self.access.authorize.assert_not_called()
         self.access.authorize.side_effect = EightError('cancelled')
         self.eight.setupUsb()
@@ -693,7 +730,7 @@ class Desktop8K(unittest.TestCase):
         self.eight.setupUsb()
         self.ready()
         self.assertTrue(self.eight.view['usbReady'])
-        self.assertIn('2 Sekunden', self.eight.view['hint'])
+        self.assertNotIn('2 Sekunden', self.eight.view['hint'])
         self.assertFalse(self.eight.view['canRead'])
         self.factory.assert_not_called()
         self.info.update(pid='0928', kind='receiver', instance='fresh')
@@ -702,7 +739,7 @@ class Desktop8K(unittest.TestCase):
         self.factory.assert_called_once_with(self.info)
 
     def test_changed_device_prevents_usb_setup(self):
-        self.info.update(pid='10b8', kind='fallback')
+        self.info.update(pid='10b8', kind='fallback', directCapable=True, usbRevision='0142')
         self.open()
         self.eight.poll()
         self.wait(lambda: self.eight.view['canSetup'])
@@ -711,6 +748,20 @@ class Desktop8K(unittest.TestCase):
         self.ready()
         self.access.authorize.assert_not_called()
         self.assertFalse(self.eight.view['canSetup'])
+
+    def test_existing_optional_xinput_setup_can_be_removed_from_verified_hid(self):
+        self.info.update(pid='10b8', kind='fallback', directCapable=True, usbRevision='0142')
+        self.access.usb_status.return_value = 'ready'
+        self.open()
+        self.wait(lambda: self.eight.view['canRevoke'])
+        self.access.authorize.assert_not_called()
+        self.access.usb_status.return_value = 'missing'
+        self.eight.revoke()
+        self.ready()
+        self.access.authorize.assert_called_once_with(False)
+        self.assertFalse(self.eight.view['canRevoke'])
+        self.assertTrue(self.eight.view['canSetup'])
+        self.factory.assert_not_called()
 
     def test_10b8_only_diagnosis_until_verified_usb_lifetime(self):
         self.info.update(pid='10b8', kind='fallback')

@@ -39,7 +39,8 @@ Rectangle {
     readonly property color accent: light ? "#08695b" : "#7de1c0"
     readonly property color alert: light ? "#975320" : "#ffca84"
     readonly property color onAccent: light ? "#ffffff" : "#102e29"
-    readonly property bool identified: nativeMode ? !info.unknownOnly : ["wired", "receiver", "preview", "fallback", "direct"].includes(info.kind)
+    readonly property bool identified: nativeMode ? !info.unknownOnly : direct ? !!info.verifiedHid
+        : ["wired", "receiver", "preview"].includes(info.kind)
     readonly property string device: nativeMode ? (info.unknownOnly ? "GameSir USB" : "GameSir G7 Pro")
         : info.kind === "multiple" ? t("Mehrere Geräte", "Multiple devices")
         : info.kind === "idle" ? t("USB-Empfänger", "USB receiver")
@@ -274,7 +275,7 @@ Rectangle {
                     Copy8 {
                         width: parent.width
                         readonly property string linkNameNative: screen.t("Funk", "2.4 GHz")
-                        readonly property string linkName: screen.info.kind === "receiver" || screen.direct ? screen.t("Funk", "2.4 GHz")
+                        readonly property string linkName: screen.info.kind === "receiver" || screen.info.hidReceiver ? screen.t("Funk", "2.4 GHz")
                             : screen.info.kind === "wired" ? screen.t("Kabel", "Cable") : "USB"
                         objectName: screen.prefix + "ReceiverDetail"
                         visible: !!text
@@ -290,7 +291,7 @@ Rectangle {
                         objectName: screen.prefix + "Firmware"
                         visible: !!text
                         width: parent.width
-                        text: screen.nativeMode || !screen.live ? "" : screen.info.firmware || ""
+                        text: screen.nativeMode || (!screen.live && !screen.direct) ? "" : screen.info.firmware || ""
                         color: screen.muted; font.pixelSize: 12; wrapMode: Text.Wrap
                     }
                     Copy8 {
@@ -693,7 +694,7 @@ Rectangle {
             Action8 {
                 objectName: "eightSwitch"
                 visible: !screen.nativeMode && screen.info.canSwitch
-                highlight: screen.direct && screen.info.kind === "fallback"
+                highlight: screen.direct && !!screen.info.hidReceiver && screen.info.kind === "fallback"
                 text: screen.t("Treiber & G7 Pro", "Driver & G7 Pro")
                 onClicked: screen.api.switchDevice()
             }
