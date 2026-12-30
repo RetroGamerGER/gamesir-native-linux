@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[Unit]
+Description=GameSir G7 Pro 8K motion pairing (%i)
+After=systemd-udev-trigger.service gamesir-native-8k-usb.service
+ConditionPathIsDirectory=/sys/bus/usb/devices
+ConditionPathExists=!/etc/gamesir-8k-motion.disabled
+
+[Service]
+Type=oneshot
+TimeoutStartSec=15s
+TimeoutStopSec=3s
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_MODULE
+ExecStartPre=/usr/bin/modprobe gs8_motion
+ExecStart=/usr/bin/python3 -ISB /usr/local/lib/gamesir-8k-motion/manage.py %i
+
+[Install]
+WantedBy=multi-user.target

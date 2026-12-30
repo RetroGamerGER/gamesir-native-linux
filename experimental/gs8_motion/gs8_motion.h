@@ -5,21 +5,11 @@
 #include "../../src/gs_protocol.h"
 
 #define GS8_VENDOR 0x3537
-#define GS8_CABLE 0x0927
-#define GS8_RADIO 0x0928
-#define GS8_CABLE_VERSION 0x0229
-#define GS8_RADIO_VERSION 0x0137
 #define GS8_RX_SIZE 32
 #define GS8_FF_SIZE 8
 #define GS8_GYRO_LIMIT 2000000
 #define GS8_GYRO_RES 1000
 #define GS8_ACCEL_RES 8192
-
-static inline bool gs8_version(unsigned int product, unsigned int bcd)
-{
-	return (product == GS8_RADIO && bcd == GS8_RADIO_VERSION) ||
-	       (product == GS8_CABLE && bcd == GS8_CABLE_VERSION);
-}
 
 /* IF0 only. Reject vendor/GIP packets before invoking the shared decoder. */
 static inline bool gs8_decode_pad(const gs_u8 *data, int length, struct gs_frame *frame)

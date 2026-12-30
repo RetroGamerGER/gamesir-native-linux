@@ -106,3 +106,12 @@ Sensorknotens wurden jeweils geprüft. Eine Warnung zur veralteten
 Warteschlange des Testmoduls am Kabel wurde vor dem Funkversuch
 korrigiert. Sie trat dabei nicht wieder auf. Ein erneuter Kabelversuch
 mit genau diesem letzten Modulstand steht aus.
+
+## Spätere lokale Einrichtung
+
+Die Versuche oben betrafen den zeitlich begrenzten Prototyp. Die
+[separate Einrichtung für den Dauerbetrieb](../experimental/gs8_motion/README.md)
+verwendet ein eigenes DKMS-Modul und eine sitzungsgebundene Zugriffsregel.
+Beim Start und beim Einstecken prüft der Dienst die Geräteinstanz. Die
+AppImage selbst und der reguläre Treiber `-38` bleiben davon unabhängig.
+Für die Bewegungsdaten in Linux muss alpha39 mit der Phantom verbunden bleiben.

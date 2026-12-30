@@ -1,0 +1,155 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""Clean-room USB enumeration tests. No host paths, I/O to hardware or module loads."""
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import manage as m
+
+
+class ManagerTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for key in ('USB', 'DRIVER', 'DEV', 'MISC'):
+            dest = root/key
+            dest.mkdir()
+            self.replace(key, dest)
+        self.replace('DISABLED', root/'disabled')
+        self.replace('LOCK', root/'lock')
+        self.device = m.USB/'1-3.1'
+        self.device.mkdir()
+        for key, value in dict(busnum='1', devnum='4', idVendor='3537', idProduct='0927',
+                               bcdDevice='0229', bConfigurationValue='1', authorized='1').items():
+            (self.device/key).write_text(value)
+        self.a, self.b = (self.device/f'1-3.1:1.{i}' for i in range(2))
+        for sub, driver in ((self.a, 'xpad'), (self.b, 'usbhid')):
+            sub.mkdir()
+            (sub/'authorized').write_text('1')
+            self.bind(sub, driver)
+        self.descriptor = self.b/'0003:3537:0927.000A'/'report_descriptor'
+        self.descriptor.parent.mkdir()
+        self.descriptor.write_bytes(bytes.fromhex('06 00 ff 09 01 a1 01 75 08 95 3f '
+                                                   '85 0f 91 02 85 10 81 02 85 12 81 02 c0'))
+        self.requests = []
+        self.replace('request', self.request)
+        self.replace('published', lambda device: True)
+
+    def replace(self, name, value):
+        p = patch.object(m, name, value)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def bind(self, interface, name):
+        link = interface/'driver'
+        link.unlink(missing_ok=True)
+        if name:
+            link.symlink_to(m.DRIVER.parent/name)
+
+    def request(self, action, token):
+        self.requests.append((action, token))
+        self.bind(self.a, 'gs8_motion' if action == 'acquire' else 'xpad')
+
+    def test_family(self):
+        for pid in sorted(m.EXPERIMENTAL):
+            with self.subTest(pid=pid):
+                self.bind(self.a, 'xpad')
+                (self.device/'idProduct').write_text(pid)
+                (self.device/'bcdDevice').write_text('01ab')
+                hid = self.b/f'0003:3537:{pid.upper()}.000B'
+                self.descriptor.parent.rename(hid)
+                m.attach(self.device, 4, 0)
+                self.assertEqual(self.requests[-1][1][2], int(pid,16))
+                hid.rename(self.descriptor.parent)
+        self.assertEqual(len(self.requests), 12)
+
+    def test_parser_and_allowlist_match_app(self):
+        import ast
+        import inspect
+        app = Path(__file__).resolve().parents[2]/'tools/control_center/eight_hid.py'
+        tree = ast.parse(app.read_text())
+        func, = (n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == '_vendor_descriptor')
+        self.assertEqual(ast.dump(func), ast.dump(ast.parse(inspect.getsource(m._vendor_descriptor)).body[0]))
+        pairs, = (ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
+                  and getattr(n.targets[0], 'id', None) == '_PAIRS')
+        self.assertEqual({i for _,a,b in pairs for i in (a,b)}, set(m.REVISIONS) | m.EXPERIMENTAL)
+
+    def test_bad_descriptor(self):
+        for desc in (b'', bytes(4097), self.descriptor.read_bytes()[:-4]):
+            self.descriptor.write_bytes(desc)
+            m.attach(self.device, 4, 0)
+        self.assertFalse(self.requests)
+
+    def test_strict_request(self):
+        for v in ('1-3.1', '1-3.1_128', '1-3.1_0', '1-3.1_004\n', 'x_4', '../1-3_4', '/', '0-0_1'):
+            with self.assertRaises(ValueError):
+                m.devices(v)
+        self.assertEqual(m.devices('1-3.1_004'), [(self.device, 4)])
+
+    def test_acquire_exact_then_ignore_repeat(self):
+        m.attach(self.device, 4, 0)
+        m.attach(self.device, None, 0)
+        inos = tuple(p.stat().st_ino for p in (self.device, self.a, self.b))
+        self.assertEqual(self.requests, [('acquire', (1, 4, 0x0927, *inos))])
+        self.assertEqual(m.owner(self.b), 'usbhid')
+
+    def test_boot_radio(self):
+        (self.device/'idProduct').write_text('0928')
+        (self.device/'bcdDevice').write_text('0137')
+        self.descriptor.parent.rename(self.b/'0003:3537:0928.000A')
+        with patch.object(m.os, 'geteuid', return_value=0):
+            m.main('boot')
+        self.assertEqual(self.requests[0][1][:3], (1, 4, 0x928))
+
+    def test_unchanged_on_unrelated_product_or_revision(self):
+        for pid, bcd in [('10b8','0142'), ('109c','0229'), ('0927','0137'), ('0928','0229'), ('0575','0137')]:
+            (self.device/'idProduct').write_text(pid)
+            (self.device/'bcdDevice').write_text(bcd)
+            m.attach(self.device, None, 0)
+        self.assertFalse(self.requests)
+
+    def test_blocked_unavailable_or_stale(self):
+        m.attach(self.device, 5, 0)
+        self.bind(self.a, 'other')
+        m.attach(self.device, 4, 0)
+        self.bind(self.a, 'xpad')
+        self.bind(self.b, None)
+        m.attach(self.device, None, 0)
+        self.bind(self.b, 'usbhid')
+        m.DISABLED.touch()
+        m.attach(self.device, 4, 0)
+        self.assertFalse(self.requests)
+
+    def test_failure_after_claim_returns_only_original(self):
+        token = m.snapshot(self.device, m.target(self.device, 4))[0]
+        self.replace('published', lambda p: False)
+        with patch.object(m.time, 'monotonic', side_effect=[1, 4]), self.assertRaises(RuntimeError):
+            m.attach(self.device, 4, 0)
+        self.assertEqual(self.requests, [('acquire', token), ('release_xpad', token)])
+
+    def test_replaced_interface_never_used_for_release(self):
+        token = m.snapshot(self.device, m.target(self.device, 4))[0]
+        def changed(action, item):
+            self.requests.append((action, item))
+            if action == 'acquire':
+                self.a.rename(self.device/'old')
+                self.a.mkdir()
+                (self.a/'authorized').write_text('1')
+                self.bind(self.a, 'xpad')
+        self.replace('request', changed)
+        with self.assertRaises(RuntimeError):
+            m.attach(self.device, 4, 0)
+        self.assertEqual(self.requests, [('acquire', token), ('release_xpad', token)])
+        self.assertEqual(m.owner(self.a), 'xpad')
+
+    def test_claim_rejected_no_second_request(self):
+        with patch.object(m,'request',side_effect=OSError('rejected')) as write:
+            with self.assertRaises(OSError):
+                m.attach(self.device, None, 0)
+            self.assertEqual(write.call_count, 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

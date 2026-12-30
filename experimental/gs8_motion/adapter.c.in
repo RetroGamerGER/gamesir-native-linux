@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Userspace adapter tests. No USB handles, input devices or output commands. */
 #include <errno.h>
+#include <stdlib.h>
 #include <sys/types.h>
 #include <stdbool.h>
 #include <assert.h>
@@ -10,6 +11,17 @@
 #include "gs8_motion.h"
 typedef unsigned char u8;
 typedef unsigned short u16;
+typedef unsigned long long u64;
+#define USB_DEVICE_ID_MATCH_DEVICE_AND_VERSION 1
+#define USB_DEVICE_ID_MATCH_INT_INFO 2
+#define USB_DEVICE_ID_MATCH_INT_NUMBER 4
+struct usb_device_id {
+	u16 match_flags, idVendor, idProduct, bcdDevice_lo, bcdDevice_hi;
+	u8 bInterfaceClass, bInterfaceSubClass, bInterfaceProtocol, bInterfaceNumber;
+};
+#define USB_STATE_CONFIGURED 5
+#define USB_INTERFACE_BOUND 2
+#define USB_INTERFACE_UNBOUND 0
 #define USB_CLASS_HID 3
 #define USB_CLASS_VENDOR_SPEC 255
 #define USB_DIR_IN 128
@@ -30,16 +42,23 @@ struct usb_host_interface {
 		struct usb_endpoint_descriptor desc;
 	} *endpoint;
 };
-struct driver {
+struct device_driver {
 	const char *name;
+	int *owner;
 };
 struct device {
-	const char *name;
-	struct driver *driver;
+	struct device_driver *driver;
+	struct { u64 sd; } kobj;
+	struct fake_bus *bus;
+};
+struct fake_bus {
+	unsigned int busnum;
+	int (*match)(struct device *, struct device_driver *);
 };
 struct usb_interface {
 	struct usb_host_interface *cur_altsetting;
 	struct device dev;
+	int authorized, condition;
 };
 struct usb_host_config {
 	struct conf_desc {
@@ -50,10 +69,13 @@ struct usb_device {
 	struct device dev;
 	unsigned devnum;
 	struct desc {
-		int idVendor, idProduct, bcdDevice;
+		unsigned idVendor, idProduct, bcdDevice;
 	} descriptor;
 	struct usb_host_config *actconfig;
 	struct usb_interface *ifs[2];
+	struct usb_device *parent;
+	struct fake_bus *bus;
+	int authorized, state;
 };
 struct input_dev {
 	int keys[KEY_CNT], axes[ABS_CNT], count;
@@ -99,18 +121,63 @@ static int usb_submit_urb(struct urb *urb, int flags)
 	return urb->submit_error;
 }
 
-static struct usb_device *target;
-static struct usb_interface *if0, *if1;
-static const char port[] = "1-2";
-static unsigned devnum = 5;
-static int product = GS8_RADIO;
+static int kstrtou64(const char *s, int base, u64 *value)
+{
+	char *end;
+
+	errno = 0;
+	*value = strtoull(s, &end, base);
+	return errno || *end ? -EINVAL : 0;
+}
+#define device_is_registered(dev) (!!(dev)->kobj.sd)
+#define kernfs_ino(sd) (sd)
+
+static struct task_struct { int id; } task, other, *current = &task;
+static struct { struct device_driver driver; } gs8_driver = {{"gs8_motion", NULL}};
+static struct gs8_claim *gs8_pending;
+static struct usb_interface *selected;
+static struct usb_device *parent_lock;
+static unsigned detaches, attaches;
+static int module_refs;
+static bool probe_fails, rollback_fails, mismatch;
+static struct device_driver *interloper;
+
+static bool try_module_get(int *owner)
+{
+	++*owner;
+	return true;
+}
+static void module_put(int *owner)
+{
+	assert(*owner == 1);
+	--*owner;
+}
+static void usb_lock_device(struct usb_device *d)
+{
+	assert(!parent_lock);
+	parent_lock = d;
+}
+static void usb_unlock_device(struct usb_device *d)
+{
+	assert(parent_lock == d);
+	parent_lock = NULL;
+}
+static int match(struct device *dev, struct device_driver *driver)
+{
+	assert(parent_lock && dev == &selected->dev && driver);
+	return !mismatch;
+}
+static void device_release_driver(struct device *dev)
+{
+	assert(parent_lock && dev == &selected->dev && dev->driver);
+	++detaches;
+	selected->condition = USB_INTERFACE_UNBOUND;
+	dev->driver = NULL;
+}
+static int device_driver_attach(struct device_driver *driver, struct device *dev);
 static struct usb_interface *usb_ifnum_to_if(struct usb_device *dev, int num)
 {
 	return dev->ifs[num];
-}
-static const char *dev_name(struct device *d)
-{
-	return d->name;
 }
 static void input_report_key(struct input_dev *d, int k, int x)
 {
@@ -127,6 +194,116 @@ static void input_sync(struct input_dev *d)
 	d->count++;
 }
 /* ADAPTER FUNCTIONS */
+
+/* Model three core outcomes: native probe, failed probe and a different
+ * owner winning the gap. A competing claim may never consume the gate.
+ */
+static int device_driver_attach(struct device_driver *driver, struct device *dev)
+{
+	struct gs8_id id;
+
+	assert(!parent_lock && dev == &selected->dev && !dev->driver);
+	++attaches;
+	if (interloper) {
+		dev->driver = interloper;
+		selected->condition = USB_INTERFACE_BOUND;
+		return -EBUSY;
+	}
+	if (driver == &gs8_driver.driver) {
+		current = &other;
+		assert(!gs8_consume(selected, &id));
+		current = &task;
+		assert(!gs8_consume(NULL, &id));
+		assert(gs8_consume(selected, &id));
+		assert(!gs8_consume(selected, &id));
+		assert(id.if0_ino == dev->kobj.sd);
+		if (probe_fails)
+			return -EIO;
+	} else if (rollback_fails) {
+		return -EIO;
+	}
+	dev->driver = driver;
+	selected->condition = USB_INTERFACE_BOUND;
+	return 0;
+}
+
+static void test_parse(void)
+{
+	struct gs8_id id;
+	const char *bad[] = {
+		"", "\n", "1 5 2344 1 2 3", "1 5 2344 1 2 3\n\n",
+		"1 5 2344 1 2\n", "1 5 2344 1 2 3 4\n", "1 5 2344 1 2 3 \n",
+		"1  5 2344 1 2 3\n", "1\t5 2344 1 2 3\n",
+		"1 5 2344 1 2 +3\n", "1 5 2344 1 2 -3\n",
+		"1 5 2344 1 2 18446744073709551616\n", "1 5 2344 1 2 0\n",
+		"1 5 2344 1 2 2\n", "1 5 2344 1 1 3\n", "1 5 2344 1 2 1\n",
+		"256 5 2344 1 2 3\n", "1 128 2344 1 2 3\n",
+		"1 5 0928 1 2 3\n", "1 5 0x0928 1 2 3\n", "1 5 2345 1 2 3\n",
+		"1 5 4294969640 1 2 3\n", /* Would narrow to 0928 in 32 bits. */
+	};
+	const char valid[] = "1 5 2344 4294967305 2 3\n";
+	const char nul[] = "1 5 2344 1 2 3\0\n";
+
+	assert(!gs8_parse(&id, valid, sizeof(valid) - 1));
+	assert(id.bus == 1 && id.devnum == 5 && id.pid == 0x0928);
+	assert(id.device_ino == 4294967305ULL && id.if0_ino == 2 && id.if1_ino == 3);
+	assert(gs8_parse(&id, nul, sizeof(nul) - 1) == -EINVAL);
+	for (unsigned i = 0; i < ARRAY_SIZE(bad); i++)
+		assert(gs8_parse(&id, bad[i], strlen(bad[i])) == -EINVAL);
+}
+
+static void test_handoff(struct usb_device *dev, struct gs8_id id)
+{
+	struct usb_interface *intf = dev->ifs[0];
+	struct device_driver *xpad = intf->dev.driver;
+	struct device_driver third = {"other", NULL};
+	struct gs8_claim claim = {.udev = dev, .id = id, .intf = intf, .task = current};
+
+	selected = intf;
+	attaches = detaches = 0;
+	assert(!gs8_consume(intf, &id));
+	assert(!gs8_handoff(&third, &claim));
+	claim.id.if1_ino++;
+	assert(gs8_handoff(xpad, &claim) == -ENODEV);
+	claim.id = id;
+	mismatch = true;
+	assert(gs8_handoff(xpad, &claim) == -ENODEV);
+	mismatch = false;
+	claim.release = true;
+	assert(gs8_handoff(xpad, &claim) == -EBUSY);
+	claim.release = false;
+	assert(!detaches && !attaches && intf->dev.driver == xpad);
+
+	assert(gs8_handoff(xpad, &claim) == 1);
+	assert(intf->dev.driver == &gs8_driver.driver && claim.consumed && !gs8_pending);
+	claim.consumed = false;
+	assert(gs8_handoff(xpad, &claim) == -EBUSY);
+	claim.release = true;
+	assert(gs8_handoff(xpad, &claim) == 1);
+	assert(intf->dev.driver == xpad && detaches == 2 && attaches == 2);
+
+	claim.release = false;
+	probe_fails = true;
+	assert(gs8_handoff(xpad, &claim) == -EIO);
+	assert(intf->dev.driver == xpad && detaches == 3 && attaches == 4);
+	claim.consumed = false;
+	interloper = &third;
+	assert(gs8_handoff(xpad, &claim) == -EBUSY);
+	assert(intf->dev.driver == &third && detaches == 4 && attaches == 5);
+	assert(gs8_handoff(xpad, &claim) == -EBUSY);
+	assert(detaches == 4 && attaches == 5);
+	intf->dev.driver = xpad;
+	interloper = NULL;
+	rollback_fails = true;
+	assert(gs8_handoff(xpad, &claim) == -EREMOTEIO);
+	assert(!intf->dev.driver && detaches == 5 && attaches == 7);
+	assert(!gs8_pending && !parent_lock && !module_refs);
+
+	rollback_fails = probe_fails = false;
+	intf->dev.driver = xpad;
+	intf->condition = USB_INTERFACE_BOUND;
+	selected = NULL;
+}
 
 static void expect_state(const char *state)
 {
@@ -186,43 +363,84 @@ static void test_idle(void)
 	bound = NULL;
 }
 
-static void test_layout(void)
+/* Compare all USB products and every revision of each allowed product
+ * against the app's pairs and the two independently measured revisions.
+ */
+static void test_profiles(void)
 {
-	struct driver usbhid = {"usbhid"}, xpad = {"xpad"};
+	struct gs8_id id;
+	char line[64];
+
+	assert(ARRAY_SIZE(gs8_ids) == ARRAY_SIZE(products) + 1);
+	for (unsigned pid = 0; pid < 65536; pid++) {
+		bool expected = false;
+		for (unsigned n = 0; n < ARRAY_SIZE(products); n++)
+			expected |= products[n] == pid;
+		int len = snprintf(line, sizeof(line), "1 5 %u 100 101 102\n", pid);
+		assert((gs8_parse(&id, line, len) == 0) == expected);
+		assert(!!gs8_profile(pid) == expected);
+	}
+	for (unsigned n = 0; n < ARRAY_SIZE(products); n++) {
+		unsigned pid = products[n];
+		const struct usb_device_id *profile = gs8_profile(pid);
+		assert(profile->idVendor == 0x3537 && profile->match_flags == 7);
+		assert(profile->bInterfaceClass == 0xff && profile->bInterfaceSubClass == 0x5d);
+		assert(profile->bInterfaceProtocol == 1 && profile->bInterfaceNumber == 0);
+		for (unsigned rev = 0; rev < 65536; rev++) {
+			bool expected = pid == 0x0927 ? rev == 0x0229 :
+					pid == 0x0928 ? rev == 0x0137 : true;
+			assert(gs8_version(pid, rev) == expected);
+		}
+	}
+}
+
+static void test_layout(unsigned pid)
+{
+	struct device_driver usbhid = {"usbhid", NULL}, xpad = {"xpad", &module_refs};
+	struct fake_bus bus = {1, match};
+	struct gs8_id id = {1, 5, pid, 100, 101, 102};
+	unsigned rev = pid == 0x0927 ? 0x0229 : pid == 0x0928 ? 0x0137 : 0x1234;
 	struct usb_host_endpoint ends[4] = {
 	    {{0x82, 3, 32, 1}}, {{2, 3, 32, 1}}, {{0x84, 3, 64, 1}}, {{4, 3, 64, 1}}};
 	struct usb_host_interface a = {{0, 0, 255, 93, 1, 2}, ends},
 				  b = {{1, 0, 3, 0, 0, 2}, ends + 2};
-	struct usb_interface i = {&a, {NULL, &xpad}}, j = {&b, {NULL, &usbhid}};
+	struct usb_interface i = {&a, {&xpad, {101}, &bus}, 1, USB_INTERFACE_BOUND},
+			     j = {&b, {&usbhid, {102}, &bus}, 1, USB_INTERFACE_BOUND};
 	struct usb_host_config cfg = {{1, 2}};
-	struct usb_device dev = {{"1-2", NULL}, 5, {0x3537, 0x0928, 0x0137}, &cfg, {&i, &j}};
-	target = &dev;
-	if0 = &i;
-	if1 = &j;
-	assert(gs8_layout(&dev));
-	struct usb_device shadow = dev;
-	assert(!gs8_layout(&shadow));
-	for (unsigned pid = 0; pid < 65536; pid++) {
-		assert(gs8_version(pid, 0x137) == (pid == 0x928));
-		assert(gs8_version(pid, 0x229) == (pid == 0x927));
-		assert(gs8_version(0x928, pid) == (pid == 0x137));
-		assert(gs8_version(0x927, pid) == (pid == 0x229));
-	}
-	product = dev.descriptor.idProduct = 0x0927;
-	dev.descriptor.bcdDevice = 0x229;
-	assert(gs8_layout(&dev));
+	struct usb_device parent = {0};
+	struct usb_device dev = {{NULL, {100}, &bus}, 5, {0x3537, pid, rev},
+				 &cfg, {&i, &j}, &parent, &bus, 1, USB_STATE_CONFIGURED};
+	assert(gs8_layout(&dev, &id) == &i);
+	test_handoff(&dev, id);
+	struct gs8_claim claim = {.udev = &dev, .id = id, .intf = &i, .task = current};
+	unsigned before = detaches;
 #define WRONG(v, bad)                                                                              \
 	do {                                                                                       \
 		__typeof__(v) old = (v);                                                           \
 		v = (bad);                                                                         \
-		assert(!gs8_layout(&dev));                                                         \
+		assert(!gs8_layout(&dev, &id));                                                    \
+		assert(gs8_handoff(&xpad, &claim) == -ENODEV);                                     \
+		assert(detaches == before && i.dev.driver == &xpad);                               \
 		v = old;                                                                           \
 	} while (0)
-	WRONG(dev.dev.name, "1-2.1");
+	WRONG(dev.dev.kobj.sd, 905);
+	WRONG(dev.dev.kobj.sd, 0);
+	WRONG(i.dev.kobj.sd, 703);
+	WRONG(j.dev.kobj.sd, 704);
+	WRONG(dev.parent, NULL);
+	WRONG(dev.bus, NULL);
+	WRONG(bus.busnum, 2);
+	WRONG(dev.authorized, 0);
+	WRONG(i.authorized, 0);
+	WRONG(j.authorized, 0);
+	WRONG(j.condition, USB_INTERFACE_UNBOUND);
+	WRONG(dev.state, 0);
 	WRONG(dev.devnum, 13);
 	WRONG(dev.descriptor.idVendor, 0x045e);
-	WRONG(dev.descriptor.idProduct, 0x0928);
-	WRONG(dev.descriptor.bcdDevice, 0x137);
+	WRONG(dev.descriptor.idProduct, pid == 0x0928 ? 0x0927 : 0x0928);
+	if (pid == 0x0927 || pid == 0x0928)
+		WRONG(dev.descriptor.bcdDevice, rev + 1);
+	WRONG(dev.descriptor.idProduct, 0x10b8);
 	WRONG(dev.actconfig, NULL);
 	WRONG(cfg.desc.bNumInterfaces, 3);
 	WRONG(cfg.desc.bConfigurationValue, 0);
@@ -251,9 +469,8 @@ static void test_layout(void)
 		WRONG(d->wMaxPacketSize, n < 2 ? 64 : 32);
 		WRONG(d->bInterval, 0);
 	}
-	assert(gs8_layout(&dev));
-	target = NULL;
-	if0 = if1 = NULL;
+#undef WRONG
+	assert(gs8_layout(&dev, &id) == &i);
 }
 
 /* Exhaust every two-byte header and each possible 16-bit input word. */
@@ -325,9 +542,12 @@ static void test_ff(void)
 }
 int main(void)
 {
-	test_layout();
+	test_parse();
+	test_profiles();
+	for (unsigned n = 0; n < ARRAY_SIZE(products); n++)
+		test_layout(products[n]);
 	test_pad();
 	test_ff();
 	test_idle();
-	puts("PASS: USB layout, identity, idle/recovery, XInput, neutralization and FF encoding");
+	puts("PASS: 14 products, revisions, claim parsing, handoff/rollback, USB layout, identity, idle/recovery, XInput, neutralization and FF encoding");
 }
