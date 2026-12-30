@@ -187,6 +187,76 @@ class Desktop8K(unittest.TestCase):
         self.assertEqual(self.pad.pulses, ['left'])
         self.access.authorize.assert_not_called()
 
+    def test_motion_cube_follows_reports_with_stick_mapping_off(self):
+        self.info.update(pid='0928', kind='receiver', name='Phantom Blade Zero')
+        base = self.pad.sample()
+        def motion():
+            return dict(base, **self.info, gyro=[0., 90., 0.],
+                        motion=[(time.monotonic(), (0., 90., 0.))])
+        self.pad.sample = motion
+        self.open()
+        self.connect()
+        self.assertEqual(self.eight.settings['gyro'], 0)
+        self.assertTrue(self.eight.view['canGyro'])
+        self.assertNotIn('motion', self.eight.view)
+        self.assertFalse(self.eight.gyroAxes)
+        dialog = self.engine.window.findChild(QObject, 'eightDialog')
+        dialog.begin('gyro', 0)
+        self.wait(lambda: self.eight.gyroAxes and self.eight.gyroAxes[6] > .10)
+        self.assertTrue(self.engine.window.findChild(QObject, 'eightGyro').property('live'))
+        self.engine.window.findChild(QObject, 'eightGyroCenter').click()
+        self.assertEqual(self.eight.gyroAxes, [1,0,0, 0,1,0, 0,0,1])
+        self.wait(lambda: self.eight.gyroAxes and self.eight.gyroAxes[6] > .05)
+        self.pad.sample = lambda: dict(base, **self.info, gyro=[0., 90., 0.])
+        self.wait(lambda: not self.eight.gyroAxes)
+        self.assertFalse(self.engine.window.findChild(QObject, 'eightGyroCenter').isEnabled())
+        self.assertTrue(dialog.property('visible'))
+        self.pad.sample = motion
+        self.wait(lambda: self.eight.gyroAxes and self.eight.gyroAxes[6] > .05)
+        dialog.close()
+        self.wait(lambda: not self.eight.testing_gyro)
+        self.assertFalse(self.eight.gyroAxes)
+        self.assertFalse(self.pad.writes or self.pad.pulses)
+
+    def test_batch_integration_skips_old_duplicate_and_replaced_samples(self):
+        self.info.update(pid='0927', kind='wired', name='Phantom Blade Zero')
+        self.open()
+        self.connect()
+        model = self.eight
+        model.timer.stop()
+        self.wait(lambda: model.task is None)
+        self.assertFalse(model.view['canGyro'])
+        identity = model.info.copy()
+        def batch(*frames, **attrs):
+            model.sample = dict(dict(connected=True, **identity, gyro=[0., 0., 0.],
+                                     motion=frames), **attrs)
+            model._motion(identity)
+        first = (0., 0., 0.)
+        speed = (0., 900., 0.)
+        with patch('eight_model.time') as clock:
+            start = time.monotonic() + 1
+            clock.monotonic.return_value = start
+            batch((start - .01, first))
+            model.setGyroTest(True)
+            clock.monotonic.return_value = start + .21
+            batch((start - .001, speed), (start + .01, first), (start + .11, speed), (start + .21, first))
+            # A 200 ms triangular impulse with both endpoints at rest.
+            self.assertAlmostEqual(model.gyroAxes[6], 1., places=5)
+            model.centerGyro()
+            clock.monotonic.return_value = start + .35
+            batch((start + .2, speed), (start + .25, first), (start + .25, speed),
+                  (start + .24, speed), (start + .35, first))
+            self.assertEqual(model.gyroAxes, [1,0,0, 0,1,0, 0,0,1])
+            clock.monotonic.return_value = start + .4
+            batch((start + .4, (float('nan'), 0, 0)))
+            self.assertFalse(model.gyroAxes)
+            self.assertTrue(model.testing_gyro)
+            batch((start + .35, speed), instance='other')
+            self.assertFalse(model.view['canGyro'])
+            self.assertFalse(model.gyroAxes)
+            self.assertFalse(model.testing_gyro)
+        self.assertFalse(self.pad.writes)
+
     def test_setup_fallback_only_changes_usb_after_consent(self):
         self.info.update(pid='10b8', kind='fallback')
         self.open()

@@ -52,6 +52,7 @@ Rectangle {
         if (working) return false
         if (nativeMode) return profile.availableSections.includes(key)
         if (!editor) return false
+        if (key === "gyro" && editor.canGyro) return true
         return key === "vibration" ? editor.canPulse : editable && editor.supported(key)
     }
     function subtitle(key) {
@@ -73,7 +74,10 @@ Rectangle {
         case "dock": return fields ? t("Licht & Ruhezeit", "Light & sleep") : t("Nicht verfügbar", "Unavailable")
         case "light": return t("Ring & Dock", "Ring & dock")
         case "gyro":
-            if (!nativeMode) return t("Auf Stick legen", "Map to stick")
+            if (!nativeMode) {
+                if (!editor || !editor.canGyro) return t("Auf Stick legen", "Map to stick")
+                return editable && editor.supported(key) ? t("Ziel & Test", "Target & test") : t("Bewegungstest", "Motion test")
+            }
             return fields ? t("Ziel & Test", "Target & test") : t("Bewegungstest", "Motion test")
         }
         return ""

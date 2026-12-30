@@ -18,6 +18,8 @@ import struct
 import time
 from functools import wraps
 
+import eight_motion
+
 
 USB = Path('/sys/bus/usb/devices')
 BOOT = Path('/proc/sys/kernel/random/boot_id')
@@ -73,14 +75,14 @@ def _phantom_layout(device):
     _require(_text(device / 'bConfigurationValue') == '1' and
              sorted(device.glob(device.name + ':*')) == interfaces, 'unverified')
     expected = (
-        ('xpad', (0, 0, 0xff, 0x5d, 1), [(2, 3, 32), (0x82, 3, 32)]),
-        ('usbhid', (1, 0, 3, 0, 0), [(4, 3, 64), (0x84, 3, 64)]),
+        (('xpad', 'gs8_motion'), (0, 0, 0xff, 0x5d, 1), [(2, 3, 32), (0x82, 3, 32)]),
+        (('usbhid',), (1, 0, 3, 0, 0), [(4, 3, 64), (0x84, 3, 64)]),
     )
     for interface, (driver, identity, endpoints) in zip(interfaces, expected):
         fields = ('bInterfaceNumber', 'bAlternateSetting', 'bInterfaceClass',
                   'bInterfaceSubClass', 'bInterfaceProtocol')
         ep_fields = ('bEndpointAddress', 'bmAttributes', 'wMaxPacketSize')
-        _require((interface / 'driver').readlink().name == driver and
+        _require((interface / 'driver').readlink().name in driver and
                  tuple(int(_text(interface / key), 16) for key in fields) == identity and
                  sorted(tuple(int(_text(ep / k), 16) for k in ep_fields)
                         for ep in interface.glob('ep_*')) == endpoints, 'unverified')
@@ -122,7 +124,11 @@ def _candidate(device):
         instance, number = _instance(device, pid)
     except (OSError, ValueError, EightError):
         instance, number, kind = '', 0, 'unverified'
-    return dict(pid=pid, port=device.name, name=name, kind=kind, instance=instance, devnum=number)
+    info = dict(pid=pid, port=device.name, name=name, kind=kind, instance=instance, devnum=number)
+    if pid in PHANTOM and instance:
+        if (device / (device.name + ':1.0') / 'driver').readlink().name == 'gs8_motion':
+            info['motionDriver'] = True
+    return info
 
 
 def scan():
@@ -214,7 +220,7 @@ _BUTTONS = (
 
 
 def decode(report):
-    """Map the 8-bit enhanced display axes. No raw IMU scaling is assumed."""
+    """Decode the controls common to 8K devices. Sensor layouts are gated per session."""
     _require(len(report) == 64 and report[0] == 0x12)
     _require(any(report[1:5]), 'offline')
     lx, ly, rx, ry = ((v - 128) / (128 if v < 128 else 127) for v in report[1:5])
@@ -254,8 +260,12 @@ class Session:
         self._fd = self._last = None
         self._stamp = self._heartbeat = self._sent = -1.
         self._device = USB / self.info['port']
+        self._motion = None
 
     def close(self):
+        if self._motion is not None:
+            self._motion.reset()
+            self._motion = None
         if self._fd is not None:
             try:
                 os.close(self._fd)
@@ -273,6 +283,9 @@ class Session:
         _require(PORT.fullmatch(self.info['port']) and self._device == USB / self.info['port']
                  and self.info.get('instance') and
                  _instance(self._device, pid)[0] == self.info['instance'], 'changed')
+        if pid in PHANTOM:
+            driver = (self._device / (self.info['port'] + ':1.0') / 'driver').readlink().name
+            _require(driver == ('gs8_motion' if self.info.get('motionDriver') else 'xpad'), 'changed')
         if self._fd is not None:
             _require(os.path.samestat(self._handle, self._node.lstat()) and
                      os.path.samestat(self._raw_stamp, self._raw.stat()), 'changed')
@@ -286,10 +299,18 @@ class Session:
                 # The worker may have been asleep. Buffer contents have no
                 # timestamps and cannot be treated as proof the pad is awake.
                 self._drain()
+                if self._motion is not None:
+                    self._motion.reset()
                 self._last = None
             return
         _require(scan() == self.info, 'changed')
         pid = self.info['pid']
+        if pid in PHANTOM:
+            try:
+                if _text(self._device / 'bcdDevice') == eight_motion.REVISIONS[pid]:
+                    self._motion = eight_motion.Motion(self._device, self.info.get('motionDriver', False))
+            except (OSError, ValueError):
+                pass  # Leave existing controls available on an unknown revision.
         self._raw = _vendor(self._device, pid)
         self._raw_stamp = self._raw.stat()
         self._node = DEV / self._raw.name
@@ -322,6 +343,8 @@ class Session:
             if data[0] == 0x12:
                 self._last = data if any(data[1:5]) else None
                 self._stamp = time.monotonic()
+                if self._motion is not None:
+                    self._motion.push(data, self._stamp)
         # Ignore all non-vendor traffic on a composite interface.
         return data
 
@@ -380,7 +403,10 @@ class Session:
         # Allow a new frame to arrive after discarding them.
         self._ready()
         self._identity()
-        return decode(self._last)
+        decoded = decode(self._last)
+        if self._motion is not None:
+            decoded.update(self._motion.take(time.monotonic()))
+        return decoded
 
     def sample(self):
         kind = self.info['kind']

@@ -19,11 +19,14 @@ Popup {
     property var fields: []
     property bool review: false
     readonly property bool settings: fields.length > 0
-    // A verified, online 8K can still test its motors if the profile could not be read.
-    readonly property bool pulseTarget: info.visible && info.connected && info.canRead
+    // Testing a verified live device does not require an editable profile.
+    readonly property bool liveTarget: info.visible && info.connected && info.canRead
         && !!info.instance && ["receiver", "wired"].includes(info.kind)
-    readonly property bool canPulse: pulseTarget && !info.busy
-    readonly property bool pulseOnly: group === "vibration" && !settings
+    readonly property bool canPulse: liveTarget && !info.busy
+    readonly property bool canGyro: liveTarget && !!info.canGyro
+    readonly property bool testingGyro: visible && group === "gyro" && canGyro && !review
+    readonly property bool testOnly: (group === "vibration" || group === "gyro") && !settings
+    onTestingGyroChanged: dashboard.api.setGyroTest(testingGyro)
     Timer { id: cooldown; interval: 500 }
     objectName: "eightDialog"
     modal: true
@@ -40,7 +43,8 @@ Popup {
     function titleFor(kind) {
         return ({
             sticks: "Sticks", triggers: t("Trigger", "Triggers"), paddles: t("Zusatztasten", "Extra buttons"),
-            vibration: "Vibration", light: t("Beleuchtung", "Lighting"), gyro: t("Gyro-Ziel", "Gyro target"),
+            vibration: "Vibration", light: t("Beleuchtung", "Lighting"),
+            gyro: canGyro ? "Gyro" : t("Gyro-Ziel", "Gyro target"),
             connect: t("8K verbinden?", "Connect 8K?"), grant: t("Zugriff erlauben?", "Allow access?"),
             phantom: t("Phantom Blade Zero einrichten?", "Set up Phantom Blade Zero?"),
             revoke: t("Zugriff entfernen?", "Remove access?"),
@@ -78,6 +82,9 @@ Popup {
                 + (number > 1000 ? t("\n\nÜber 1000 Hz können bei Proton-Spielen Eingabeverzögerungen auftreten.",
                                      "\n\nRates above 1000 Hz may cause input lag in Proton games.") : "")
         case "gyro":
+            if (canGyro)
+                return t("Drehe den Controller. Der Würfel reagiert unabhängig von der Stick-Zuordnung. „Zentrieren“ setzt nur die Ansicht zurück.",
+                         "Turn the controller. The cube works independently of stick mapping. Recenter resets the view only.")
             return t("Der Controller überträgt Bewegungen auf einen Stick. Das ist eine Einstellung im Controller, ohne separate Gyro-Achsen für Linux.",
                      "The controller maps movement to a stick. This on-device setting provides no separate gyro axes for Linux.")
         case "light":
@@ -122,7 +129,7 @@ Popup {
                             "A","B","X","Y","LT","RT",t("Aus", "Off")], [0,1,2,3,4,5,6,7,8,9,10,11,12,19,20,255])
             }
         } else if (kind === "gyro") {
-            add("gyro", t("Gyro", "Gyro"), [t("Aus", "Off"), t("Immer links", "Always left"), t("Immer rechts", "Always right")], [0,1,2])
+            add("gyro", t("Auf Stick legen", "Map to stick"), [t("Aus", "Off"), t("Immer links", "Always left"), t("Immer rechts", "Always right")], [0,1,2])
         } else if (kind === "vibration") {
             add("vib_left", t("Linker Griff", "Left grip"))
             add("vib_right", t("Rechter Griff", "Right grip"))
@@ -146,6 +153,7 @@ Popup {
         if (!info.visible || info.busy)
             return false
         if (group === "vibration") return canPulse
+        if (group === "gyro") return canGyro || dashboard.editable && supported("gyro")
         if (group === "connect") return !info.connected && info.canRead
         if (group === "phantom") return !!info.canSetup
         if (group === "grant") return !!info.canGrant
@@ -159,8 +167,8 @@ Popup {
         if (!permitted()) return
         original = current
         form.draft = {}
-        fields = group === "vibration" && !dashboard.editable ? [] : describe(group)
-        review = fields.length === 0 && !pulseOnly
+        fields = dashboard.editable ? describe(group) : []
+        review = fields.length === 0 && !testOnly
         scroll.contentItem.contentY = 0
         open()
         cancel.forceActiveFocus()
@@ -172,7 +180,7 @@ Popup {
         dashboard.api.pulse(side)
     }
     function act() {
-        if (pulseOnly || info.busy) return
+        if (testOnly || info.busy) return
         if (!permitted() || current !== original || (settings && (!form.dirty || !form.valid))) {
             close()
             return
@@ -203,7 +211,7 @@ Popup {
     }
     readonly property bool allowed: permitted()
     // A running pulse temporarily blocks both actions. It must not reset edits.
-    onAllowedChanged: if (visible && !allowed && !(group === "vibration" && pulseTarget && info.busy)) close()
+    onAllowedChanged: if (visible && !allowed && !(group === "vibration" && liveTarget && info.busy)) close()
 
     component Copy8: Text {
         font.family: "Adwaita Sans"
@@ -246,12 +254,36 @@ Popup {
                 id: body
                 width: scroll.availableWidth - 10
                 spacing: 10
-                Copy8 {
-                    objectName: "eightTitle"
+                RowLayout {
                     width: parent.width
-                    font.pixelSize: 20; font.weight: Font.DemiBold
-                    text: editor.review && editor.settings ? editor.t("Änderungen speichern?", "Save changes?")
-                        : editor.titleFor(editor.group)
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        Copy8 {
+                            objectName: "eightTitle"
+                            Layout.fillWidth: true
+                            font.pixelSize: 20; font.weight: Font.DemiBold
+                            text: editor.review && editor.settings ? editor.t("Änderungen speichern?", "Save changes?")
+                                : editor.titleFor(editor.group)
+                        }
+                        Copy8 {
+                            objectName: "eightLinuxMotion"
+                            Layout.fillWidth: true
+                            visible: editor.testingGyro && editor.info.linuxMotion === true && !!motion.item && motion.item.live
+                            color: editor.dashboard.accent
+                            font.pixelSize: 12; font.weight: Font.Medium
+                            text: editor.t("Linux-Sensor aktiv", "Linux sensor active")
+                        }
+                    }
+                    Confirm {
+                        objectName: "eightGyroCenter"
+                        visible: editor.testingGyro
+                        enabled: visible && !!motion.item && motion.item.live
+                        Layout.fillWidth: false
+                        Layout.preferredWidth: 112
+                        text: editor.t("Zentrieren", "Recenter")
+                        onClicked: if (enabled) editor.dashboard.api.centerGyro()
+                    }
                 }
                 Copy8 {
                     width: parent.width
@@ -263,6 +295,18 @@ Popup {
                     lineHeight: 1.18
                 }
 
+                Loader {
+                    id: motion
+                    active: editor.testingGyro
+                    visible: active
+                    width: parent.width
+                    sourceComponent: GyroCube {
+                        objectName: "eightGyro"
+                        axes: editor.dashboard.api.gyroAxes
+                        rates: editor.info.gyro || []
+                        german: editor.info.de
+                    }
+                }
                 RowLayout {
                     width: parent.width
                     spacing: 8
@@ -300,12 +344,12 @@ Popup {
             Confirm {
                 id: cancel
                 objectName: "eightCancel"
-                text: editor.pulseOnly ? editor.t("Schließen", "Close") : editor.t("Abbrechen", "Cancel")
+                text: editor.testOnly ? editor.t("Schließen", "Close") : editor.t("Abbrechen", "Cancel")
                 onClicked: editor.close()
             }
             Confirm {
                 objectName: "eightConfirm"
-                visible: !editor.pulseOnly
+                visible: !editor.testOnly
                 primary: true
                 text: !editor.review ? editor.t("Prüfen", "Review")
                     : editor.group === "connect" ? editor.t("Verbinden", "Connect")

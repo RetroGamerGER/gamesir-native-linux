@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Standalone opt-in test module. Never linked into gs_native.
+obj-m := gs8_motion.o
+ccflags-y += -Werror

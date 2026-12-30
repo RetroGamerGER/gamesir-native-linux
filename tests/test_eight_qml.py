@@ -39,6 +39,7 @@ class EightStub(QObject):
     def __init__(self):
         super().__init__()
         self.calls = []
+        self.motion = []
         config = dict(profile=2, rate=8000, bits=10, vib_left=55, vib_right=90, l4=0, r4=5,
                       l5=13, r5=-1, gyro=0, mode=1, brightness=50, dock_brightness=75, dock_mode=1, sleep=5)
         for i in range(1, 5):
@@ -52,7 +53,7 @@ class EightStub(QObject):
                          battery=81, charging=True, buttons=['A', 'L4', 'R5', 'Down'],
                          lx=.28, ly=-.52, rx=-.35, ry=.46, lt=.42, rt=1., settings=config,
                          message='', hint='USB 3537:1035 · 2,4 GHz', status='Verbunden · Testphase',
-                         version='0.1.0.alpha38')
+                         version='0.1.0.alpha39')
 
     def push(self, **data):
         self.data.update(data)
@@ -62,6 +63,18 @@ class EightStub(QObject):
     @Property('QVariantMap', notify=changed)
     def view(self):
         return self.data
+
+    @Property('QVariantList', notify=changed)
+    def gyroAxes(self):
+        return [1,0,0, 0,1,0, 0,0,1] if self.data.get('gyro') else []
+
+    @Slot(bool)
+    def setGyroTest(self, active):
+        self.motion.append(active)
+
+    @Slot()
+    def centerGyro(self):
+        self.motion.append('center')
 
     @Property(str, notify=changed)
     def language(self):
@@ -215,6 +228,80 @@ class EightDashboardTests(unittest.TestCase):
         self.click('RightPulse')
         self.click('Cancel')
         self.assertEqual(self.api.calls, ['right'])
+
+    def test_motion_works_with_mapping_off_and_preserves_pending_changes(self):
+        self.api.push(pid='0928', canGyro=True, gyro=[-2.5, 0, 17.25])
+        self.click('Editgyro')
+        self.assertEqual(self.item('Title').property('text'), 'Gyro')
+        self.assertTrue(self.item('Gyro').property('live'))
+        self.assertEqual(self.item('GyroCenter').property('text'), 'Zentrieren')
+        self.assertEqual(self.item('Choice_gyro').property('currentText'), 'Aus')
+        self.assertFalse(self.item('Confirm').isEnabled())
+        self.click('Choice_gyro')
+        QTest.keyClick(self.window, Qt.Key.Key_Down)
+        QTest.keyClick(self.window, Qt.Key.Key_Return)
+        QTest.qWait(20)
+        self.click('GyroCenter')
+        self.api.push(gyro=[0, 65, -44], lx=.35)
+        self.assertTrue(self.item('Confirm').isEnabled())
+        self.assertEqual(self.item('Choice_gyro').property('currentText'), 'Immer links')
+        self.click('Confirm')
+        self.assertFalse(self.item('GyroCenter').isVisible())
+        self.assertEqual(self.api.motion, [True, 'center', False])
+        self.assertFalse(self.api.calls)
+        self.click('Confirm')
+        self.assertEqual(self.api.calls, [{'gyro': 1}])
+
+    def test_motion_without_profile_and_no_signal(self):
+        self.api.push(kind='wired', pid='0927', canGyro=True, gyro=[45, 0, 0], settings={}, canSave=False)
+        self.click('En')
+        self.click('Editgyro')
+        self.assertFalse(self.item('Confirm').isVisible())
+        self.assertEqual(self.item('Cancel').property('text'), 'Close')
+        self.assertEqual(self.item('GyroCenter').property('text'), 'Recenter')
+        self.window.resize(320, 360)
+        QTest.qWait(50)
+        self.click('GyroCenter')
+        self.api.push(gyro=[])
+        self.assertFalse(self.item('Gyro').property('live'))
+        self.assertFalse(self.item('GyroCenter').isEnabled())
+        self.assertTrue(self.item('Dialog').property('visible'))
+        self.api.push(gyro=[42, 0, 0])
+        self.assertTrue(self.item('GyroCenter').isEnabled())
+        self.api.push(instance='B')
+        self.assertFalse(self.item('Dialog').property('visible'))
+        self.assertEqual(self.api.motion, [True, 'center', False])
+        self.assertFalse(self.api.calls)
+
+    def test_motion_requires_live_verified_instance(self):
+        self.api.push(settings={}, canSave=False, canGyro=True, gyro=[12, -22, 16])
+        for state in (dict(instance=''), dict(canRead=False), dict(connected=False),
+                      dict(kind='preview'), dict(kind='unverified'), dict(kind='fallback')):
+            with self.subTest(state=state):
+                self.api.push(**state)
+                self.assertFalse(self.item('Editgyro').isEnabled())
+                self.api.push(instance='A', canRead=True, connected=True, kind='receiver')
+        self.assertFalse(self.api.motion)
+        self.assertFalse(self.api.calls)
+
+    def test_linux_sensor_status_only_for_explicit_driver_confirmation(self):
+        self.api.push(pid='0928', canGyro=True, gyro=[0, 0, 0])
+        self.click('Editgyro')
+        status = self.item('LinuxMotion')
+        self.assertFalse(status.isVisible())
+        self.api.push(linuxMotion='true')
+        self.assertFalse(status.isVisible())
+        self.api.push(linuxMotion=True)
+        self.assertTrue(status.isVisible())
+        self.assertEqual(status.property('text'), 'Linux-Sensor aktiv')
+        self.api.push(de=False)
+        self.assertEqual(status.property('text'), 'Linux sensor active')
+        self.api.push(gyro=[])
+        self.assertFalse(status.isVisible())
+        self.api.push(linuxMotion=False, gyro=[0, 0, 0])
+        self.assertFalse(status.isVisible())
+        self.click('Cancel')
+        self.assertFalse(self.api.calls)
 
     def test_grip_pulse_requires_current_live_identity(self):
         for state in (dict(instance=''), dict(canRead=False), dict(connected=False),

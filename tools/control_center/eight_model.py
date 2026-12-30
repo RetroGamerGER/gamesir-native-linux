@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Separate, opt-in HID session. No leases, USB mode changes or native claims."""
 from collections import deque
+import math
 import time
 
 from PySide6.QtCore import QObject, Property, QThreadPool, QTimer, Signal, Slot
@@ -10,6 +11,7 @@ from compact import EMPTY, Task
 from compact_catalog import APP_VERSION
 from desktop_inputs import unrecognized_usb
 from eight_hid import PHANTOM, EightError, Session, scan
+from gyro_pose import GyroPose
 import eight_access
 import eight_settings
 
@@ -201,6 +203,7 @@ _NOTES = {
 
 class EightModel(QObject):
     changed = Signal()
+    gyroChanged = Signal()
 
     def __init__(self, setup, channel=None):
         super().__init__(setup)
@@ -217,6 +220,13 @@ class EightModel(QObject):
         self.pool.setMaxThreadCount(1)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
+        self.pose = GyroPose()
+        self.axes = []
+        self.gyro_seen = self.testing_gyro = False
+        self.gyro_stamp = 0.
+        self.gyro_timeout = QTimer(self)
+        self.gyro_timeout.setSingleShot(True)
+        self.gyro_timeout.timeout.connect(self._no_motion)
         setup.changed.connect(self.changed)
 
     def offer(self, result):
@@ -254,7 +264,74 @@ class EightModel(QObject):
         self.task = self.queued = None
         self.channel.close()
         self.sample, self.settings, self.note = EMPTY, {}, ''
+        self.gyro_seen = False
+        self.setGyroTest(False)
         self.visible = False
+
+    @Property('QVariantList', notify=gyroChanged)
+    def gyroAxes(self):
+        return self.axes
+
+    def _set_axes(self, axes):
+        if self.axes != axes:
+            self.axes = axes
+            self.gyroChanged.emit()
+
+    def _no_motion(self):
+        self.gyro_timeout.stop()
+        self.pose.reset()
+        self._set_axes([])
+
+    @Slot(bool)
+    def setGyroTest(self, active):
+        self.testing_gyro = bool(active and self.gyro_seen and self.allowed())
+        self.gyro_stamp = time.monotonic()
+        self._no_motion()
+
+    @Slot()
+    def centerGyro(self):
+        if self.testing_gyro and self.axes:
+            # Drop outstanding reports from before the click. No HID writes.
+            self.gyro_stamp = time.monotonic()
+            self._set_axes(self.pose.feed(self.sample, None))
+
+    def _motion(self, previous_info):
+        # A batch belongs to exactly one read. Keep it out of the QML view
+        # and integrate every new report, including constant angular rates.
+        frames = self.sample.get('motion')
+        if frames is not None:
+            self.sample = self.sample.copy()
+            self.sample.pop('motion')
+            if self.sample.pop('motionReset', False):
+                self._no_motion()
+        if (previous_info != self.info or not self.sample.get('connected')
+                or not self.info.get('instance') or self.info.get('kind') not in ('receiver', 'wired')
+                or any(self.sample.get(k) != self.info.get(k) for k in ('port', 'pid', 'instance'))):
+            self.gyro_seen = False
+            self.setGyroTest(False)
+            return
+        if not frames:
+            return  # The independent timer also blanks a stalled worker.
+        now = time.monotonic()
+        axes = None
+        for frame in frames:
+            if not isinstance(frame, (tuple, list)) or len(frame) != 2 or type(frame[0]) not in (int, float):
+                self._no_motion()
+                return
+            stamp, rates = frame
+            if not (self.gyro_stamp < stamp <= now and now - stamp <= GyroPose.MAX_GAP):
+                continue
+            if (not isinstance(rates, (tuple, list)) or len(rates) != 3 or
+                    not all(type(v) in (float, int) and math.isfinite(v) for v in rates)):
+                self._no_motion()
+                return
+            self.gyro_stamp = stamp
+            self.gyro_seen = True
+            if self.testing_gyro:
+                axes = self.pose.feed(dict(self.sample, gyro=rates), stamp)
+        if axes:
+            self.gyro_timeout.start(max(1, round(1000 * (GyroPose.MAX_GAP - (now - self.gyro_stamp)))))
+            self._set_axes(axes)
 
     def allowed(self):
         return bool(self.visible and not self.action and not self.setup.closed and not self.setup.job
@@ -285,8 +362,9 @@ class EightModel(QObject):
         if not self.task or self.sender() is not self.task.signals or self.setup.closed:
             return
         self.task = None
-        previous = self.info, self.sample, self.settings, self.note, self.rule, self.usb
+        previous = self.info, self.sample, self.settings, self.note, self.rule, self.usb, self.gyro_seen
         self.info, self.sample, self.settings, note, self.rule = value or ({}, EMPTY, {}, 'protocol', False)
+        self._motion(previous[0])
         self.usb = self.channel.usb
         self.observe()
         if note:
@@ -299,7 +377,8 @@ class EightModel(QObject):
                 self.start(action, arg)
                 return
             self.note = 'changed'
-        changed = self.action or previous != (self.info, self.sample, self.settings, self.note, self.rule, self.usb)
+        changed = self.action or previous != (self.info, self.sample, self.settings, self.note, self.rule, self.usb,
+                                              self.gyro_seen)
         self.action = ''
         if changed:
             self.changed.emit()
@@ -431,6 +510,7 @@ class EightModel(QObject):
                     instance=self.info.get('instance', ''), port=self.info.get('port', ''),
                     status=status, hint=hint, message=message, busy=bool(self.action), canRead=can,
                     canSave=kind in ('receiver', 'wired') and live and bool(self.settings),
+                    canGyro=self.gyro_seen and live,
                     charging=self.sample.get('charging', False), settings=self.settings,
                     canSetup=setup, usbReady=ready, needsAccess=self.note == 'permission',
                     canGrant=can and not setup and not self.rule and self.note == 'permission',

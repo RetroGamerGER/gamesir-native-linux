@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/control_center'))
 import eight_hid as h
+import eight_motion as imu
 
 
 # Vendor-defined FF00 page, 63-byte reports (64 including ID).
@@ -84,6 +85,98 @@ class Codec(unittest.TestCase):
         for data in (b'', bytes(64), b'\x12' + bytes(63), telemetry()[:-1], telemetry() + b'\x00'):
             with self.assertRaises(h.EightError):
                 h.decode(data)
+
+
+def movement(tick, axes=(16384, -8192, 0, 0, 8192, 0)):
+    report = telemetry()
+    struct.pack_into('<Hx6h', report, 10, tick & 0xffff, *axes)
+    return bytes(report)
+
+
+class MotionTests(unittest.TestCase):
+    def test_signed_little_endian_rates_separate_from_sticks(self):
+        data = bytearray(movement(32, (-32768, 0, 32767, 8192, -8192, 4096)))
+        data[1:5] = bytes([0, 255, 255, 0])
+        tick, gyro, accel = imu.unpack(data)
+        self.assertEqual(tick, 32)
+        self.assertEqual(gyro, (-2000., 0., 32767 * 2000 / 32768))
+        self.assertEqual(accel, (1., -1., .5))
+        self.assertIsNone(imu.unpack(telemetry()))
+        for i in [0, 12, 25]:
+            bad = bytearray(data)
+            bad[i] = 123
+            self.assertIsNone(imu.unpack(bad))
+        for bad in (b'', data[:-1], data + b'0', data[:1] + bytes(4) + data[5:]):
+            self.assertIsNone(imu.unpack(bad))
+
+    def test_rollover_preserves_every_sample_and_ignores_duplicates(self):
+        stream = imu.Motion(None, False)
+        for i in range(5):
+            stream.push(movement(65000 + 1728 * i), 3.)
+        p = stream.take(3.)
+        self.assertTrue(p['motionReset'])
+        self.assertEqual(p['gyro'], [1000., -500., 0.])
+        self.assertEqual(p['accel'], [0., 1., 0.])
+        for i, (stamp, rates) in enumerate(p['motion']):
+            self.assertAlmostEqual(stamp, 3. - .008 * (4 - i))
+            self.assertEqual(rates, (1000., -500., 0.))
+        self.assertEqual(len(p['motion']), 5)
+        stream.push(movement(65000 + 1728 * 4), 3.01)
+        self.assertNotIn('motion', stream.take(3.02))
+        self.assertEqual(stream.take(3.21), {})
+
+    def test_gap_and_stalled_queue(self):
+        stream = imu.Motion(None, False)
+        stream.push(movement(2000), 0.)
+        stream.take(0.)
+        stream.push(movement(2864), .004)
+        self.assertFalse(stream.take(.004)['motionReset'])
+        stream.push(movement(32000), .006)
+        self.assertTrue(stream.take(.006)['motionReset'])
+        stream.push(movement(32864), 1.0)
+        self.assertTrue(stream.take(1.0)['motionReset'])
+        stream.push(telemetry(), 1.001)
+        self.assertEqual(stream.take(1.001), {})
+        for i in range(1000):
+            stream.push(movement(i*864), 2.)
+        p = stream.take(2.)
+        self.assertLessEqual(len(p['motion']), 51)
+        self.assertGreaterEqual(p['motion'][0][0], 1.8)
+        self.assertLessEqual(p['motion'][-1][0], 2.)
+
+    def test_feed_failures_never_stop_local_motion_or_retry_per_frame(self):
+        stream = imu.Motion(None, True)
+        with patch.object(imu, 'open_feed', side_effect=PermissionError) as op:
+            for i in range(8):
+                stream.push(movement(i*864), .004*i)
+                sample = stream.take(.004*i)
+                self.assertFalse(sample['linuxMotion'])
+                self.assertEqual(sample['gyro'][0], 1000)
+            op.assert_called_once()
+
+    def test_feed_close_and_short_write(self):
+        stream = imu.Motion(None, True)
+        with patch.object(imu, 'open_feed', return_value=33), patch.object(
+                imu, 'os', SimpleNamespace(write=lambda fd, data: 63, close=lambda fd: closed.append(fd))):
+            closed = []
+            stream.push(movement(1000), 2.)
+            self.assertFalse(stream.take(2.)['linuxMotion'])
+            stream.reset()
+            self.assertEqual(closed, [33])
+
+    def test_feed_never_follows_a_different_interface(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / '3-2:1.0').mkdir()
+            (root / '3-2:1.0/driver').symlink_to(root / 'gs8_motion')
+            (root / 'gs8-motion-3-2').mkdir()
+            (root / 'gs8-motion-3-2/device').symlink_to(root)
+            with patch.object(imu, 'MISC', root), patch.object(imu, 'DEV', root):
+                device = root / '3-2'
+                device.mkdir()
+                (root / '3-2:1.0').rename(device / '3-2:1.0')
+                with self.assertRaises(ValueError):
+                    imu.open_feed(device)
 
 
 class Nodes(dict):
@@ -296,6 +389,46 @@ class Inventory(Rig):
 
 
 class Session(Rig):
+    def test_motion_whitelist_both_phantom_links_and_other_firmware(self):
+        for pid, rev, yes in [('0927', '0229', True), ('0928', '0137', True),
+                              ('0928', '0138', False), ('1035', '0137', False)]:
+            with self.subTest(pid=pid, rev=rev):
+                usb = self.create(pid)
+                (usb / 'bcdDevice').write_text(rev)
+                self.message = movement(1234)
+                session = self.session()
+                sample = session.sample()
+                self.assertTrue(sample['connected'])
+                self.assertEqual(bool(sample['gyro']), yes)
+                self.assertEqual(bool(sample.get('motion')), yes)
+                self.assertFalse(sample.get('linuxMotion'))
+                session.close()
+                usb.rename(self.root / (pid + rev))
+        self.assertTrue(all(b[1] in (11, 242) for b in self.writes))
+
+    def test_motion_feed_requires_new_driver_and_same_lifetime(self):
+        usb = self.create('0928')
+        (usb / 'bcdDevice').write_text('0137')
+        owner = usb / '3-2.1:1.0/driver'
+        self.message = movement(1000)
+        old = self.session()
+        self.assertTrue(old.sample()['gyro'])
+        owner.unlink()
+        owner.symlink_to(self.root/'gs8_motion')
+        self.assertEqual(old.sample()['error'], 'changed')
+        sent, closed = [], []
+        with patch.object(imu, 'open_feed', return_value=74), patch.object(
+                imu, 'os', SimpleNamespace(write=lambda fd, d: sent.append((fd, d)) or len(d),
+                                         close=lambda fd: closed.append(fd))):
+            fresh = self.session()
+            self.assertTrue(fresh.sample()['linuxMotion'])
+            self.assertEqual(sent, [(74, movement(1000))])
+            self.queue.append(movement(2728))
+            (usb/'devnum').write_text('22')
+            self.assertEqual(fresh.sample()['error'], 'changed')
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(closed, [74])
+
     def test_all_fourteen_active_identities_and_zero_accidental_changes(self):
         for pid in sorted(h.WIRED | h.RECEIVERS):
             with self.subTest(pid=pid):
