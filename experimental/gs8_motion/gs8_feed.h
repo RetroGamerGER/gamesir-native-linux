@@ -121,7 +121,7 @@ static ssize_t gs8_write_stream(struct file *file, const char __user *data,
 	input_sync(s->sensor);
 	s->deadline = jiffies + wait;
 	s->live = true;
-	mod_delayed_work(system_wq, &s->timeout, wait);
+	mod_delayed_work(system_percpu_wq, &s->timeout, wait);
 out:
 	mutex_unlock(&s->lock);
 	return rc;

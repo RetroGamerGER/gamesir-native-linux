@@ -4,7 +4,6 @@
  * Arm on a verified xpad instance. The owner performs the separate, explicit
  * IF0 handoff and rollback. Never unbind another driver or access IF1 here.
  */
-#include <linux/completion.h>
 #include <linux/input.h>
 #include <linux/module.h>
 #include <linux/random.h>
@@ -20,7 +19,6 @@
 #include "../../src/gs_protocol.c"
 
 #define GS8_NAME "gs8_motion"
-#define GS8_CONFIRM_MS 2000
 
 static char port[64], pid[7];
 static unsigned int devnum;
@@ -56,7 +54,6 @@ struct gs8 {
 	struct urb *rx;
 	u8 *rx_data, *tx_data;
 	char uniq[112], pad_phys[96], sensor_phys[96];
-	struct completion first;
 	struct work_struct lost;
 	spinlock_t rx_lock; /* protects RX publication, stopping and resubmit */
 	struct gs_frame last;
@@ -65,6 +62,30 @@ struct gs8 {
 	bool paused; /* PM or lost worker, serialized by cancel_work_sync() */
 	bool suspended; /* only USB PM/reset callbacks */
 };
+
+/* Registration is not proof of input. An idle USB endpoint can stay silent
+ * until a stick or button changes. Report the first verified input separately.
+ */
+static ssize_t pad_state_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct gs8 *g = usb_get_intfdata(to_usb_interface(dev));
+	unsigned long flags;
+	const char *state;
+
+	if (!g)
+		return -ENODEV;
+	spin_lock_irqsave(&g->rx_lock, flags);
+	state = !g->reading ? "stopped" : g->seen ? "confirmed" : "waiting";
+	spin_unlock_irqrestore(&g->rx_lock, flags);
+	return sysfs_emit(buf, "%s\n", state);
+}
+static DEVICE_ATTR_RO(pad_state);
+
+static struct attribute *gs8_attrs[] = {
+	&dev_attr_pad_state.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(gs8);
 
 static bool gs8_shape(struct usb_interface *intf, u8 index)
 {
@@ -268,7 +289,6 @@ static void gs8_complete(struct urb *urb)
 			if (g->published)
 				gs8_ff_gate(g->ff, true);
 			g->seen = true;
-			complete(&g->first);
 		}
 	} else if ((ret && ret != -EPROTO && ret != -EILSEQ && ret != -ETIME) ||
 		   ++g->invalid >= 8) {
@@ -281,7 +301,6 @@ fail:
 	g->reading = false;
 	gs8_ff_gate(g->ff, false);
 	gs8_neutral(g);
-	complete(&g->first);
 	schedule_work(&g->lost);
 	dev_warn_ratelimited(&g->intf->dev, "8K input stopped (%d, %u bytes)\n",
 			     ret, urb->actual_length);
@@ -308,7 +327,6 @@ static int gs8_rx_start(struct gs8 *g)
 	unsigned long flags;
 	int ret;
 
-	reinit_completion(&g->first);
 	spin_lock_irqsave(&g->rx_lock, flags);
 	g->reading = true;
 	g->seen = false;
@@ -406,7 +424,6 @@ static int gs8_probe(struct usb_interface *intf, const struct usb_device_id *id)
 		return -ENOMEM;
 	g->intf = intf;
 	spin_lock_init(&g->rx_lock);
-	init_completion(&g->first);
 	INIT_WORK(&g->lost, gs8_signal_lost);
 	g->rx = usb_alloc_urb(0, GFP_KERNEL);
 	g->rx_data = kmalloc(GS8_RX_SIZE, GFP_KERNEL);
@@ -430,23 +447,16 @@ static int gs8_probe(struct usb_interface *intf, const struct usb_device_id *id)
 	ret = gs8_rx_start(g);
 	if (ret)
 		goto stop;
-	if (!wait_for_completion_timeout(&g->first, msecs_to_jiffies(GS8_CONFIRM_MS))) {
-		ret = -ETIMEDOUT;
-		goto stop;
-	}
-	ret = -EIO;
-	if (!READ_ONCE(g->seen) || !READ_ONCE(g->reading))
-		goto stop;
 	ret = input_register_device(g->pad);
 	if (ret)
 		goto stop;
 	spin_lock_irqsave(&g->rx_lock, flags);
 	g->published = true;
-	if (g->reading) {
+	if (!g->reading) {
+		ret = -EIO;
+	} else if (g->seen) {
 		gs8_ff_gate(g->ff, true);
 		gs8_report(g->pad, &g->last);
-	} else {
-		ret = -EIO;
 	}
 	spin_unlock_irqrestore(&g->rx_lock, flags);
 	if (ret)
@@ -548,6 +558,7 @@ static struct usb_driver gs8_driver = {
 	.name = GS8_NAME,
 	.id_table = gs8_ids,
 	.no_dynamic_id = 1,
+	.dev_groups = gs8_groups,
 	.soft_unbind = 1,
 	.probe = gs8_probe,
 	.disconnect = gs8_disconnect,

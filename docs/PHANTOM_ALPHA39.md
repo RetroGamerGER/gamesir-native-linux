@@ -63,3 +63,46 @@ not that a specific game has selected or enabled the sensor.
 
 A module build, simulated SDL probes and live SDL measurements are separate
 checks. Steam Input and Eden each need their own application-level acceptance.
+
+## Messungen mit dem Zusatzmodul am 30. Dezember 2026
+
+Auf CachyOS mit Kernel `7.4.0-6-cachyos` lief die Oberfläche aus der
+geprüften alpha39 jeweils rund eine Minute mit der Phantom Blade Zero.
+Die Messung nutzte eine getrennte App-Sitzung und ein temporär geladenes
+Modul. Profil, Abfragerate und Stick-Zuordnung blieben unverändert.
+
+| Beobachtung | Kabel 0927 | Funk 0928 |
+|---|---:|---:|
+| Änderungen der Würfelausrichtung | 678 | 617 |
+| Oberfläche mit aktivem Linux-Sensor | 1.482 von 1.482 | 1.477 von 1.477 |
+| Gyro-Ereignisse pro SDL-Test in 15 Sekunden | 3.745 | 1.872 |
+| Beschleunigungsereignisse pro SDL-Test in 15 Sekunden | 3.745 | 1.872 |
+| Beide Sticks, beide Trigger und A/B über Linux | bestätigt | bestätigt |
+| Steuerkreuz über das Zusatzmodul | alle Richtungen | im Messfenster offen |
+| Zurück bei xpad, Testmodul entladen | ja | ja |
+
+SDL3 und SDL2-Compat erkannten jeweils ein Gamepad mit beiden Sensoren.
+Die beiden Programme lasen gleichzeitig dieselben Ereignisse über die
+Linux-Eingabegeräte. Die Zähler werden daher nicht addiert. Beide Sensoren
+reagierten auf allen drei Achsen. Steam Input und Eden wurden nicht gestartet.
+
+Die App liest das Steuerkreuz über die separate HID-Schnittstelle.
+Dort wurden alle vier Richtungen über Funk bereits in alpha38 gemessen
+und vom Nutzer bestätigt. Im Funkprotokoll des Zusatzmoduls fehlen
+Richtungsereignisse auf den beiden XInput-Achsen. Das reicht weder als
+Fehlernachweis noch als Bestätigung auf diesem zweiten Eingabeweg.
+
+Beim ersten Kabelversuch lief die Frist nach zwei Sekunden ohne
+Gamepad-Paket ab. Die Rückgabe an xpad funktionierte. Die korrigierte
+Version wartet im Zustand `waiting` auf die erste gültige Eingabe und
+meldet erst dann `confirmed`. Das funktionierte am Kabel und per Funk.
+Am Kabel arbeitete der Würfel auch mit dem normalen xpad-Treiber, ohne
+Linux-Sensor. Der Nutzer bestätigte die dargestellten Bewegungen.
+
+Beim Lösen von xpad protokollierte der Kernel auf beiden Verbindungen
+`usb_submit_urb failed with result -2`. Die Ursache ist offen. Die
+Rückgabe an dieselbe USB-Instanz und das Entfernen des temporären
+Sensorknotens wurden jeweils geprüft. Eine Warnung zur veralteten
+Warteschlange des Testmoduls am Kabel wurde vor dem Funkversuch
+korrigiert. Sie trat dabei nicht wieder auf. Ein erneuter Kabelversuch
+mit genau diesem letzten Modulstand steht aus.
