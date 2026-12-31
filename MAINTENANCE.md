@@ -6,16 +6,16 @@ I wanted to use my G7 Pro on Linux with the controls I relied on under Windows. 
 
 ## Project health
 
-| Area | Status on 30 December 2026 |
+| Area | Status on 31 December 2026 |
 | --- | --- |
 | Maintainer | [RetroGamerGER](https://github.com/RetroGamerGER) · Active development and maintenance |
-| Release | [ALPHA.3](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.18) · Control Center alpha46 · driver `0.1.0.alpha3-44` |
-| Real hardware | [30 December 2026](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_AUDIT.md) · Red G7 Pro `3537:109c`, CachyOS 7.4.0-6. Driver `-44` handled both sticks and triggers, 21 buttons and directions, motion, all four motors and a verified profile edit and restore. One read of profile 3 timed out. A later pass read all four profiles. |
+| Release | [ALPHA.4](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.19) · Control Center alpha47 · driver `0.1.0.alpha3-44` |
+| Real hardware | [31 December 2026](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_AUDIT.md) · Red G7 Pro `3537:109c`, CachyOS 7.4.0-6. With driver `-44` and the new session mapping, Steam registered L4, R4, L5 and R5 separately in Plasma and in a nested Gamescope window. Other receiver IDs were simulated for this change. |
 | G7 Pro 8K | **XInput required.** The Phantom Blade Zero was tested with Steam and Eden on `-39` and over 2.4 GHz on `-43`. Coverage on `-44` is simulated. Other editions remain experimental. See [8K results](docs/G7_PRO_8K.md). |
 | Community tests | On the [Dragon’s Dogma 2 Edition](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2#issuecomment-8064232639), tit4nnub confirmed pause, input under `106b/xpad` and resume without unplugging the receiver on `-36`. Earlier tests confirmed all four motors. |
 | Still to verify | [16 new receiver profiles](docs/G7_PRO_VARIANTS.md) on hardware, especially White and T4 Kaleid on `1004`, full suspend and shutdown, full control travel on Sunset BLVD, direct xpad input on `105e` and `0924`, and fresh Garuda installation. |
-| Update channel | [Catalog revision 17](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/COMPACT_UPDATES.md) expires on 29 January 2027 at 20:34:17 UTC. New updates require a valid catalog. The last activated AppImage can still run offline after verification. |
-| Security review | The [publication checks](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/PUBLIC_RELEASE_CHECK.md) cover release integrity. No separate security review date is recorded here for ALPHA.3. |
+| Update channel | [Catalog revision 18](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/COMPACT_UPDATES.md) expires on 30 January 2027 at 13:41:32 UTC. New updates require a valid catalog. The last activated AppImage can still run offline after verification. |
+| Security review | The [publication checks](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/PUBLIC_RELEASE_CHECK.md) cover release integrity. No separate security review date is recorded here for ALPHA.4. |
 
 For each result, I record the date, receiver, kernel, app, driver, method and limits. Before moving beyond alpha, I want repeatable hardware results for installation, recovery and everyday input on the configurations I recommend.
 

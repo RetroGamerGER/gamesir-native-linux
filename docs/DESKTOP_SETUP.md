@@ -2,7 +2,7 @@
 
 [English overview](../README.md#setup) · [Deutsch](../README.de.md#einrichtung) · [Updates](COMPACT_UPDATES.md)
 
-## ALPHA.3 · Control Center alpha46
+## ALPHA.4 · Control Center alpha47
 
 > [!IMPORTANT]
 > **G7 Pro 8K requires XInput.** For USB ID `3537:10b8`, hold View and
@@ -11,13 +11,15 @@
 > app does not force a mode switch. Physical 8K results come from earlier
 > Phantom Blade Zero builds. Six other editions remain experimental.
 
-[Download and verify alpha46](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_3.md#english) for CachyOS or Garuda Linux on x86-64.
-The AppImage includes `gamesir-native-dkms 0.1.0.alpha3-44`.
+[Download and verify alpha47](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_4.md#english) for CachyOS or Garuda Linux on x86-64.
+The driver remains `gamesir-native-dkms 0.1.0.alpha3-44`. ALPHA.4 updates
+the optional Steam integration for the classic G7 Pro. The G7 Pro 8K uses
+a separate driver module and its setup is unchanged.
 Kernel drivers can cause freezes, boot failures and data loss.
 Use a disposable test system with a recovery path.
 
 Use the `ALPHA` AppImage for a manual download. The identical
-`PRE-ALPHA` file and the `v0.1.0-pre-alpha.18` tag keep earlier updaters
+`PRE-ALPHA` file and the `v0.1.0-pre-alpha.19` tag keep earlier updaters
 working. The application version, driver digest, catalog signature and
 launch handshake are still checked during automatic updates.
 
@@ -58,8 +60,8 @@ G7 Pro product name. A matching USB vendor alone is insufficient.
 ## Installation and upgrades
 
 Close games and controller tools. Open alpha25, alpha26, alpha27, alpha28,
-alpha31, alpha32, alpha33 or alpha37 with automatic updates enabled to update
-directly to alpha46. For a first installation or an older starter, save the
+alpha31, alpha32, alpha33, alpha37 or alpha46 with automatic updates enabled
+to update directly to alpha47. For a first installation or an older starter, save the
 verified download in `~/Applications` and point the GameSir menu entry
 at it. A local test build with the same version number needs a manual
 replacement if the files differ.
@@ -70,8 +72,15 @@ on this account can also control the motors and read or change settings.
 
 **Upgrading from drivers `-35` through `-43`?** Leave the receiver plugged in. If the
 driver is paused on `109c/xpad` or `106b/xpad`, choose **Resume** first.
-Alpha46 checks the existing session and USB binding and leaves the update
+Alpha47 checks the existing session and USB binding and leaves the update
 pending. Choose **Manage driver** → **Repair** or reopen the app to install `-44`.
+
+**Already on driver `-44`?** A healthy installation stays in place. If you
+use the optional [Steam integration](STEAM_INTEGRATION.md), accept its
+separate update to `0.1.0.alpha3-4`. If no prompt appears, check
+**Manage driver** → **Repair** and review the plan. A disabled integration
+stays off. Sign out and back in or restart the Gamescope session after the
+update. Press L4, R4, L5 and R5 individually in Steam’s input test.
 
 After a confirmed update, a supported GameSir menu entry opens
 `~/Applications/GameSir-Control-Center.AppImage` directly. The update
@@ -181,7 +190,7 @@ an. Möchtest du zum Xbox-Modus wechseln, lass GameSir pausiert.
 
 ## How the app checks receiver status
 
-Alpha46 reads the [redacted service summary](ALPHA_RUNTIME.md)
+Alpha47 reads the [redacted service summary](ALPHA_RUNTIME.md)
 from driver `-44`. The app checks file ownership, the running service
 process and an age limit of three seconds. Display data can restrict
 actions. The privileged helper independently verifies the private service
@@ -198,7 +207,7 @@ under the same product ID with `xpad`. Refreshing status sends no command.
 > ohne M. Ist XInput bereits aktiv, entfällt dieser Schritt. Die echten
 > 8K-Tests betreffen frühere Versionen mit der Phantom Blade Zero.
 
-**ALPHA.3** · [AppImage alpha46 herunterladen und prüfen](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_3.md#deutsch).
+**ALPHA.4** · [AppImage alpha47 herunterladen und prüfen](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_4.md#deutsch).
 Lade nur die Datei mit `ALPHA` im Namen herunter. Die zweite AppImage
 mit `PRE-ALPHA` im Namen ist bytegleich und dient älteren Updatern.
 Lege die Datei in `~/Applications` ab und passe den Menüeintrag an.
@@ -212,11 +221,19 @@ Für den Linux-Gyro und die Zusatztasten bei geschlossener App öffne
 sich auf den klassischen G7 Pro.
 
 **G7 Pro** · Öffne alpha25, alpha26, alpha27, alpha28, alpha31, alpha32,
-alpha33 oder alpha37 mit aktivierter Aktualisierung, um direkt auf alpha46 zu wechseln.
+alpha33, alpha37 oder alpha46 mit aktivierter Aktualisierung, um direkt auf alpha47 zu wechseln.
 Für ältere Versionen oder einen abweichenden lokalen Testbau mit derselben
 Versionsnummer ersetze die AppImage manuell. Lass den Treiber installiert
 und schließe ein früher vorbereitetes Update zuerst ab. Unter **Updates prüfen**
 kannst du **Beim Start automatisch aktualisieren** abschalten.
+
+**Treiber `-44` bereits installiert?** Ein intakter Treiber bleibt erhalten.
+Falls du die optionale [Steam-Integration](STEAM_INTEGRATION.md) nutzt,
+bestätige ihr separates Update auf `0.1.0.alpha3-4`. Erscheint kein Dialog,
+prüfe den Plan unter **Treiber verwalten** → **Reparieren**. Eine deaktivierte
+Integration bleibt ausgeschaltet. Melde dich nach dem Update ab und wieder an
+oder starte die Gamescope-Sitzung neu. Drücke anschließend L4, R4, L5 und R5
+im Steam-Eingabetest einzeln.
 
 **Update von Treibern `-35` bis `-43`** · Lass den Empfänger eingesteckt.
 Hast du an `109c/xpad` oder `106b/xpad` übergeben, wähle zuerst **Fortsetzen**.
@@ -304,11 +321,8 @@ und den 16 experimentellen Profilen erscheint zusätzlich die vordere M-Taste al
 Taste. Mit **Steam-Bibliothek öffnen** ruft die App den registrierten
 Steam-Client über die Desktop-Sitzung auf. Dafür werden Steam und `xdg-open` aus `xdg-utils` benötigt. Die App
 übergibt nur den Bibliothekslink und startet kein Spiel. Die Zuordnung zum Spiel
-erfolgt in Steam Input. Das Update kann eine unterstützte vorhandene
-Steam-Integration auf `0.1.0.alpha3-3` aktualisieren. Nach Änderungen an
-Steam oder Gamescope einmal ab- und wieder anmelden. Die App beendet keine
-Sitzung. Die optionale Gamescope-Anbindung benötigt die passende
-CachyOS-Sitzung.
+erfolgt in Steam Input. Die optionale Gamescope-Anbindung benötigt die passende
+CachyOS-Sitzung. Die App beendet keine Sitzung.
 
 **Gyro** zeigt einen Würfel, der sich mit dem Controller dreht. Falls die
 Kachel den Profileditor öffnet, wähle **Bewegung mit 3D-Würfel testen**.
@@ -341,7 +355,7 @@ Controller-Programme schließen. Abbrechen beendet diesen Versuch. Beim Update
 kalibriert die App keine Sticks und startet den Rechner nicht selbst neu. Wenn
 ein Neustart angefordert wird, die Arbeit speichern, neu starten und
 die App erneut öffnen. Eine vorhandene Pause bei Bedarf über **Fortsetzen**
-beenden. Für eine intakte `-44` fordert alpha46 kein Treiberupdate an. Unbekannte
+beenden. Für eine intakte `-44` fordert alpha47 kein Treiberupdate an. Unbekannte
 oder neuere Treiber bleiben geschützt.
 
 **Der Empfänger kann beim Update eingesteckt bleiben.** Kann der alte
@@ -438,8 +452,8 @@ is never retried. The same receiver and instance checks apply in both paths.
 SHA-256 pins check consistency with the local build. They do not authenticate
 the publisher.
 Alpha17 reads the legacy signed catalog on explicit request. Alpha18,
-alpha19, alpha21, alpha23, alpha25, alpha26, alpha27, alpha28, alpha31, alpha32, alpha33, alpha37 and alpha46 share
-a separate public key. From alpha25 the default startup check can download, verify and start a newer
+alpha19, alpha21, alpha23, alpha25, alpha26, alpha27, alpha28, alpha31, alpha32, alpha33, alpha37,
+alpha46 and alpha47 share a separate public key. From alpha25 the default startup check can download, verify and start a newer
 AppImage under the desktop account. An expired catalog cannot authorize a
 new activation. A supported menu entry opens the current version offline. An
 unchanged starter can recheck and open a previously activated version offline.
@@ -469,7 +483,7 @@ For this case it stages the self-contained, local delta once in the private
 before gamesir-native.service. It checks a different kernel boot ID, the
 snapshot digest, old package and on-disk module, account and distribution.
 With the same kernel, the complete inventory and exact plan must still match.
-For a different kernel, alpha46 permits only a newer version of the same
+For a different kernel, alpha47 permits only a newer version of the same
 package as identified by its protected pkgbase file and package ownership.
 It requires matching header ownership, version and UTS release, a valid DKMS
 build for the running kernel and the original driver source identity. The
@@ -565,8 +579,8 @@ its own.
 ## Offline build
 
 See [rebuild instructions](COMPACT_REBUILD.md) for a Git-free reconstruction
-from the corresponding source archive. For a Git build of ALPHA.3, check
-out `9a10cef7a621b0aae6bea8716f99c979d9fab1f0` with the driver commit
+from the corresponding source archive. For a Git build of ALPHA.4, check
+out `e944c0b181618f7848e4730f9ebc08bb5439a5d1` with the driver commit
 `de5bdf7abb1b41aef082005770698f463d8d4fe9` in its history. The driver
 inputs include the original package documentation. The source manifest
 `project/driver-44/SHA256SUMS` for `SOURCE_DATE_EPOCH=1798660545` has SHA-256
@@ -583,32 +597,44 @@ A changed build must be reviewed before updating any pin.
    The script checks its fixed digest and links the client using its generic
    startup objects. It refuses client builds that require a newer CPU.
 2. Run `python -B scripts/desktop_companion.py --dest HELPER` as a normal user.
-   Rebuild Steam from the companion source kit and use the unchanged
-   PRE-ALPHA.3 Gamescope package. Place `tmr.pkg.tar.gz`, `steam.pkg.tar.zst`
-   and `gamescope.pkg.tar.zst` alongside the driver.
+   Use the [ALPHA.4 source archive](RELEASE_ALPHA_4.md#checksums) for
+   `project/companions`. Verify its manifest and follow the included
+   `README.md` to run `rebuild-steam.py` for `gamesir-native-steam 0.1.0.alpha3-4`.
+   Keep the unchanged PRE-ALPHA.3 Gamescope package. Place `tmr.pkg.tar.gz`,
+   `steam.pkg.tar.zst` and `gamescope.pkg.tar.zst` alongside the driver.
    Use `scripts/package_control_center.py stage --desktop-driver DRIVER_FILE --dest OVERLAY`.
    The overlay contains only project files and cannot be compressed alone.
-3. Check the alpha2 AppImage, distribution lock and source archive against
-   [the published hashes](evidence/PRE_ALPHA4_PUBLICATION_20261022.json).
-   Extract them separately. Run `scripts/prepare_control_center_distribution.py`
-   with `--previous` pointing to the extracted alpha2 AppDir, `--sources` to
-   the source kit, `--lock` to its distribution lock, `--current` to the new
-   overlay AppDir, `--desktop-sources` to the matching kit’s `project` directory
-   and `--dest` to a new directory. This retains the verified
-   generic x86-64 libraries and notices even on a CPU-optimized build host.
-4. Use `scripts/package_control_center.py image` on the prepared AppDir with
-   the original alpha2 runtime container, its full SHA-256, epoch 1798662532
-   and a trusted local mksquashfs. Check the output manifest and the image
+3. Verify the [ALPHA.3 AppImage, distribution lock and source archive](RELEASE_ALPHA_3.md#checksums).
+   Extract the alpha46 AppImage and source kit separately. Run
+   `scripts/prepare_control_center_distribution.py` with `--previous` pointing
+   to the extracted alpha46 AppDir, `--sources` to the alpha46 kit and `--lock`
+   to its distribution lock. Set `--current` to the new overlay AppDir,
+   `--desktop-sources` to the **alpha47** kit’s `project` directory and
+   `--dest` to a new directory. This retains the reviewed x86-64 libraries.
+4. Verify the [original alpha2 runtime container](evidence/PRE_ALPHA4_PUBLICATION_20261022.json).
+   Run `scripts/package_control_center.py image` on the prepared AppDir with
+   that container, its full SHA-256, `--epoch 1798723640` and a trusted
+   local mksquashfs. Check the output manifest and the image
    against the new source lock. The optional `desktop --extract-and-run`
    subcommand stages a launcher without registering it on a live desktop.
 
 Run `make test`, `make test-control-center-ui` and the AppImage flag
 `--bundle-desktop-self-test`. The latter runs a real nonprivileged loader
 probe and simulated workflows for both desktop distributions. The source
-kit predates the final release notes. Use the linked ALPHA.3
-build guide for alpha46 and keep the original files intact for byte comparisons.
+kit predates the final release notes. Use the current
+[ALPHA.4 build guide](COMPACT_REBUILD.md) for alpha47 and keep the
+original files intact for byte comparisons.
 
 ## Verification scope
+
+### ALPHA.4 · extra buttons in Steam Input
+
+On a red G7 Pro (`3537:109c`, USB revision `0157`) with driver `-44`, Steam
+registered L4, R4, L5 and R5 separately on KDE Plasma and in a nested
+Gamescope window. These tests used a temporary mapping. The packaged
+integration generated the same mapping for this receiver. We simulated
+all 20 classic receiver IDs with the system and Steam SDL libraries.
+A dedicated Gamescope login and individual games remain untested.
 
 ### ALPHA.3 · firmware, profile and motion checks
 

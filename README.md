@@ -2,7 +2,7 @@
 
 [Deutsch](README.de.md) | [Downloads](#downloads) | [Setup](#setup) | [Compatibility](#compatibility) | [Report an issue](https://github.com/RetroGamerGER/gamesir-native-linux/issues/new/choose)
 
-**ALPHA.3** · Control Center alpha46 · driver `0.1.0.alpha3-44` · CachyOS and Garuda Linux (x86-64)
+**ALPHA.4** · Control Center alpha47 · driver `0.1.0.alpha3-44` · CachyOS and Garuda Linux (x86-64)
 
 > [!WARNING]
 > **G7 Pro 8K features require XInput over USB or 2.4 GHz.**
@@ -10,9 +10,11 @@
 
 This independent Linux driver supports the GameSir G7 Pro with its 2.4 GHz receiver and the G7 Pro 8K over USB or 2.4 GHz. Use the Control Center to check live inputs, view firmware versions and edit profiles.
 
+**New in ALPHA.4** · After a firmware change, Steam Input could lose L4, R4, L5 and R5. The optional Steam integration now matches the USB revision for all 20 known classic G7 Pro receiver IDs. Driver `-44` and G7 Pro 8K support are unchanged.
+
 ![G7 Pro dashboard with live controls, profile selection and the full bottom toolbar](docs/images/gamesir-alpha3-dashboard.png)
 
-*German interface with simulated G7 Pro inputs.* [Screenshots from a red G7 Pro](docs/SHOWCASE.md)
+*ALPHA.3 (alpha46) in German with simulated G7 Pro inputs.* [Screenshots from a red G7 Pro](docs/SHOWCASE.md)
 
 > **Experimental kernel software.** Use a recoverable test system and keep a keyboard available. Crashes, boot failures and data loss are possible. Not for production-critical systems.
 
@@ -27,15 +29,15 @@ This independent Linux driver supports the GameSir G7 Pro with its 2.4 GHz recei
 
 | Release | Control Center | Driver |
 | --- | --- | --- |
-| [ALPHA.3](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.18) | alpha46 | `0.1.0.alpha3-44` |
+| [ALPHA.4](https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.19) | alpha47 | `0.1.0.alpha3-44` |
 
-**[Download the ALPHA AppImage](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.18/GameSir-Control-Center-ALPHA-0.1.0.alpha46-x86_64.AppImage)** · [SHA256SUMS](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.18/SHA256SUMS) · [Release history](https://github.com/RetroGamerGER/gamesir-native-linux/releases)
+**[Download the ALPHA AppImage](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.19/GameSir-Control-Center-ALPHA-0.1.0.alpha47-x86_64.AppImage)** · [SHA256SUMS](https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.19/SHA256SUMS) · [Release history](https://github.com/RetroGamerGER/gamesir-native-linux/releases)
 
-AppImage SHA-256 · `6b33c51b40d16ce564851689b10844ab6b80e28ed1d8856f55db668a2f24130d`
+AppImage SHA-256 · `57b89dca9b89e64b18a2776c38562e6dff59f4f6dbc6513302cc16349a170c9f`
 
 One AppImage includes the driver and calibration helper. The identical PRE-ALPHA asset and technical release tag exist for compatibility with earlier updaters. Download just one file.
 
-[Verify the download and read the release notes](docs/RELEASE_ALPHA_3.md#english) before installation.
+[Verify the download and read the release notes](docs/RELEASE_ALPHA_4.md#english) before installation.
 
 <a id="installation-verification-and-complete-removal"></a>
 <a id="optional-control-center--pre-alpha"></a>
@@ -57,7 +59,9 @@ One AppImage includes the driver and calibration helper. The identical PRE-ALPHA
 
 The driver continues running after the Control Center closes. See [installation and recovery](docs/DESKTOP_SETUP.md), including [system requirements](docs/DESKTOP_SETUP.md#build-and-policy).
 
-Starting with alpha25, the app checks the signed update catalog (ALPHA.3 · revision 17) at startup by default. Under **Check for updates**, you can turn **Update automatically at startup** on or off. For older versions, [replace the AppImage manually](docs/COMPACT_UPDATES.md#which-update-do-i-need) once. [What happens to my menu shortcut?](docs/COMPACT_UPDATES.md#what-happens-to-my-menu-shortcut)
+Starting with alpha25, the app checks the signed update catalog (ALPHA.4 · revision 18) at startup by default. Under **Check for updates**, you can turn **Update automatically at startup** on or off. For older versions, [replace the AppImage manually](docs/COMPACT_UPDATES.md#which-update-do-i-need) once. [What happens to my menu shortcut?](docs/COMPACT_UPDATES.md#what-happens-to-my-menu-shortcut)
+
+**Steam Input** · If you already use the [Steam integration](docs/STEAM_INTEGRATION.md), accept its update to `0.1.0.alpha3-4`. If no prompt appears, check **Manage driver → Repair**. Sign out and back in or restart your Gamescope session, then press each extra button in Steam’s input test. A disabled integration stays off.
 
 ### Receiver status
 

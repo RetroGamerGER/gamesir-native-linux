@@ -33,6 +33,14 @@ payload, another signature or a key change requires fresh explicit approval.
 Keep existing tags, assets and signed revisions immutable. Live installation
 and hardware actions still need their own approval.
 
+## ALPHA.4 · Control Center alpha47 and driver -44
+
+Keep app snapshot `e944c0b`, tag `v0.1.0-pre-alpha.19`, both identical
+AppImages and compact revision 18 together. Preserve previous receipts,
+the `de5bdf7` driver sources and the optional Steam integration `0.1.0.alpha3-4`.
+Keep the classic G7 Pro session mapping separate from the 8K XInput path.
+See [ALPHA.4](docs/RELEASE_ALPHA_4.md) and [Steam integration](docs/STEAM_INTEGRATION.md).
+
 ## ALPHA.3 · Control Center alpha46 and driver -44
 
 Keep the corrected app snapshot `9a10cef`, driver sources `de5bdf7`,

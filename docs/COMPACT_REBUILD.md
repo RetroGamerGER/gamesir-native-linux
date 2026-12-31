@@ -1,16 +1,17 @@
-# Rebuilding Control Center alpha46 for ALPHA.3
+# Rebuilding Control Center alpha47 for ALPHA.4
 
 [Release and download verification](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_3.md#english)
 
-The build uses the alpha46 project snapshot from commit
-`9a10cef7a621b0aae6bea8716f99c979d9fab1f0`. Use the corresponding
-source archive from `v0.1.0-pre-alpha.18` for an exact rebuild. Later
+The build uses the alpha47 project snapshot from commit
+`e944c0b181618f7848e4730f9ebc08bb5439a5d1`. Use the corresponding
+source archive from `v0.1.0-pre-alpha.19` for an exact rebuild. Later
 documentation and catalog changes are outside that snapshot. The kit's
-`project/COMPACT_REBUILD.md` still describes alpha37. Follow this page
-for alpha46 and leave the extracted sources unchanged.
+`project/COMPACT_REBUILD.md` still describes alpha46. Follow this page
+for alpha47 and leave the extracted sources unchanged.
 The image builder produces the ALPHA filename. To serve older clients, the
 release also includes the identical bytes under the PRE-ALPHA name. The
 source archive retains the technical filename in the distribution lock.
+For ALPHA.3 use the [alpha46 instructions](https://github.com/RetroGamerGER/gamesir-native-linux/blob/67e9836789694378a0463297401e9b872a90c48c/docs/COMPACT_REBUILD.md).
 For ALPHA.2 use the [alpha37 instructions](https://github.com/RetroGamerGER/gamesir-native-linux/blob/58cedcddb08f538734490fdd0c3bc15800759f96/docs/COMPACT_REBUILD.md).
 For ALPHA.1 use the [alpha33 instructions](https://github.com/RetroGamerGER/gamesir-native-linux/blob/03cde702435157a21bbfd9f710251da8fbfa4eeb/docs/COMPACT_REBUILD.md).
 For PRE-ALPHA.15 use the [alpha32 instructions](https://github.com/RetroGamerGER/gamesir-native-linux/blob/42796ea7c963564969d83ee663a498d9c631cf56/docs/COMPACT_REBUILD.md).
@@ -41,15 +42,15 @@ The kit includes a complete project manifest. Git history is optional.
 set -euo pipefail
 umask 022
 KIT="$W/kit"
-archive="GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha46-Corresponding-Sources.tar.zst"
+archive="GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha47-Corresponding-Sources.tar.zst"
 (cd "$DOWNLOADS" && sha256sum --strict -c - <<'SUMS'
-bf357f9a3c0f04523301ce495b3d29694efb2854ef61dd89c07837c4ee5900f1  GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha46-Corresponding-Sources.tar.zst
+0b653505bdd1a469434aa6698196f8d01744d046bc1e3ebd176875528bc0f6fc  GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha47-Corresponding-Sources.tar.zst
 SUMS
 )
 mkdir "$KIT"
 tar --zstd -xf "$DOWNLOADS/$archive" -C "$KIT"
 (cd "$KIT" && sha256sum --strict -c - <<'SUMS'
-8b512bde858fb5acafdcf4530d75f5daf3c8ca45550988e262fbe7f703ded31e  DISTRIBUTION_LOCK.json
+a876dc8d6807cfd08824ef5625548a1cc6542e7a8f2ab6809bf058b0cabc1a6d  DISTRIBUTION_LOCK.json
 SUMS
 )
 mkdir -p "$W/src"
@@ -81,7 +82,7 @@ cp "$RELEASE3/gamesir-native-steam-gamescope-0.1.0.alpha1-1-any.pkg.tar.zst" "$W
 (cd "$W/packages" && sha256sum --strict -c - <<'SUMS'
 ad5d25aa791903d3ab8af84b3605a82a7b0ee73ac53bffa80648482b91efd76f  gamesir-native-dkms-0.1.0.alpha3-44-x86_64.pkg.tar.gz
 d6a5fdd7bad7f4c50392ae078bc12114390d9a495bd2271f82d99a40239dfec9  tmr.pkg.tar.gz
-a072177f969eb19969e735125374c7a0e8f069284162c074fbcedce953643030  steam.pkg.tar.zst
+ad622b355711b4348285b5717dbceef5eb977bb3b942cc094613f60dbe27a7de  steam.pkg.tar.zst
 33a77a04c46c74220e42a5c84e777c4f3316fdf53f61387f0fde3d019b9f3058  gamescope.pkg.tar.zst
 SUMS
 )
@@ -90,25 +91,27 @@ python3 -B scripts/package_control_center.py stage --desktop-driver "$W/packages
 
 Use the unchanged Gamescope binary for this build. Rebuilt Gamescope
 package metadata may differ even if every installed file matches. A changed
-digest requires a separate review. The alpha46 AppImage uses epoch
-1798662532. Driver `-44` uses epoch 1798660545. The calibration
-helper `0.1.0.alpha1-10` and Steam package `0.1.0.alpha3-3` both use
+digest requires a separate review. The alpha47 AppImage uses epoch
+1798723640. Driver `-44` uses epoch 1798660545. The calibration
+helper `0.1.0.alpha1-10` and Steam package `0.1.0.alpha3-4` both use
 epoch 1798207200.
 
 ## Runtime and image
 
-The reviewed GUI libraries and runtime are those from PRE-ALPHA.4.
-Verify its alpha2 AppImage, source kit and distribution lock against
-`docs/evidence/PRE_ALPHA4_PUBLICATION_20261022.json`. Set `IMAGE2` to the
-verified executable and `KIT2` to that extracted source kit. The AppImage
-runtime prefix is unchanged. Set `SQUASH` to the absolute path of a trusted
+The previous AppDir, source kit and distribution lock come from the
+[corrected ALPHA.3 build](https://github.com/RetroGamerGER/gamesir-native-linux/blob/67e9836789694378a0463297401e9b872a90c48c/docs/RELEASE_ALPHA_3.md#checksums).
+Set `IMAGE46` to its verified AppImage and `KIT46` to its extracted source
+kit. For the runtime prefix, set `IMAGE2` to the verified alpha2 AppImage
+from PRE-ALPHA.4. Check its digest in
+`docs/evidence/PRE_ALPHA4_PUBLICATION_20261022.json`.
+Set `SQUASH` to the absolute path of a trusted
 mksquashfs 4.7.5. The bundled source kit's `REBUILD.md` covers dependency
 builds and license information.
 
 ```sh
-(cd "$W" && "$IMAGE2" --appimage-extract >/dev/null)
-python3 -B scripts/prepare_control_center_distribution.py --previous "$W/squashfs-root" --sources "$KIT2" --lock "$KIT2/DISTRIBUTION_LOCK.json" --current "$W/overlay/GameSir-Control-Center.AppDir" --desktop-sources "$KIT/project" --dest "$W/release"
-python3 -B scripts/package_control_center.py image --appdir "$W/release/GameSir-Control-Center.AppDir" --runtime-container "$IMAGE2" --container-sha256 dba3419349b4a7efb6ed3969f062a8d7ba97c13ec47a78bfe06f17ea4f0a9214 --mksquashfs "$SQUASH" --epoch 1798662532 --dest "$W/image"
+(cd "$W" && "$IMAGE46" --appimage-extract >/dev/null)
+python3 -B scripts/prepare_control_center_distribution.py --previous "$W/squashfs-root" --sources "$KIT46" --lock "$KIT46/DISTRIBUTION_LOCK.json" --current "$W/overlay/GameSir-Control-Center.AppDir" --desktop-sources "$KIT/project" --dest "$W/release"
+python3 -B scripts/package_control_center.py image --appdir "$W/release/GameSir-Control-Center.AppDir" --runtime-container "$IMAGE2" --container-sha256 dba3419349b4a7efb6ed3969f062a8d7ba97c13ec47a78bfe06f17ea4f0a9214 --mksquashfs "$SQUASH" --epoch 1798723640 --dest "$W/image"
 ```
 
 The release build used the verified companion packages. The steps above
@@ -144,10 +147,10 @@ then extract the image and check its contents against the source lock.
   cd "$W" || exit 1
   sha256sum --strict -c - <<'SUMS' || exit 1
 ad5d25aa791903d3ab8af84b3605a82a7b0ee73ac53bffa80648482b91efd76f  packages/gamesir-native-dkms-0.1.0.alpha3-44-x86_64.pkg.tar.gz
-6b33c51b40d16ce564851689b10844ab6b80e28ed1d8856f55db668a2f24130d  image/GameSir-Control-Center-ALPHA-0.1.0.alpha46-x86_64.AppImage
-bf357f9a3c0f04523301ce495b3d29694efb2854ef61dd89c07837c4ee5900f1  release/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha46-Corresponding-Sources.tar.zst
+57b89dca9b89e64b18a2776c38562e6dff59f4f6dbc6513302cc16349a170c9f  image/GameSir-Control-Center-ALPHA-0.1.0.alpha47-x86_64.AppImage
+0b653505bdd1a469434aa6698196f8d01744d046bc1e3ebd176875528bc0f6fc  release/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha47-Corresponding-Sources.tar.zst
 SUMS
-  image="$W/image/GameSir-Control-Center-ALPHA-0.1.0.alpha46-x86_64.AppImage"
+  image="$W/image/GameSir-Control-Center-ALPHA-0.1.0.alpha47-x86_64.AppImage"
   mkdir -m 700 "$W/test" "$W/test/home" "$W/test/run"
   cd "$W/test" || exit 1
   export HOME="$W/test/home" XDG_RUNTIME_DIR="$W/test/run" LANG=C.UTF-8 LC_ALL=C.UTF-8

@@ -1,4 +1,4 @@
-# GameSir G7 Pro 8K PC · ALPHA.3
+# GameSir G7 Pro 8K PC · ALPHA.4
 
 > [!IMPORTANT]
 > **Der G7 Pro 8K benötigt für die App den XInput-Modus.** Wenn die App
@@ -7,13 +7,16 @@
 > M-Taste bleibt frei. Warte, bis die App den Controller neu erkannt hat.
 > Wenn XInput bereits aktiv ist, überspringe diesen Schritt.
 
-[AppImage alpha46 herunterladen und prüfen](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_3.md#deutsch)
+[AppImage alpha47 herunterladen und prüfen](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_4.md#deutsch)
 · [Hardwaretests nach Version](RELEASE_AUDIT.md)
+
+**Die 8K-Unterstützung bleibt unverändert.** Das Update der optionalen
+Steam-Integration betrifft nur die 20 bekannten Empfängerkennungen des
+klassischen G7 Pro. Für den 8K bleibt der Treiber `0.1.0.alpha3-44` aktuell.
 
 Die Phantom Blade Zero wurde mit früheren Entwicklungsständen an echter
 Hardware geprüft. Die anderen sechs Editionen sind experimentell und
-bisher nur simuliert. Die abschließende Hardwareprüfung mit Treiber `-44`
-galt dem roten G7 Pro ohne 8K.
+bisher nur simuliert.
 
 ## Erster Start auf CachyOS oder Garuda
 
@@ -119,7 +122,9 @@ Am Funkempfänger der Phantom wurden in früheren Testversionen unter
 anderem beide Griffmotoren, die Wiederverbindung nach einem Wechsel
 der Abfragerate und die Bewegungsanzeigen in Steam und Eden bestätigt.
 Die [Testergebnisse](RELEASE_AUDIT.md) nennen die jeweiligen Versionen.
-Ein kompletter Durchlauf mit alpha46 am 8K steht noch aus.
+Die Tests für alpha46 und alpha47 mit Treiber `-44` am 8K wurden simuliert.
+Der Steam-Eingabetest unter Plasma und im Gamescope-Fenster für ALPHA.4
+galt dem roten G7 Pro ohne 8K.
 
 Grundlage sind die [8K-Profile](https://github.com/broroeror/deadband/blob/v0.9.1/controller_profile.py#L524-L614),
 die [unbestätigten Kennungen](https://github.com/broroeror/deadband/blob/v0.9.1/vendors/gamesir/known_ids.py#L24-L34)

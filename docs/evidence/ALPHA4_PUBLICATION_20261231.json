@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-31",
+  "published_at": "2026-12-31T13:50:14Z",
+  "title": "GameSir Native Linux ALPHA.4 \u00b7 G7 Pro Extra Buttons in Steam and Gamescope",
+  "release_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/tag/v0.1.0-pre-alpha.19",
+  "release_id": 505410824,
+  "tag": "v0.1.0-pre-alpha.19",
+  "source_commit": "e944c0b181618f7848e4730f9ebc08bb5439a5d1",
+  "prerelease": true,
+  "assets": [
+    {
+      "id": 978278683,
+      "name": "BUILD_INPUTS.json",
+      "size": 272790,
+      "digest": "sha256:5be4db2854b6903c9f851a37d105a6515f27fee570558bee46de799d2e8c4211",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.19/BUILD_INPUTS.json"
+    },
+    {
+      "id": 978278681,
+      "name": "DISTRIBUTION_LOCK.json",
+      "size": 758283,
+      "digest": "sha256:a876dc8d6807cfd08824ef5625548a1cc6542e7a8f2ab6809bf058b0cabc1a6d",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.19/DISTRIBUTION_LOCK.json"
+    },
+    {
+      "id": 978278680,
+      "name": "GameSir-Control-Center-ALPHA-0.1.0.alpha47-x86_64.AppImage",
+      "size": 73587192,
+      "digest": "sha256:57b89dca9b89e64b18a2776c38562e6dff59f4f6dbc6513302cc16349a170c9f",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.19/GameSir-Control-Center-ALPHA-0.1.0.alpha47-x86_64.AppImage"
+    },
+    {
+      "id": 978278682,
+      "name": "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha47-Corresponding-Sources.tar.zst",
+      "size": 1153174811,
+      "digest": "sha256:0b653505bdd1a469434aa6698196f8d01744d046bc1e3ebd176875528bc0f6fc",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.19/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha47-Corresponding-Sources.tar.zst"
+    },
+    {
+      "id": 978278684,
+      "name": "GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha47-x86_64.AppImage",
+      "size": 73587192,
+      "digest": "sha256:57b89dca9b89e64b18a2776c38562e6dff59f4f6dbc6513302cc16349a170c9f",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.19/GameSir-Control-Center-PRE-ALPHA-0.1.0.alpha47-x86_64.AppImage"
+    },
+    {
+      "id": 978278802,
+      "name": "RELEASE_NOTES.md",
+      "size": 3013,
+      "digest": "sha256:ff384ac785b6bb31d3e081063286a09e46ca10f92c5d4e0ab8da3874a01c1a0f",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.19/RELEASE_NOTES.md"
+    },
+    {
+      "id": 978278881,
+      "name": "SHA256SUMS",
+      "size": 773,
+      "digest": "sha256:9957891e0a9906115b78984318284f2648a5f5046badca1172ab2ae205813ee7",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.19/SHA256SUMS"
+    },
+    {
+      "id": 978278902,
+      "name": "gamesir-native-dkms-0.1.0.alpha3-44-x86_64.pkg.tar.gz",
+      "size": 2548019,
+      "digest": "sha256:ad5d25aa791903d3ab8af84b3605a82a7b0ee73ac53bffa80648482b91efd76f",
+      "browser_download_url": "https://github.com/RetroGamerGER/gamesir-native-linux/releases/download/v0.1.0-pre-alpha.19/gamesir-native-dkms-0.1.0.alpha3-44-x86_64.pkg.tar.gz"
+    }
+  ],
+  "verification": {
+    "public_downloads": 8,
+    "appimage_self_tests": 6,
+    "earlier_release_assets_unchanged": true,
+    "compact_catalog_revision": 18,
+    "compact_catalog_sha256": "548807fa2adf421cd699055751e0ac8f9d742ece3510111804053c27c05de405",
+    "legacy_catalog_sha256": "2a9b8eee1ca9888eca239d2577cbc3b18d7f714f0973081969c37d91e37a9eaa"
+  }
+}

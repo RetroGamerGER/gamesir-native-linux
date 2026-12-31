@@ -1,3 +1,34 @@
+# ALPHA.4 · G7 Pro Steam Input · 31 December 2026
+
+[Control Center alpha47](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_4.md#english)
+updates the optional Steam integration from `0.1.0.alpha3-3` to
+`0.1.0.alpha3-4`. Driver `0.1.0.alpha3-44`, calibration helper
+`0.1.0.alpha1-10` and the Gamescope launcher are byte-identical to ALPHA.3.
+
+## Red G7 Pro over 2.4 GHz
+
+On CachyOS 7.4.0-6, the receiver reported `3537:109c` with USB revision
+`0157`. Steam had a generic Xbox layout without the extra buttons for this
+revision. It could take precedence over the native mapping for `0153`.
+Both the Steam and system SDL libraries reproduced the conflict.
+
+We tested a temporary session mapping in Steam on Plasma and in Steam
+inside a Gamescope window. In both tests Linux reported press and release
+events for all four extra buttons. The tester confirmed distinct indicators
+for L4, R4, L5 and R5 in Steam. Both client logs contained the same exact
+mapping that the final packaged integration produced for this receiver.
+No permanent installation was part of these tests.
+
+## Simulated coverage and limits
+
+The packaged scripts were checked with 23 synthetic combinations across
+all 20 known classic G7 Pro receiver IDs. We tested connected devices,
+late connection with a saved default layout, unrelated device names and
+custom mappings. Offline tests exercised the Steam-only upgrade and
+cancellation on simulated CachyOS and Garuda installations. A standalone
+Gaming Mode login, other hardware editions and individual games still
+need testing. The 8K XInput path is unchanged.
+
 # ALPHA.3 · G7 Pro profiles and 8K XInput · 30 December 2026
 
 [Control Center alpha46](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/RELEASE_ALPHA_3.md#english)

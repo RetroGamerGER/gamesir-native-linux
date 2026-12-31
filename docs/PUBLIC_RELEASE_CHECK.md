@@ -1,3 +1,25 @@
+# ALPHA.4 · Release checklist
+
+[Release files and checksums](RELEASE_ALPHA_4.md) · [Hardware results](RELEASE_AUDIT.md)
+· [Update policy](COMPACT_UPDATES.md) · [Download record](https://github.com/RetroGamerGER/gamesir-native-linux/blob/main/docs/evidence/ALPHA4_PUBLICATION_20261231.json)
+
+- Compare [tag v0.1.0-pre-alpha.19](https://github.com/RetroGamerGER/gamesir-native-linux/tree/v0.1.0-pre-alpha.19)
+  with [the tested app snapshot](https://github.com/RetroGamerGER/gamesir-native-linux/actions/runs/52975194994)
+  `e944c0b181618f7848e4730f9ebc08bb5439a5d1`. The 232 driver sources
+  belong to `de5bdf7abb1b41aef082005770698f463d8d4fe9`.
+- Check all eight anonymous downloads, both identical AppImages, all 77
+  components, the embedded driver against the standalone package and six
+  packaged self-tests. Preserve all 148 assets of the earlier 18 releases.
+- Verify compact revision 18 against the pinned key and public files for
+  alpha47, driver `0.1.0.alpha3-44` and corresponding sources. The catalog
+  expires on 30 January 2027 at 13:41:32 UTC.
+- Check 13 earlier readers, including nine automatic handoffs starting
+  with alpha25. Verify offline menu migration and failed updates.
+- Check that an eligible Steam package upgrades to `0.1.0.alpha3-4`
+  without reinstalling a healthy driver. Preserve disabled integrations
+  and custom mappings. Separate the real Plasma and nested Gamescope
+  tests with the red G7 Pro from the simulated receiver profiles.
+
 # ALPHA.3 · Release checklist
 
 [Release files and checksums](RELEASE_ALPHA_3.md) · [Hardware results](RELEASE_AUDIT.md)

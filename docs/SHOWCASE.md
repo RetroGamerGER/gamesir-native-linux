@@ -1,6 +1,6 @@
-# GameSir Native Linux · ALPHA.3
+# GameSir Native Linux · ALPHA.3 screenshots
 
-Control Center alpha46 in German on CachyOS. All four views show the standard **G7 Pro**.
+These screenshots show Control Center alpha46 in German on CachyOS with the standard **G7 Pro**. For the Steam Input changes in alpha47, see the [ALPHA.4 release notes](RELEASE_ALPHA_4.md#english).
 
 ## Control Center
 
