@@ -252,7 +252,8 @@ class PackageTests(unittest.TestCase):
             # Check links and screenshots in the installed guides, including
             # relative references from the gallery back to both READMEs.
             for name in ('README.md', 'README.de.md', 'MAINTENANCE.md', 'docs/SHOWCASE.md',
-                         'docs/RELEASE_ALPHA_3.md', 'docs/RELEASE_ALPHA_2.md', 'docs/COMPACT_ALPHA37.md',
+                         'docs/RELEASE_ALPHA_4.md', 'docs/RELEASE_ALPHA_3.md',
+                         'docs/RELEASE_ALPHA_2.md', 'docs/COMPACT_ALPHA37.md',
                          'docs/RELEASE_ALPHA_1.md', 'docs/RELEASE_PRE_ALPHA_6.md',
                          'docs/COMPACT_UPDATES.md', 'docs/RELEASE_AUDIT.md'):
                 guide = docroot / name
