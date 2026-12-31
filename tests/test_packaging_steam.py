@@ -67,10 +67,11 @@ class SteamPackageTests(unittest.TestCase):
     def test_exact_payload_and_source_only_hooks(self):
         dest = self.temporary() / 'dest'
         result = package.stage(dest)
-        self.assertEqual(result['files'], 5)
+        self.assertEqual(result['files'], 6)
         self.assertFalse(result['installed'])
         expected = {
             'usr/share/gamesir-native-steam/session.sh',
+            'usr/share/gamesir-native-steam/revisions.py',
             'etc/xdg/plasma-workspace/env/90-gamesir-native-steam.sh',
             'usr/bin/gamesir-native-steam',
             'usr/share/doc/gamesir-native-steam/STEAM_INTEGRATION.md',
@@ -90,10 +91,9 @@ class SteamPackageTests(unittest.TestCase):
     def test_arch_recipe_has_no_activation_or_kernel_dependency(self):
         recipe = (ROOT / 'packaging/steam/PKGBUILD.in').read_text()
         self.assertIn("pkgname=gamesir-native-steam", recipe)
-        self.assertIn("pkgrel=3", recipe)
+        self.assertIn("pkgrel=4", recipe)
         self.assertIn("arch=('any')", recipe)
-        self.assertIn("depends=('bash')", recipe)
-        self.assertIn("makedepends=('python')", recipe)
+        self.assertIn("depends=('bash' 'python')", recipe)
         self.assertIn("optdepends=('steam:", recipe)
         for forbidden in ('dkms', 'modprobe', 'systemctl', 'post_install', 'post_upgrade',
                           'install=', '.desktop', 'gamesir-native-dkms'):
@@ -180,7 +180,7 @@ class SteamPackageTests(unittest.TestCase):
         with tarfile.open(archive['archive']) as handle:
             self.assertEqual(len(handle.getnames()), len(package.SOURCE_FILES))
         package.stage(tmp / 'dest', root)
-        self.assertEqual(sum(p.is_file() for p in (tmp / 'dest').rglob('*')), 5)
+        self.assertEqual(sum(p.is_file() for p in (tmp / 'dest').rglob('*')), 6)
 
     def test_shell_syntax(self):
         for relative in ('tools/sdl/gamesir-plasma-env.sh', 'packaging/steam/plasma-env.sh',
@@ -205,6 +205,114 @@ class SteamPackageTests(unittest.TestCase):
             text = text.replace('/usr/bin/steam', shlex.quote(str(fake)))
             (tmp / name).write_text(text)
         return tmp
+
+    def revision_fixture(self):
+        tmp = self.shell_fixture()
+        inputs = tmp / 'gs_native'
+        inputs.mkdir()
+        (tmp / 'revisions.py').write_text(
+            (ROOT / 'tools/sdl/steam_revisions.py').read_text().replace(
+                "Path('/sys/bus/usb/drivers/gs_native')", f"Path({str(inputs)!r})"))
+        helper = tmp / 'session.sh'
+        helper.write_text(helper.read_text().replace(
+            '/usr/share/gamesir-native-steam/revisions.py', shlex.quote(str(tmp / 'revisions.py'))))
+        self.assertNotIn('/sys/bus/usb/', (tmp / 'revisions.py').read_text())
+        self.assertNotIn('/usr/share/gamesir-native-steam/', helper.read_text())
+
+        def session(**hints):
+            command = '. "$1"; . "$1"; printf "%s" "${SDL_GAMECONTROLLERCONFIG-}"'
+            result = subprocess.run(['/bin/sh', '-eu', '-c', command, 'revision-test',
+                                     str(tmp / 'plasma-env.sh')],
+                                    env={'PATH': '/usr/bin:/bin', 'HOME': str(tmp), **hints},
+                                    text=True, capture_output=True, check=True, timeout=5)
+            self.assertEqual(result.stderr, '')
+            return result.stdout.splitlines()
+
+        def device(index, pid, version, name='GameSir G7 Pro', vendor='3537', bus='0003'):
+            node = inputs / f'1-{index}:1.0/input/input{index}'
+            (node / 'id').mkdir(parents=True)
+            (node / 'name').write_text(name + '\n')
+            for field, value in (('vendor', vendor), ('bustype', bus), ('product', pid),
+                                 ('version', version)):
+                (node / 'id' / field).write_text(value + '\n')
+            return node
+
+        cache = tmp / '.local/share/Steam/config/config.vdf'
+        cache.parent.mkdir(parents=True)
+        return session, device, cache
+
+    def test_exact_native_revision_for_every_family_and_inherited_table(self):
+        session, device, _ = self.revision_fixture()
+        defaults = session()
+        self.assertEqual(len(defaults), 20)
+        pids = ('109c', '105e', '106b', '0924', *EXTRA_PIDS)
+        for i, pid in enumerate(pids):
+            device(i, pid.upper(), 'A2B3')
+        expected = defaults + [row[:24] + 'b3a2' + row[28:] for row in defaults]
+        self.assertEqual(session(), expected)
+        self.assertEqual(session(SDL_GAMECONTROLLERCONFIG='\n'.join(defaults)), expected)
+        own = '03000000373500009C100000FEFF0000,My layout,a:b2,'
+        self.assertEqual(session(SDL_GAMECONTROLLERCONFIG=own),
+                         [own] + [line for line in expected if line[16:20] != '9c10'])
+        self.assertEqual(session(SDL_GAMECONTROLLERCONFIG_FILE='/not-opened'), [])
+        self.assertEqual(session(GAMESIR_NATIVE_STEAM_DISABLE='1'), [])
+
+    def test_missing_invalid_or_different_native_devices(self):
+        session, device, _ = self.revision_fixture()
+        defaults = session()
+        device(1, '1004', '0011', 'T4 Kaleid')
+        device(2, '109c', '0012', 'GameSir G7 Pro Motion Sensors')
+        device(3, '109c', '0013', vendor='0000')
+        device(4, '109c', '0014', bus='0005')
+        device(5, '109c', '0015').joinpath('id/version').unlink()
+        for i, value in enumerate(('0000', '0153', '123', '1 23', 'zzzz', '$(false)'), 6):
+            device(i, '109c', value)
+        for i, pid in enumerate(('100a', '0928', '10b8', 'ffff'), 12):
+            device(i, pid, '1234')
+        self.assertEqual(session(), defaults)
+
+    def test_late_receiver_and_saved_generic_mapping_respect_user_binds(self):
+        session, device, config = self.revision_fixture()
+        defaults = session()
+        generic = ('Generic X-Box pad,a:b0,b:b1,x:b2,y:b3,back:b6,guide:b8,start:b7,'
+                   'leftstick:b9,rightstick:b10,leftshoulder:b4,rightshoulder:b5,'
+                   'dpup:h0.1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,leftx:a0,lefty:a1,'
+                   'rightx:a3,righty:a4,lefttrigger:a2,righttrigger:a5,platform:Linux,')
+        red = '03000000373500009c10000057010000,' + generic
+        zzz = '03000000373500005e10000015060000,' + generic
+        config.write_text('"Unrelated" "' + red + '"\n')
+        self.assertEqual(session(), defaults)
+        data = ('\t"SDL_GamepadBind"\t\t"' + '\n'.join([
+            red, red, zzz, red.replace('57010000', '55010000'),
+            red.replace('57010000', '66010000').replace('a:b0', 'a:b1'),
+            red.replace('57010000', '77010000').replace('03000000', '0300abcd'),
+            red.replace('57010000', '88016800'), 'malformed,$(false),']) + '"\n')
+        config.write_text(data)
+        expected = defaults + [defaults[0].replace('53010000', rev + '0000')
+                               for rev in ('5701', '5501')] + [
+                                   defaults[1].replace('07060000', '15060000')]
+        self.assertEqual(session(), expected)
+        device(1, '109c', '0157')
+        device(2, '109c', '0166')
+        self.assertEqual(session(), expected)
+        self.assertEqual(config.read_text(), data)
+        config.write_text(data.replace('a:b0', 'a:b2'))
+        self.assertEqual(session(), defaults)
+
+    def test_cache_size_type_and_number_of_versions_are_bounded(self):
+        session, device, config = self.revision_fixture()
+        defaults = session()
+        config.symlink_to(config.with_name('absent'))
+        self.assertEqual(session(), defaults)
+        config.unlink()
+        os.mkfifo(config)
+        self.assertEqual(session(), defaults)
+        config.unlink()
+        with config.open('wb') as f:
+            f.truncate(8 * 1024 * 1024 + 1)
+        for i in range(25):
+            device(i, '109c', f'{0x1234+i:04x}')
+        self.assertEqual(len(session()), 20 + 6)
 
     def test_wrapper_preserves_arguments_and_launches_only_stub(self):
         tmp = self.shell_fixture()

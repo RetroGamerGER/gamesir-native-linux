@@ -53,7 +53,7 @@ class EightStub(QObject):
                          battery=81, charging=True, buttons=['A', 'L4', 'R5', 'Down'],
                          lx=.28, ly=-.52, rx=-.35, ry=.46, lt=.42, rt=1., settings=config,
                          message='', hint='USB 3537:1035 · 2,4 GHz', status='Verbunden · Testphase',
-                         version='0.1.0.alpha46')
+                         version='0.1.0.alpha47')
 
     def push(self, **data):
         self.data.update(data)

@@ -101,7 +101,7 @@ def archive(destination, rows):
 
 DESKTOP_SOURCES = {
     'driver-44': 'efb5761d9961d8bf0c36f8a65846d4597ceb1adfbe890afff5458499ea13b298',
-    'companions': '469e4dddf63f643821f4f5f288c8ad89d0abaeae86cb0fefb0577d31d43b5b43',
+    'companions': '749d84f8ac5dded861987fac9c7ba9d763d5527b39dde259432cd82162666b5d',
 }
 
 

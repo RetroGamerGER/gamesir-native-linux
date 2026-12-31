@@ -72,7 +72,8 @@ OPTIONAL = {
     'gamesir-native-trigger-bridge': ('0.1.0.alpha1-2', '0.1.0.alpha2-1', '0.1.0.alpha2-2', '0.1.0.alpha2-3'),
     TMR: (VERSIONS[TMR], '0.1.0.alpha1-2', '0.1.0.alpha1-3', '0.1.0.alpha1-4', '0.1.0.alpha1-5', '0.1.0.alpha1-6',
           '0.1.0.alpha1-7', '0.1.0.alpha1-8', '0.1.0.alpha1-9'),
-    STEAM: (VERSIONS[STEAM], '0.1.0.alpha3-2', '0.1.0.alpha3-1', '0.1.0.alpha2-1', '0.1.0.alpha1-1'),
+    STEAM: (VERSIONS[STEAM], '0.1.0.alpha3-3', '0.1.0.alpha3-2', '0.1.0.alpha3-1',
+            '0.1.0.alpha2-1', '0.1.0.alpha1-1'),
 }
 DATABASE = Path('/var/lib/pacman')
 PACMAN = '/usr/bin/pacman'
@@ -316,7 +317,8 @@ def _repair_integrations(inventory, config):
         if (installed not in OPTIONAL[name] or any(fnmatch.fnmatchcase(name, pat)
                 for key in ('IgnorePkg', 'HoldPkg') for pat in config[key].splitlines())):
             continue
-        if name == STEAM and 'bash' not in inventory:
+        if name == STEAM and ('bash' not in inventory or
+                installed != VERSIONS[STEAM] and version_compare(installed, VERSIONS[STEAM]) >= 0):
             continue
         if name == GAMESCOPE and (SESSION not in inventory or
                 (inventory.get(STEAM) != VERSIONS[STEAM] and not upgrade_steam and STEAM not in damaged)):

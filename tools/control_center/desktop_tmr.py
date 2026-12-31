@@ -19,8 +19,8 @@ GAMESCOPE = 'gamesir-native-steam-gamescope'
 ARCHIVES = {
     'tmr.pkg.tar.gz': (TMR, '0.1.0.alpha1-10', 23308,
                        'd6a5fdd7bad7f4c50392ae078bc12114390d9a495bd2271f82d99a40239dfec9'),
-    'steam.pkg.tar.zst': (STEAM, '0.1.0.alpha3-3', 23018,
-                          'a072177f969eb19969e735125374c7a0e8f069284162c074fbcedce953643030'),
+    'steam.pkg.tar.zst': (STEAM, '0.1.0.alpha3-4', 25768,
+                          'ad622b355711b4348285b5717dbceef5eb977bb3b942cc094613f60dbe27a7de'),
     'gamescope.pkg.tar.zst': (GAMESCOPE, '0.1.0.alpha1-1', 41295,
                               '33a77a04c46c74220e42a5c84e777c4f3316fdf53f61387f0fde3d019b9f3058'),
 }

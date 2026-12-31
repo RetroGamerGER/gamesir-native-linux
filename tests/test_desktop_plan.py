@@ -20,9 +20,11 @@ from desktop_tmr import INTEGRATIONS, TMR, VERSIONS
 from artifacts import BackendError
 
 
-def snapshot(version='', *, distro='cachyos', state='missing', restricted=False, **extra):
+def snapshot(version='', *, distro='cachyos', state='missing', restricted=False, steam='', **extra):
     host = dict(distribution=distro, inventory={d.CORE: version} if version else {},
                 kernel='6.18-test', restricted=restricted, boot='first', uid=1000, session='1')
+    if steam:
+        host['inventory'].update({d.STEAM: steam, TMR: VERSIONS[TMR]})
     runtime = dict(state=state, unit=bool(version), token='driver-health')
     packages = dict(dependencies=[], reinstall=version != d.TARGET, remove=[d.CORE] if version else [],
                     token='local', install_error='', remove_error='')
@@ -104,6 +106,34 @@ class Planning(unittest.TestCase):
         self.assertNotEqual(previous['fingerprint'], changed['fingerprint'])
         with self.assertRaisesRegex(BackendError, 'host_changed'):
             d.require_action(changed, 'repair', previous['fingerprint'])
+
+    def test_isolated_steam_update_keeps_driver_usable_and_excludes_other_repairs(self):
+        eligible = dict(steam='0.1.0.alpha3-3', helper=True, upgrade_steam=True)
+        for distro in d.PLATFORMS:
+            for state in ('ready', 'waiting', 'active', 'missing', 'paused'):
+                plan = snapshot(d.TARGET, distro=distro, state=state, **eligible)[0]
+                self.assertTrue(plan['steam_only'] and plan['auto_update'])
+                self.assertEqual(plan['state'], state)
+                self.assertIn('repair', plan['actions'])
+                self.assertIn('resume', plan['actions'])
+            for change in (dict(steam=''), dict(helper=False), dict(upgrade_steam=False),
+                           dict(reinstall=True), dict(add_helper=True), dict(dependencies=['dkms']),
+                           dict(repair_integrations=[d.GAMESCOPE]), dict(restricted=True),
+                           dict(state='blocked'), dict(state='restart'), dict(state='repair'),
+                           dict(install_error='verification_failed'), dict(remove_error='unsupported_version')):
+                with self.subTest(distro=distro, change=change):
+                    result = snapshot(d.TARGET, distro=distro, **(eligible | change))[0]
+                    self.assertFalse(result['auto_update'])
+                    with self.assertRaisesRegex(BackendError, 'host_changed'):
+                        d.require_action(result, 'repair', plan['fingerprint'])
+
+    def test_pending_steam_update_preserves_direct_pause_barrier_and_resume(self):
+        plan = snapshot(d.TARGET, steam='0.1.0.alpha3-3', helper=True, upgrade_steam=True)[0]
+        result = client.with_manager(plan, dict(phase='paused', paused=True, pid='109c', return_state='xpad'))
+        self.assertEqual(result['state'], 'paused')
+        self.assertIn('resume', result['actions'])
+        self.assertNotIn('repair', result['actions'])
+        self.assertFalse(result['auto_update'])
 
     def test_installed_26_is_inspected_before_asking_for_replacement(self):
         _, host, pkgs = snapshot(d.PUBLIC_26, verified_previous=True)
@@ -536,6 +566,27 @@ class Worker(unittest.TestCase):
               patch('desktop_runtime.finish_change') as finish):
             with self.assertRaisesRegex(BackendError, 'verification_failed'):
                 worker.transaction('repair', review[0]['fingerprint'], 1000, b'data', Mock())
+            finish.assert_not_called()
+            self.enroll.assert_not_called()
+
+    def test_steam_only_skips_driver_handover_reactivation_and_enrollment(self):
+        review = snapshot(d.TARGET, steam='0.1.0.alpha3-3', helper=True, upgrade_steam=True)
+        updated = {**review[1]['inventory'], d.STEAM: VERSIONS[d.STEAM]}
+        progress = Mock()
+        with (patch.object(worker, 'check_core'), patch.object(worker, 'inspect_plan', return_value=review),
+              patch.object(worker, 'inventory', return_value=updated) as inventory,
+              patch('desktop_packages.apply_packages') as apply, patch('desktop_runtime.pre_change', return_value=True),
+              patch('desktop_runtime.upgrade_source') as source, patch('desktop_runtime.finish_change') as finish,
+              patch('desktop_runtime.manager_change', return_value={'state': 'paused'}) as manager):
+            state = worker.transaction('repair', review[0]['fingerprint'], 1000, b'data', progress)
+            self.assertEqual(state, 'paused')
+            self.assertIsNone(apply.call_args.kwargs['handover'])
+            manager.assert_called_once_with('steam_update', '6.18-test', d.TARGET, progress, prior_paused=True)
+            inventory.return_value = review[1]['inventory']
+            with self.assertRaisesRegex(BackendError, 'verification_failed'):
+                worker.transaction('repair', review[0]['fingerprint'], 1000, b'data', progress)
+            self.assertEqual(manager.call_count, 1)
+            source.assert_not_called()
             finish.assert_not_called()
             self.enroll.assert_not_called()
 

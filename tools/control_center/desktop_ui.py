@@ -10,7 +10,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 
 from i18n import RELEASE_STAGE, choose_language
-from desktop_client import MUTABLE, direct_pause, recoverable
+from desktop_client import MANAGED, MUTABLE, direct_pause, recoverable
 from desktop_plan import PLATFORMS, PREDECESSORS, TARGET
 
 
@@ -505,10 +505,13 @@ class DesktopModel(QObject):
             if result['state'] == 'available' and 'install' in self.actions():
                 self.request('install')
                 return
-            # Reuse the guarded replacement transaction. The exact old version
-            # and verified eligibility are part of the one-shot plan fingerprint.
-            if (result['state'] == 'repair' and result.get('auto_update') is True
-                    and result.get('installed') in PREDECESSORS and 'repair' in self.actions()):
+            # The worker rechecks the exact scope (driver or Steam only) and
+            # the installed versions against the one-shot plan fingerprint.
+            driver = result['state'] == 'repair' and result.get('installed') in PREDECESSORS
+            steam = (result.get('steam_only') is True and result['state'] in MANAGED
+                     and result.get('installed') == TARGET and result.get('tmr')
+                     and result.get('steam') and result.get('upgrade_steam'))
+            if (driver or steam) and result.get('auto_update') is True and 'repair' in self.actions():
                 self.begin('repair')
                 return
         self.changed.emit()
@@ -625,10 +628,19 @@ class DesktopModel(QObject):
         if self.compact and (review == 'repair' or ('install' in allowed and not working)):
             note = tr('Schließe Spiele und Controller-Programme. Die App kalibriert keine Sticks automatisch.',
                       'Close games and controller apps. The app does not calibrate sticks automatically.')
-        if action == 'repair' and data.get('upgrade_steam'):
+        steam_only = action == 'repair' and data.get('steam_only')
+        if steam_only:
+            if review:
+                title = tr('Steam-Integration aktualisieren?', 'Update Steam integration?')
+            elif self.step == 'repairing':
+                title = tr('Steam-Integration aktualisieren', 'Updating Steam integration')
+            body = tr('Nur die vorhandene Steam-Integration wird aktualisiert. Der Treiber bleibt unverändert.',
+                      'Only the existing Steam integration will be updated. The driver stays unchanged.')
+            note = tr('Melde dich danach einmal ab und wieder an.', 'Sign out and back in afterwards.')
+        elif action == 'repair' and data.get('upgrade_steam'):
             note = (note + ' ' + tr('Die App aktualisiert auch die vorhandene Steam-Integration.',
                                     'The app also updates your existing Steam integration.')).strip()
-        if action in ('install', 'repair') or 'install' in allowed:
+        if not steam_only and (action in ('install', 'repair') or 'install' in allowed):
             motors = tr('Apps deines Kontos dürfen künftig Vibrationsmotoren steuern und Controller-Profile lesen und ändern.',
                         'Apps on your account will be able to control vibration motors and read and change controller profiles.')
             note = (note + ' ' + motors).strip()
@@ -670,7 +682,8 @@ class DesktopModel(QObject):
             facts = [facts[0], {'name': tr('Installiert', 'Installed'), 'value': installed or unknown},
                      {'name': tr('Vorbereitet', 'Scheduled'), 'value': version or unknown}]
         elif working:
-            facts = [facts[0], {'name': tr('Vorgang', 'Operation'), 'value': ACTIONS[action][language]},
+            operation = tr('Steam-Integration', 'Steam integration') if steam_only else ACTIONS[action][language]
+            facts = [facts[0], {'name': tr('Vorgang', 'Operation'), 'value': operation},
                      {'name': 'Kernel', 'value': token(data.get('kernel')) or unknown}]
         if action == 'remove':
             facts.append({'name': tr('Entfernen', 'Remove'), 'value': '\n'.join(data['remove'])})
@@ -694,7 +707,7 @@ class DesktopModel(QObject):
             'install': ACTIONS['install'][language], 'repair': ACTIONS['repair'][language],
             'remove': ACTIONS['remove'][language],
             'confirm': (tr('Jetzt deinstallieren', 'Uninstall now') if review == 'remove' else
-                        tr('Update bestätigen', 'Confirm update') if installed != version else
+                        tr('Update bestätigen', 'Confirm update') if installed != version or steam_only else
                         tr('Jetzt reparieren', 'Repair now')),
             'cancel': tr('Abbrechen', 'Cancel'), 'refresh': tr('Aktualisieren', 'Refresh'),
             'more': tr('Systemübersicht', 'System overview'),

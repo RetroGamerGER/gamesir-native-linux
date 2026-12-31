@@ -228,6 +228,7 @@ def with_manager(result, manager):
     hidden = {'pause' if phase == 'paused' else 'resume', 'recover'}
     if direct_pause(manager):
         hidden.update(('remove', 'repair'))
+        result = dict(result, auto_update=False)
     state = 'paused' if phase == 'paused' and result['state'] in MANAGED else result['state']
     return dict(result, state=state, manager=manager,
                 actions=[a for a in result['actions'] if a not in hidden])

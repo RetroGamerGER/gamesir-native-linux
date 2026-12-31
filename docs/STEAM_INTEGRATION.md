@@ -2,14 +2,50 @@
 
 # Dauerhafte optionale Steam-Integration
 
-**`gamesir-native-steam 0.1.0.alpha3-1`** ergänzt den Funkempfänger der
-Dragon’s Dogma 2 Edition (`3537:106b`). Bestehende Belegungen für `109c` und
-`105e` bleiben unverändert. Plasma, der explizite Steam-Starter und der
-optionale Gamescope-Starter verwenden denselben Helfer. Melde dich nach
-dem Paketwechsel vollständig ab und wieder an, damit die Sitzung die neuen
-Einträge erhält. Eigene Belegungen pro Gerätekennung haben Vorrang.
+**Ab `gamesir-native-steam 0.1.0.alpha3-4` (AppImage alpha47)** erhalten
+alle 20 bekannten Funkkennungen des klassischen G7 Pro eine automatische
+Zuordnung zur USB-Revision. Plasma, der Steam-Starter und der optionale
+Gamescope-Starter verwenden denselben Helfer. Der G7 Pro 8K hat einen
+eigenen Treiber und eine andere Gerätekennung.
 
-Die Angaben zum Sondermodell stammen aus dem
+**Nach der Aktualisierung einmal vollständig abmelden und neu anmelden.**
+Bei Gamescope die Sitzung neu starten. Ein laufender Steam-Prozess behält
+seine Startumgebung. Die vier Tasten im Steam-Eingabetest einzeln drücken
+und loslassen. Falls sie fehlen, den Controller einschalten und mit
+beendetem Steam den Starter `gamesir-native-steam` verwenden.
+
+### Was die Erkennung macht
+
+* Der Helfer liest beim Sitzungsstart die Kennung und Version des nativen
+  Gamepads aus den Linux-Geräteinformationen von `gs_native`. Die USB-Version
+  im Eingabegerät bestimmt die SDL-Kennung. Sie kann von der Versionsnummer
+  im Controllerprofil abweichen. Es wird keine Firmware abgefragt oder geändert.
+* Steam kann für eine neue Version eine allgemeine Xbox-Belegung ohne
+  Zusatztasten gespeichert haben. Diese exakte Zuordnung kann die ältere
+  G7-Pro-Belegung verdrängen. Daher berücksichtigt der Helfer auch
+  entsprechende unveränderte Linux-Einträge aus `SDL_GamepadBind` in der
+  lokalen Steam-Datei `config/config.vdf`. Damit kann der Controller auch
+  nach dem Start aufwachen. Bei einer völlig neuen Version ohne gespeicherte
+  Zuordnung bleibt der Versionsrückfall von SDL verfügbar.
+* Die Datei wird nur gelesen. Keine Steam-Daten werden protokolliert oder
+  kopiert. Eigene Belegungen in der Umgebung verhindern Ergänzungen für
+  die betroffene Kennung. Bei abweichenden Steam-Einträgen wird für diese
+  Version keine zusätzliche Belegung erzeugt. Eine bereits geerbte,
+  unveränderte Paketbelegung darf um weitere Versionen ergänzt werden.
+* Die Erkennung akzeptiert höchstens sechs zusätzliche Versionen je
+  Gerätekennung. Angeschlossene Geräte haben Vorrang. Unlesbare und über
+  8 MiB große Konfigurationsdateien werden übersprungen. Die bisherigen
+  20 Zuordnungen mit der Namensprüfung `crc:3545` bleiben verfügbar.
+  Die Integration öffnet keine Eingabegeräte und läuft nach dem Start
+  nicht im Hintergrund.
+
+Der rote G7 Pro (`109c/0157`) zeigte mit dieser Belegung alle vier
+Zusatztasten einzeln im Steam-Eingabetest unter Plasma und in einem
+verschachtelten Gamescope-Fenster. Die anderen Kennungen wurden für
+diese Änderung simuliert. Eine eigenständige Gamescope-Anmeldung und die
+Belegung in einzelnen Spielen sind damit noch nicht bestätigt.
+
+Die Angaben zur Dragon’s Dogma 2 Edition (`106b`) stammen aus dem
 [Gerätebericht in Issue #2](https://github.com/RetroGamerGER/gamesir-native-linux/issues/2).
 Die SDL-Tests verwenden nachgebildete Eingaben. Wir haben die Sonderedition
 weder im Steam-Editor noch in einem Spiel am Gerät geprüft.
@@ -32,11 +68,12 @@ separate Gamescope-Sitzungen sind dadurch nicht automatisch abgenommen.
 
 ## Architektur und Startwege
 
-Der Paketbesitz umfasst ausschließlich diese fünf Dateien:
+Der Paketbesitz umfasst ausschließlich diese sechs Dateien:
 
 | Datei | Zweck |
 | --- | --- |
 | `/usr/share/gamesir-native-steam/session.sh` | geprüfte, idempotente Ergänzung von `SDL_GAMECONTROLLERCONFIG` |
+| `/usr/share/gamesir-native-steam/revisions.py` | ergänzt passende USB-Versionen mit Python 3 |
 | `/etc/xdg/plasma-workspace/env/90-gamesir-native-steam.sh` | lädt den Helfer vor dem Plasma-Sitzungsstart |
 | `/usr/bin/gamesir-native-steam` | expliziter Startweg für Tests und separate Gamescope-Konfiguration |
 | `/usr/share/doc/gamesir-native-steam/STEAM_INTEGRATION.md` | diese Anleitung |
@@ -77,7 +114,7 @@ dafür noch keine reale Abnahme.
 
 ## Zuordnung, Vorrang und Grenzen
 
-Die drei Einträge verwenden den Namen `GameSir G7 Pro` und die jeweilige Produktkennung.
+Beispiele aus den 20 Grundbelegungen für `GameSir G7 Pro` vor der automatischen Ergänzung
 
 | PID | SDL-GUID | Nachweis |
 |---|---|---|

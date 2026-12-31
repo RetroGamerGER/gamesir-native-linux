@@ -25,8 +25,10 @@ SOURCE_FILES = (
     'scripts/package_steam.py',
     'tests/test_packaging_steam.py',
     'tools/sdl/gamesir-plasma-env.sh',
+    'tools/sdl/steam_revisions.py',
 )
 PAYLOAD = (
+    ('tools/sdl/steam_revisions.py', 'usr/share/gamesir-native-steam/revisions.py', 0o644),
     ('tools/sdl/gamesir-plasma-env.sh', 'usr/share/gamesir-native-steam/session.sh', 0o644),
     ('packaging/steam/plasma-env.sh', 'etc/xdg/plasma-workspace/env/90-gamesir-native-steam.sh', 0o644),
     ('packaging/steam/gamesir-native-steam', 'usr/bin/gamesir-native-steam', 0o755),

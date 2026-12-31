@@ -44,11 +44,14 @@ def transaction(action, fingerprint, uid, package, progress):
     check_core(package)
     public, host, plan = inspect_plan(uid)
     require_action(public, action, fingerprint)
+    steam_only = action == 'repair' and public['steam_only']
     prior = pre_change(action, public['installed'])
+    if steam_only and type(prior) is not bool:
+        raise BackendError('host_changed')
     previous_source = None
     warm = original = None
     handover = None
-    if action == 'repair' and public['auto_update']:
+    if action == 'repair' and public['auto_update'] and plan['reinstall']:
         previous_source = upgrade_source(host['kernel'], public['installed'])
 
     if action == 'repair' and plan['reinstall'] and public['installed'] in HANDOVER_VERSIONS:
@@ -87,6 +90,10 @@ def transaction(action, fingerprint, uid, package, progress):
         raise BackendError('verification_failed')
     elif action == 'repair' and plan.get('upgrade_steam') and changed.get(STEAM) != VERSIONS[STEAM]:
         raise BackendError('verification_failed')
+    if steam_only:
+        # A mapping update has no authority to rebuild DKMS, enroll an
+        # account or change the service / receiver state.
+        return manager_change('steam_update', host['kernel'], TARGET, progress, prior_paused=prior)['state']
     if action in INTEGRATIONS:
         name = INTEGRATIONS[action]
         if changed.get(name) != (VERSIONS[name] if action.endswith('_on') else None):

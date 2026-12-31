@@ -484,7 +484,7 @@ def manager_change(action, kernel, version, progress, *, prior_paused):
     """
     try:
         _require(os.geteuid() == 0 and type(prior_paused) is bool
-                 and action in ('pause', 'resume', 'recover', *INTEGRATIONS))
+                 and action in ('pause', 'resume', 'recover', 'steam_update', *INTEGRATIONS))
         _target(kernel, version)
         unit = _service(version)
         _require(unit['ActiveState'] == 'active' and unit['UnitFileState'] == 'enabled')

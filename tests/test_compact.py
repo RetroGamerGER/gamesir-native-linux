@@ -338,6 +338,30 @@ class Compact(unittest.TestCase):
         self.wait(lambda: self.model.job is None)
         self.assertEqual([(a, f) for a, f, _ in self.controller.writes], [('repair', 'a' * 64)])
 
+    def test_current_driver_prompts_once_for_an_existing_steam_update(self):
+        self.controller.result = fixture('ready', tmr=True, steam=True)
+        self.open(fixture('ready', installed=TARGET, auto_update=True, tmr=True, steam=True,
+                          upgrade_steam=True, steam_only=True), forwarded=True)
+        self.assertTrue(self.model.integration_changed)
+        self.model.refresh()
+        self.wait(lambda: self.model.job is None)
+        self.assertEqual([(a, f) for a, f, _ in self.controller.writes], [('repair', 'a' * 64)])
+
+    def test_manual_steam_only_review_explains_the_exact_scope(self):
+        self.open(fixture('ready', installed=TARGET, auto_update=True, tmr=True, steam=True,
+                          upgrade_steam=True, steam_only=True), auto=False)
+        self.assertFalse(self.controller.writes)
+        self.assertIn('Steam', self.panel.view['hint'])
+        self.model.request('repair')
+        self.wait(lambda: self.model.review == 'repair')
+        for language in ('de', 'en'):
+            self.model.setLanguage(language)
+            self.assertIn('Steam', self.model.view['title'])
+            self.assertIn('Steam', self.model.view['body'])
+            self.assertNotIn('motor', self.model.view['note'].lower())
+        self.model.cancel()
+        self.assertFalse(self.controller.writes)
+
     def test_cancelled_upgrade_stays_manual_after_refresh(self):
         self.controller.result = fixture('cancelled')
         self.open(fixture('repair', installed=PREVIOUS, auto_update=True, distribution='garuda'))

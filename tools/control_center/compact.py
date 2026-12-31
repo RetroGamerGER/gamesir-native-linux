@@ -408,6 +408,9 @@ class CompactModel(QObject):
                       'Update available. Choose Repair to review the change.')
         elif state == 'repair' and not check_only and not direct_pause(manager):
             hint = tr('Einrichtung unvollständig. Wähle Reparieren.', 'Setup incomplete. Choose Repair.')
+        elif not hint and data.get('steam_only') and 'repair' in self.setup.actions():
+            hint = tr('Update für die Steam-Integration verfügbar. Wähle „Treiber verwalten“ → „Reparieren“.',
+                      'Steam integration update available. Choose “Manage driver” → “Repair”.')
         elif not hint and self.setup.integration_changed:
             hint = tr('Zum Übernehmen einmal ab- und wieder anmelden.', 'Sign out and back in to apply the change.')
         elif sample['error'] == 'multiple':

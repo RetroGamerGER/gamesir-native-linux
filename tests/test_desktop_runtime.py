@@ -1057,6 +1057,11 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.request('pause'), 'paused')
         for action in rt.INTEGRATIONS:
             self.assertEqual(self.request(action), 'paused')
+        # Steam-only is internal verification after the guarded repair, not
+        # another publicly invokable manager operation.
+        prior = rt.pre_change('repair', VERSION)
+        verified = rt.manager_change('steam_update', KERNEL, VERSION, self.steps.append, prior_paused=prior)
+        self.assertEqual(verified['state'], 'paused')
         self.assertEqual(self.received.count('pause'), 1)
         self.assertNotIn('release', self.received)
         self.assertNotIn('resume', self.received)

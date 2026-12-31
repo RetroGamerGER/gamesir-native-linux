@@ -261,12 +261,16 @@ class Inspection(unittest.TestCase):
         self.inv.update({pkg.CORE: TARGET, 'bash': '5', pkg.TMR: pkg.VERSIONS[pkg.TMR]})
         self.helper_installed.return_value = True
         self.assertFalse(self.inspect()['upgrade_steam'])
-        for previous in ('0.1.0.alpha1-1', '0.1.0.alpha2-1'):
+        for previous in ('0.1.0.alpha1-1', '0.1.0.alpha2-1', '0.1.0.alpha3-1',
+                         '0.1.0.alpha3-2', '0.1.0.alpha3-3'):
             self.inv[pkg.STEAM] = previous
             result = self.inspect()
             self.assertTrue(result['upgrade_steam'])
             self.assertFalse(result['repair_integrations'] or result['reinstall'])
             self.assertNotIn('gamescope_on', result['integrations'])
+        self.version_compare.return_value = 1
+        self.assertFalse(self.inspect()['upgrade_steam'])
+        self.version_compare.return_value = -1
         for key in ('HoldPkg', 'IgnorePkg'):
             self._configuration.return_value[key] = 'gamesir-native-ste*'
             self.assertFalse(self.inspect()['upgrade_steam'])
@@ -278,9 +282,38 @@ class Inspection(unittest.TestCase):
         self.assertFalse(self.inspect()['upgrade_steam'])
         self.assertEqual(self.inspect()['repair_integrations'], [pkg.STEAM])
         self._intact.side_effect = None
-        for version in (pkg.VERSIONS[pkg.STEAM], '9-1'):
+        for version in (pkg.VERSIONS[pkg.STEAM], '0.1.0.alpha3-5', '9-1'):
             self.inv[pkg.STEAM] = version
             self.assertFalse(self.inspect()['upgrade_steam'])
+
+    def test_only_steam_is_staged_on_current_driver_and_only_while_still_eligible(self):
+        self.inv.update({pkg.CORE: TARGET, 'bash': '5', pkg.TMR: pkg.VERSIONS[pkg.TMR],
+                         pkg.STEAM: '0.1.0.alpha3-3', pkg.GAMESCOPE: pkg.VERSIONS[pkg.GAMESCOPE], pkg.SESSION: '1'})
+        self.helper_installed.return_value = True
+        self.db.side_effect = None
+        plan = self.inspect()
+        self.assertTrue(plan['upgrade_steam'])
+        self.assertFalse(plan['reinstall'] or plan['add_helper'] or plan['repair_integrations'] or plan['dependencies'])
+        phases = []
+        with (tempfile.TemporaryDirectory() as cache,
+              patch.object(pkg.os, 'geteuid', return_value=0),
+              patch.object(pkg, 'protected', return_value=Path(cache)),
+              patch.object(pkg, 'archive_bytes', return_value=('steam.pkg.tar.zst', b'mapping')) as archives,
+              patch.object(pkg, '_commit') as commit):
+            pkg.apply_packages('repair', KERNEL, TARGET, self.inv, GUARDS, plan, None, phases.append)
+            self.assertEqual(phases, ['repairing'])
+            archives.assert_called_once_with(pkg.STEAM)
+            self.assertEqual(commit.call_args.args[2:6], ({pkg.STEAM: pkg.VERSIONS[pkg.STEAM]}, [], {}, None))
+            self.assertIsNone(commit.call_args.kwargs['handover'])
+            self._intact.assert_any_call(pkg.VERSIONS[pkg.STEAM], pkg.STEAM)
+            for replacement in (None, pkg.VERSIONS[pkg.STEAM], '0.1.0.alpha3-5'):
+                changed = self.inv.copy()
+                changed.pop(pkg.STEAM)
+                if replacement is not None:
+                    changed[pkg.STEAM] = replacement
+                with self.assertRaisesRegex(BackendError, 'host_changed'):
+                    pkg.apply_packages('repair', KERNEL, TARGET, changed, GUARDS, plan, None, phases.append)
+            self.assertEqual(commit.call_count, 1)
 
     def test_existing_steam_upgrade_shares_verified_26_transaction_and_keeps_gamescope(self):
         self.inv.update({pkg.CORE: pkg.PUBLIC_26, 'bash': '5', pkg.TMR: pkg.VERSIONS[pkg.TMR],

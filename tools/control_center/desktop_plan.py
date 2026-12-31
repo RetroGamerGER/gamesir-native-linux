@@ -150,7 +150,7 @@ def view(state, error='', **kw):
                  'version': TARGET, 'actions': [], 'dependencies': [], 'remove': [],
                  'fingerprint': '', 'receiver': 'unknown', 'step': '',
                  'tmr': False, 'steam': False, 'gamescope': False, 'upgrade_steam': False,
-                 'auto_update': False}, **kw)
+                 'auto_update': False, 'steam_only': False}, **kw)
 
 
 def fault(code):
@@ -183,20 +183,27 @@ def plan(host, runtime, packages):
         error = runtime.get('error') or 'runtime_conflict'
     if version:
         public.update(state=runtime['state'], error=runtime.get('error', ''))
+        # A reviewed Steam update alone leaves a working driver usable, including
+        # the explicit Resume action after a direct xpad pause.
+        healthy = (runtime.get('unit') is True and not runtime.get('error')
+                   and runtime['state'] in ('ready', 'active', 'waiting', 'missing', 'paused'))
+        public['steam_only'] = bool(
+            not error and healthy and version == TARGET and public['steam'] and public['upgrade_steam']
+            and public['tmr'] and not packages['reinstall'] and not packages['dependencies']
+            and not packages.get('add_helper') and not packages.get('repair_integrations'))
         if (runtime['state'] != 'restart' and (packages['reinstall'] or packages['dependencies']
                                               or packages.get('add_helper') or packages.get('repair_integrations')
-                                              or public['upgrade_steam']
+                                              or public['upgrade_steam'] and not public['steam_only']
                                               or version != TARGET or runtime.get('unit') is False)):
             public.update(state='repair', error='')
         if not error and public['state'] != 'restart':
             public['actions'].append('repair')
-            # Only an attested predecessor with a healthy, enabled service
-            # may request the automatic update. A manual repair remains separate.
-            public['auto_update'] = bool(
+            # Never include unrelated repairs in an automatic update.
+            driver_update = (
                 version in PREDECESSORS and packages.get('verified_previous') is True
-                and packages['reinstall'] and not packages.get('repair_integrations')
-                and not packages['remove_error'] and runtime.get('unit') is True
-                and runtime['state'] in ('ready', 'active', 'waiting', 'missing', 'paused'))
+                and packages['reinstall'] and not packages.get('repair_integrations'))
+            public['auto_update'] = bool(
+                healthy and not packages['remove_error'] and (driver_update or public['steam_only']))
         if not packages['remove_error'] and CORE in packages['remove']:
             public['remove'] = list(packages['remove'])
             public['actions'].append('remove')
@@ -218,7 +225,7 @@ def plan(host, runtime, packages):
     public['dependencies'] = list(packages['dependencies'])
     # Never bind volatile controller telemetry or the displayed charge level.
     public['fingerprint'] = token([host, runtime['token'], packages, public['actions'],
-                                   public['auto_update'], REVIEW.digest, ARCHIVES])
+                                   public['auto_update'], public['steam_only'], REVIEW.digest, ARCHIVES])
     return public
 
 
